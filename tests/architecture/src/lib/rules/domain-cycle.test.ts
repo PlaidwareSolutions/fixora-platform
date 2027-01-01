@@ -140,6 +140,7 @@ describe('ARCH_DOMAIN_CYCLE', () => {
     // FIX-DIAG-010 adds Diagnosis's TradeCatalog query port on Marketplace Supply;
     // FIX-TECH-020 adds Fulfillment's RegionTimeZone query port on Home Intelligence;
     // FIX-COM-002 adds Commerce's six (plan D-25): none points back at Commerce
+    // FIX-COM-005 box 4 adds the two reads of a job's records; none points back at Commerce
     // G-COM-004-3 declares its two payout reads of Trust & Risk (the risk hold, the open claims)
     expect(declared).toEqual([
       'domains/commerce ApprovedScope service-execution',
@@ -150,16 +151,24 @@ describe('ARCH_DOMAIN_CYCLE', () => {
       'domains/commerce DecidedPolicyValues trust-risk',
       'domains/commerce PayoutRisk trust-risk',
       'domains/commerce WorkOrderClaims trust-risk',
+      'domains/commerce WorkRecords service-execution',
+      'domains/commerce WorkVisits marketplace-fulfillment',
       'domains/customer-identity RetentionHolds trust-risk',
       'domains/diagnosis-ai MediaConsent customer-identity',
       'domains/diagnosis-ai SafetyPolicy trust-risk',
       'domains/diagnosis-ai RetentionHold trust-risk',
       'domains/diagnosis-ai TradeCatalog marketplace-supply',
+      'domains/diagnosis-ai PropertyAccess customer-identity',
       // FIX-ENG-002 D-5: Engagement's ContactFacts query port on Customer & Identity
       'domains/engagement ContactFacts customer-identity',
       // FIX-ENG-004 D-7: the one person a notice is for, from the record's owner
       'domains/engagement DiagnosticCaseOwner diagnosis-ai',
       'domains/engagement ServiceRequestParties marketplace-fulfillment',
+      // G-ID-009-4 part 2: the notice of a question only for a requester who still has the home; the same
+      // direction as ContactFacts (Customer & Identity declares no port on Engagement)
+      'domains/engagement RequesterHomes customer-identity',
+      // FIX-CON-013 Part 3: who administers a company now; the same direction as ContactFacts
+      'domains/engagement CompanyAdministrators customer-identity',
       'domains/engagement WorkOrderRequest service-execution',
       // FIX-ENG-006 D-10: the verified address at an email hand-off (Customer & Identity's query port)
       'domains/engagement DeliveryAddress customer-identity',
@@ -188,7 +197,16 @@ describe('ARCH_DOMAIN_CYCLE', () => {
       'domains/marketplace-fulfillment DecidedPolicyValues trust-risk',
       'domains/marketplace-fulfillment TechnicianIdentity marketplace-supply',
       'domains/marketplace-fulfillment TechnicianAffiliation marketplace-supply',
+      'domains/marketplace-fulfillment PropertyAccess customer-identity',
       'domains/marketplace-fulfillment RegionTimeZone home-intelligence',
+      // G-FUL-002-1 step 1: the independence of the staff member who ends a visit, and the staff list
+      'domains/marketplace-fulfillment JobPartyTechnicians marketplace-supply',
+      'domains/marketplace-fulfillment JobPartyHomes customer-identity',
+      'domains/marketplace-fulfillment JobPartyCompanies customer-identity',
+      // the technicians staff can choose from for a request that waits for a person
+      'domains/marketplace-fulfillment AreaTechnicians marketplace-supply',
+      // OD-W4-09: the address of a job for its assigned technician, behind a switch
+      'domains/marketplace-fulfillment ServiceAddress home-intelligence',
       // FIX-OPS-002 Part 2: the manual-action ports (ADR-0011 S3 manual-action amendment)
       'domains/operations DispatchTakeoverRequestRead marketplace-fulfillment',
       'domains/operations DispatchTakeover marketplace-fulfillment',

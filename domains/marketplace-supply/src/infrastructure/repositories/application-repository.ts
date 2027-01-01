@@ -195,6 +195,8 @@ export function createApplicationRepository(): ApplicationRepository {
       assertThat(isUuid(input.technicianId), 'approveServiceProfile', 'technicianId', 'a uuid');
       assertThat(isUuid(input.userId), 'approveServiceProfile', 'userId', 'a uuid');
       assertThat(isDate(input.at), 'approveServiceProfile', 'at', 'a Date');
+      // `startProfile` writes the row, so this insert is a safety net that no command reaches today. A row
+      // made here would show the day of the approval as the day the person started (`profile_started_at`)
       await write(
         tx,
         `INSERT INTO supply.service_profiles (technician_id, approved_at, approved_by_user_id)

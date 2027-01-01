@@ -1,7 +1,7 @@
 import { type ApiClient, type ApiFailure, classifyFailure, isUuid } from '@fixora/api-client';
 import type { PropertyResponse } from '@fixora/api-client';
 
-import { type Outcome, outcomeOf, readRequest } from '../booking/request-view';
+import { type Outcome, TRADE_CODE, outcomeOf, readRequest } from '../booking/request-view';
 import type { LoadAnswer } from '../property-dashboard/use-revalidating-load';
 import { addressLine } from '../property-dashboard/views';
 import { loadServiceWork } from '../service-work/load';
@@ -122,7 +122,6 @@ async function pooled<T, R>(
 }
 
 const STATE = /^[A-Z_]{1,40}$/;
-const TRADE = /^[A-Z][A-Z0-9_]{0,63}$/;
 
 interface ListedRequest {
   readonly id: string;
@@ -141,7 +140,7 @@ export function readListedRequests(data: unknown): readonly ListedRequest[] {
     if (typeof item !== 'object' || item === null) continue;
     const { id, state, trade_code, state_changed_at } = item as Record<string, unknown>;
     if (!isUuid(id) || typeof state !== 'string' || !STATE.test(state)) continue;
-    if (typeof trade_code !== 'string' || !TRADE.test(trade_code)) continue;
+    if (typeof trade_code !== 'string' || !TRADE_CODE.test(trade_code)) continue;
     if (typeof state_changed_at !== 'string' || Number.isNaN(Date.parse(state_changed_at)))
       continue;
     out.push(Object.freeze({ id, state, tradeCode: trade_code, changedAt: state_changed_at }));

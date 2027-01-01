@@ -1,7 +1,5 @@
 'use client';
 
-import Link from 'next/link';
-
 import { UUID } from '../../lib/credentials/bodies';
 import { companyScope } from '../../lib/credentials/credential-api';
 import {
@@ -9,20 +7,21 @@ import {
   useCompany,
   useCompanyTechnicians,
 } from '../../lib/credentials/use-credential-data';
-import { NewSetupAddress } from '../payments/new-setup-address';
+import { CompanyPaymentSetup } from '../payments/company-payment-setup';
 import { shortRef } from '../review/labels';
 import { BlockList, OverrideHistory, PlaceBlock } from './block-panel';
 import { CaseLinkSection } from './case-link-section';
 import { CredentialNotice } from './credential-notice';
 import { CredentialTable } from './credential-table';
 import { InvitationPanel } from './invitation-panel';
+import { TechnicianLink } from './names';
 import { TECHNICIAN_STATUS } from './labels';
 import { type RecordBody, RecordScreen } from './record-screen';
 import { Cell, Fact, Loading, Records, RowHead, When } from '../blocks';
 
 /**
- * One company (FIX-OPSW-007 Part 2, P2-5): the company, its administrator's invitation, a new
- * setup address for its account at the payment provider (G-COM-002-11 a), its
+ * One company (FIX-OPSW-007 Part 2, P2-5): the company, its administrator's invitation, its
+ * setup at the payment provider (FIX-OPSW-008; G-COM-002-11 a), its
  * technicians in every status, its own credentials, its blocks with their history, and its case.
  */
 
@@ -36,9 +35,11 @@ function Technicians({ company }: { readonly company: CompanyData }) {
     >
       <h2 id="company-technicians-title">Technicians</h2>
       {state.phase === 'loading' ? <Loading>Reading the technicians.</Loading> : null}
-      {state.phase === 'failed' ? <CredentialNotice refusal={state.refusal} /> : null}
+      {state.phase === 'failed' ? (
+        <CredentialNotice refusal={state.refusal} reads="unsaid" />
+      ) : null}
       {state.phase === 'ready' && state.stale !== undefined ? (
-        <CredentialNotice refusal={state.stale} />
+        <CredentialNotice refusal={state.stale} reads="unsaid" />
       ) : null}
       {state.phase !== 'ready' ? null : state.data.technicians.length === 0 ? (
         <p className="nothing-yet" data-testid="company-technicians-none">
@@ -53,12 +54,7 @@ function Technicians({ company }: { readonly company: CompanyData }) {
           {state.data.technicians.map((technician) => (
             <tr role="row" key={technician.id}>
               <RowHead>
-                <Link
-                  href={`/ops/credentials/${technician.id}`}
-                  aria-label={`Open technician ${shortRef(technician.id)}`}
-                >
-                  Technician {shortRef(technician.id)}
-                </Link>
+                <TechnicianLink id={technician.id} technician={technician} />
               </RowHead>
               <Cell label="Status">
                 <span className="chip">{TECHNICIAN_STATUS[technician.status]}</span>
@@ -112,7 +108,7 @@ export function CompanyBody({ data, context, userId, onBlock, notice }: RecordBo
           <InvitationPanel context={context} contractorId={contractorId} />
         </div>
         <div className="bench-main">
-          <NewSetupAddress companyId={contractorId} />
+          <CompanyPaymentSetup companyId={contractorId} page={data} />
           <Technicians company={data} />
           <section
             className="card deeds"
@@ -151,6 +147,8 @@ export function CompanyPage({ contractorId }: { readonly contractorId: string })
   return (
     <RecordScreen
       title={`Company ${shortRef(contractorId)}`}
+      name={({ company }) => (company === 'not_permitted' ? undefined : company.legal_name)}
+      reference={shortRef(contractorId)}
       lead="The company, its administrator’s invitation, its technicians and its credentials."
       noun="company"
       scope={companyScope(contractorId)}

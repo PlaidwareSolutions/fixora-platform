@@ -37,6 +37,9 @@ const OPERATIONS = [
   'getRefund',
   'authorizePayment',
   'adjustAuthorization',
+  // G-COM-005-33: the successors, which name the scope that the payer saw
+  'authorizePaymentV2',
+  'adjustAuthorizationV2',
   'capturePayment',
   // G-COM-005-1: the successor, with a required reason
   'capturePaymentV2',
@@ -49,11 +52,22 @@ const OPERATIONS = [
   'retryDeclinedRefund',
   // G-COM-005-13: a staff member withdraws a refund that was never sent
   'withdrawUnsentRefund',
+  // G-COM-005-40: two staff members record a refund that was given back another way
+  'proposeRefundOutside',
+  'confirmRefundOutside',
+  'withdrawRefundOutside',
+  // FIX-COM-005 box 4: the staff decisions about a kept hold
+  'getKeptHoldOptions',
+  'freeKeptHold',
+  'proposeKeptHoldCharge',
+  'confirmKeptHoldCharge',
+  'withdrawKeptHoldCharge',
   'reconcilePayment',
   // G-COM-005-5: the staff check of every dispute of a payment
   'checkPaymentDisputes',
   'resolveReconciliationItem',
   'resolveUnmatchedReconciliationItem',
+  'settleReconciliationItemOutside',
   // G-COM-002-9: a staff member settles a homeowner's unclear customer record
   'recoverCustomerRecord',
   // G-COM-002-11 (b): the same for a contractor company's account
@@ -61,6 +75,8 @@ const OPERATIONS = [
   'getPaymentAsStaff',
   // FIX-OPSW-008: the open reconciliation items
   'listReconciliationItems',
+  // G-COM-006-3: every event of an item about unreadable events
+  'listUnreadableProviderEvents',
   // FIX-COM-002 Part 3 (P3-D5, P3-D6, P3-D11)
   'evaluatePayoutEligibility',
   'releasePayout',
@@ -79,8 +95,16 @@ const OPERATIONS = [
   'preparePaymentEntry',
   // FIX-CON-010 (plan D-3): the company's payout report
   'listContractorPayouts',
+  'listContractorPayoutsV2',
+  // FIX-CON-013: how far the company's own payment setup is
+  'getOwnPayeeSetup',
+  // FIX-CON-013 Part 2: the company starts it, or gets another address
+  'startOwnPayeeSetup',
+  'renewOwnPayeeSetupAddress',
   // FIX-COM-002 Part 11 (owner decision 2026-12-02): a staff member starts a payee's onboarding
   'startPayeeOnboarding',
+  // FIX-OPSW-008: how far that setup is
+  'getPayeeSetup',
   // G-COM-002-11 (a): another setup address for a company that has its account
   'renewPayeeOnboardingAddress',
 ];
@@ -155,9 +179,24 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
       ...responseSchemas(op).flatMap((schema) => propertyNames(schema)),
     ];
     expect(names.filter((name) => CARD_DATA.test(name))).toEqual([]);
-    // the one provider-originated input is the opaque method reference, on authorize only
-    expect(names.includes('payment_method_reference')).toBe(id === 'authorizePayment');
+    // the one provider-originated input is the opaque method reference: for a first hold, or a new one
+    expect(names.includes('payment_method_reference')).toBe(
+      ['authorizePayment', 'authorizePaymentV2', 'adjustAuthorizationV2'].includes(id),
+    );
     if (request !== undefined) expect(request.additionalProperties, id).toBe(false);
+  });
+
+  test('no pattern of the contract refuses what the provider sends as the payment method reference', () => {
+    // YAML reads a backslash in single quotes as it stands, so a doubled one is part of the pattern
+    expect(JSON.stringify(document)).not.toMatch(/"pattern":"[^"]*\\{4}/);
+    for (const id of ['authorizePayment', 'authorizePaymentV2', 'adjustAuthorizationV2']) {
+      const properties = requestSchema(operation(id))?.properties as Record<string, Schema>;
+      const reference = properties.payment_method_reference;
+      // the command checks it (`isProviderReference`); the contract says the rule in words
+      expect(reference, id).toMatchObject({ type: 'string' });
+      expect(reference, id).not.toHaveProperty('pattern');
+      expect(reference?.description, id).toContain('1 to 255 visible ASCII characters');
+    }
   });
 
   test('G-COM-005-1: version 2 requires a reason; version 1 is deprecated and cannot carry one', () => {
@@ -180,14 +219,37 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
       required: ['expected_version', 'reason'],
       additionalProperties: false,
     });
+    // G-COM-005-40: money given back another way needs one of each person
+    expect(requestSchema(operation('proposeRefundOutside'))).toMatchObject({
+      required: ['expected_version', 'amount', 'given_back_on', 'reference', 'reason'],
+      additionalProperties: false,
+    });
+    for (const id of ['confirmRefundOutside', 'withdrawRefundOutside']) {
+      expect(requestSchema(operation(id)), id).toMatchObject({
+        required: ['expected_version', 'reason'],
+        additionalProperties: false,
+      });
+    }
     const first = operation('capturePayment');
     expect(first.deprecated).toBe(true);
     expect(Object.keys(requestSchema(first)?.properties as object)).toEqual(['expected_version']);
   });
 
+  test('G-COM-005-33: version 2 names the scope that the payer saw; version 1 is deprecated and cannot', () => {
+    for (const id of ['authorizePayment', 'adjustAuthorization']) {
+      expect(requestSchema(operation(`${id}V2`))?.required, id).toContain('scope_version_id');
+      expect(operation(id).deprecated, id).toBe(true);
+      expect(Object.keys(requestSchema(operation(id))?.properties as object), id).not.toContain(
+        'scope_version_id',
+      );
+    }
+  });
+
   test.each([
     'authorizePayment',
     'adjustAuthorization',
+    'authorizePaymentV2',
+    'adjustAuthorizationV2',
     'capturePayment',
     'capturePaymentV2',
     'retryDeclinedCapture',
@@ -200,6 +262,12 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
     'repeatPayoutRelease',
     'startPayoutAgain',
     'reconcilePayout',
+    'freeKeptHold',
+    'confirmKeptHoldCharge',
+    'withdrawKeptHoldCharge',
+    // the second person confirms the amount on record
+    'confirmRefundOutside',
+    'withdrawRefundOutside',
   ])(
     '%s takes no amount: the server reads the approved or held price (or the fixed payout amount)',
     (id) => {
@@ -209,6 +277,29 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
       );
     },
   );
+});
+
+describe('FIX-OPSW-008: every staff command about money (OD-W6-08)', () => {
+  const commands = commerceRoutes(stubCommerceRoutes()).filter(
+    (route) => route.method === 'POST' && route.path.startsWith('/api/v1/manage/'),
+  );
+
+  test('asks for a recent sign-in, whichever it is', () => {
+    expect(commands.length).toBeGreaterThan(20);
+    for (const { operationId, access } of commands) {
+      expect(access?.recentAuthentication, operationId).toBe(true);
+    }
+  });
+
+  test('takes a reason: only the replaced first charge and the check that moves no money do not', () => {
+    const without = commands
+      .map(({ operationId }) => operationId)
+      .filter((id) => {
+        const { required } = requestSchema(operation(id)) ?? {};
+        return !((required as string[] | undefined) ?? []).includes('reason');
+      });
+    expect(without.sort()).toEqual(['capturePayment', 'evaluatePayoutEligibility']);
+  });
 });
 
 describe('FIX-COM-002 Part 3 (P3-D10): each payout route is checked on its own key', () => {
@@ -256,6 +347,71 @@ describe('FIX-COM-002 Part 3 (P3-D10): each payout route is checked on its own k
     // FIX-OPSW-008
     expect(access.listReconciliationItems?.permission?.key).toBe('payment.staff-read');
     expect(access.listReconciliationItems?.recentAuthentication).not.toBe(true);
+    expect(access.getPayeeSetup?.permission?.key).toBe('payment.staff-read');
+    expect(access.getPayeeSetup?.recentAuthentication).not.toBe(true);
+  });
+});
+
+describe('FIX-COM-005 box 4: the staff decisions about a kept hold', () => {
+  const paymentId = '6f9619ff-8b86-4d01-b42d-00c04fc964ff';
+  const setUp = (onePersonMayDecide?: boolean) => {
+    const asked: { readonly name: string; readonly input: Record<string, unknown> }[] = [];
+    const record = (name: string, answer: unknown) => (_tx: unknown, input: never) => {
+      asked.push({ name, input });
+      return Promise.resolve(answer);
+    };
+    const routes = commerceRoutes({
+      application: {
+        commands: Object.fromEntries(
+          ['freeKeptHold', 'proposeKeptHoldCharge', 'confirmKeptHoldCharge'].map((name) => [
+            name,
+            record(name, { data: {} }),
+          ]),
+        ),
+        queries: {
+          getKeptHoldOptions: (input: never) => record('getKeptHoldOptions', {})(null, input),
+        },
+      } as unknown as CommerceApplication,
+      ...(onePersonMayDecide === undefined ? {} : { onePersonMayDecide }),
+    });
+    const run = (id: string, body?: Record<string, unknown>) =>
+      routes
+        .find((route) => route.operationId === id)
+        ?.handle({
+          params: { paymentId },
+          actor: { kind: 'user', id: 'staff' },
+          transaction: {},
+          body: { expected_version: 1, reason: 'why', ...body },
+          expectedVersion: 1,
+          idempotency: { operationId: paymentId },
+        } as unknown as ApiRequest);
+    return { asked, run };
+  };
+
+  test.each([
+    [undefined, false],
+    [false, false],
+    [true, true],
+  ])('one person may do both steps only when the bootstrap says so: %s', async (set, allowed) => {
+    const { asked, run } = setUp(set);
+    await run('confirmKeptHoldCharge', { decision_id: paymentId });
+    await run('getKeptHoldOptions');
+    expect(asked.map(({ input }) => input.onePersonAllowed)).toEqual([allowed, allowed]);
+  });
+
+  test.each(['freeKeptHold', 'proposeKeptHoldCharge', 'confirmKeptHoldCharge'])(
+    '%s refuses a field it does not know, so no request can say that one person is enough',
+    async (id) => {
+      const { asked, run } = setUp();
+      await expect(run(id, { one_person_allowed: true })).rejects.toMatchObject({
+        code: 'COMMERCE_REQUEST_INVALID',
+      });
+      expect(asked).toEqual([]);
+    },
+  );
+
+  test('a hold that had ended already is answered at once: nothing was sent', async () => {
+    expect(await setUp().run('freeKeptHold')).toMatchObject({ status: 200 });
   });
 });
 
@@ -338,9 +494,10 @@ describe('FIX-COM-002 review NOTE and M1: the authorize allow-list and the repla
 
   test('the authorize body allow-list itself refuses an amount, before any command runs', async () => {
     await expect(
-      byId('authorizePayment').handle(
+      byId('authorizePaymentV2').handle(
         request({
           expected_version: 1,
+          scope_version_id: OPERATION,
           payment_method_reference: 'pm_1',
           amount: { amount_minor: 1, currency: 'USD' },
         }),
@@ -349,8 +506,24 @@ describe('FIX-COM-002 review NOTE and M1: the authorize allow-list and the repla
     expect(asked).toEqual([]);
   });
 
+  test('G-COM-005-33: a hold is never asked for without the scope that the person saw', async () => {
+    for (const id of ['authorizePaymentV2', 'adjustAuthorizationV2']) {
+      await expect(byId(id).handle(request({ expected_version: 1 })), id).rejects.toMatchObject({
+        code: 'COMMERCE_REQUEST_INVALID',
+        details: { fields: ['scope_version_id'] },
+      });
+    }
+    expect(asked).toEqual([]);
+    // version 1 cannot say it: the command is told that nothing was seen, and refuses that itself
+    await byId('authorizePayment').handle(
+      request({ expected_version: 1, payment_method_reference: 'pm_1' }),
+    );
+    expect(asked).toEqual([expect.objectContaining({ scopeVersionId: null })]);
+    asked.length = 0;
+  });
+
   test('a replayed authorize re-runs the advance of its stored intent with the method reference of its body', async () => {
-    const route = byId('authorizePayment');
+    const route = byId('authorizePaymentV2');
     expect(route.afterReplay).toBeDefined();
     await route.afterReplay?.(request({ expected_version: 1, payment_method_reference: 'pm_1' }), {
       payment: {},
@@ -386,6 +559,48 @@ describe('FIX-COM-002 review NOTE and M1: the authorize allow-list and the repla
   });
 });
 
+describe('G-COM-002-7: whether the company can be paid is asked before a hold', () => {
+  const PAYEE_NOT_READY = 'COMMERCE_PAYEE_NOT_READY';
+  // both hold requests name the scope the payer saw; the retired first versions hold nothing, so they ask nothing
+  const HOLDS = ['adjustAuthorizationV2', 'authorizePaymentV2'];
+
+  test('by the two requests that can make a hold, and by neither retired one', async () => {
+    const questions: unknown[] = [];
+    const stub = stubCommerceRoutes();
+    const routes = commerceRoutes({
+      ...stub,
+      application: {
+        ...stub.application,
+        payeeStatus: {
+          askBeforeFirstHold: (input: unknown) => {
+            questions.push(input);
+            return Promise.resolve();
+          },
+        },
+      } as unknown as typeof stub.application,
+    });
+    const paymentId = '00000000-0000-4000-8000-000000000001';
+    const userId = '00000000-0000-4000-8000-000000000003';
+    const request = {
+      params: { paymentId },
+      actor: { kind: 'user', id: userId },
+    } as never;
+    for (const id of HOLDS) {
+      questions.length = 0;
+      const route = routes.find((one) => one.operationId === id);
+      expect(route?.beforeTransaction, id).toBeDefined();
+      await route?.beforeTransaction?.(request);
+      expect(questions, id).toMatchObject([{ actor: { userId }, paymentId }]);
+      expect(route?.errors, id).toContainEqual(expect.objectContaining({ code: PAYEE_NOT_READY }));
+    }
+    for (const id of ['authorizePayment', 'adjustAuthorization']) {
+      const route = routes.find((one) => one.operationId === id);
+      expect(route, id).toBeDefined();
+      expect(route?.beforeTransaction, id).toBeUndefined();
+    }
+  });
+});
+
 describe('review round 2, B2: exactly the six provider commands re-run their advance on a replay', () => {
   test('the afterReplay set is pinned', () => {
     const declaring = commerceRoutes(stubCommerceRoutes())
@@ -394,11 +609,16 @@ describe('review round 2, B2: exactly the six provider commands re-run their adv
       .sort();
     expect(declaring).toEqual([
       'adjustAuthorization',
+      'adjustAuthorizationV2',
       'authorizePayment',
+      'authorizePaymentV2',
       'capturePayment',
       'capturePaymentV2',
       // G-COM-005-9: a replayed check reads again and sends nothing
       'checkCaptureAgain',
+      // FIX-COM-005 box 4: the decided charge's call and the release's call, never re-sent on a replay
+      'confirmKeptHoldCharge',
+      'freeKeptHold',
       'reconcilePayment',
       // FIX-COM-002 Part 8: a replayed READ reads again and sends nothing
       'reconcilePayout',
@@ -955,6 +1175,51 @@ describe('FIX-COM-002 Part 11: startPayeeOnboarding (owner decision 2026-12-02)'
   });
 });
 
+describe('FIX-OPSW-008: getPayeeSetup', () => {
+  test('the staff member and the path company are handed on; the published answer is the company and a state', async () => {
+    const [COMPANY, USER] = [
+      '00000000-0000-4000-8000-0000000000f3',
+      '00000000-0000-4000-8000-0000000000f4',
+    ];
+    const asked: unknown[] = [];
+    const route = commerceRoutes({
+      application: {
+        commands: {},
+        queries: {},
+        payeeOnboarding: {
+          read: (input: unknown) => {
+            asked.push(input);
+            return Promise.resolve({
+              payee_organization_id: COMPANY,
+              state: 'NOT_STARTED',
+              addresses_available: true,
+            });
+          },
+        },
+      } as never,
+    }).find((r) => r.operationId === 'getPayeeSetup');
+    if (route === undefined) throw new Error('getPayeeSetup is not mounted');
+    const request = (organizationId: string) =>
+      ({ params: { organizationId }, actor: { kind: 'user', id: USER } }) as never;
+    expect(await route.handle(request(COMPANY))).toMatchObject({ status: 200 });
+    expect(asked).toEqual([
+      { actor: { type: 'user', userId: USER }, payeeOrganizationId: COMPANY },
+    ]);
+    await expect(route.handle(request('not-a-uuid'))).rejects.toMatchObject({
+      code: 'COMMERCE_REQUEST_INVALID',
+      details: { fields: ['organization_id'] },
+    });
+    const names = responseSchemas(operation('getPayeeSetup')).flatMap((schema) =>
+      propertyNames((resolve(schema).properties as { data: Schema }).data),
+    );
+    expect([...new Set(names)].sort()).toEqual([
+      'addresses_available',
+      'payee_organization_id',
+      'state',
+    ]);
+  });
+});
+
 describe('G-COM-002-11: renewPayeeOnboardingAddress (part a)', () => {
   const COMPANY = '00000000-0000-4000-8000-0000000000f1';
   const USER = '00000000-0000-4000-8000-0000000000f2';
@@ -1187,7 +1452,33 @@ describe('G-COM-002-11: recoverPayeeAccount (ADR-0019, amendment 2026-12-24, par
   });
 });
 
-describe('FIX-CON-010: listContractorPayouts (plan D-2 to D-6)', () => {
+describe('G-COM-004-9: the record at the provider that a staff item is about', () => {
+  test('only the staff list of open items publishes it, and it needs the staff payment read', () => {
+    const publishing = Object.values(document.paths)
+      .flatMap((item) => Object.values(item))
+      .filter((op) => typeof op.operationId === 'string')
+      .filter((op) => JSON.stringify(op.responses).includes('application/json'))
+      .filter((op) =>
+        Object.values(op.responses as Record<string, { content?: Record<string, Schema> }>)
+          .flatMap((response) => {
+            const schema = response.content?.['application/json']?.schema as Schema | undefined;
+            return schema === undefined ? [] : propertyNames(schema);
+          })
+          .includes('provider_record'),
+      )
+      .map((op) => op.operationId);
+    expect(publishing).toEqual(['listReconciliationItems']);
+    const route = commerceRoutes({ application: {} as never }).find(
+      (r) => r.operationId === 'listReconciliationItems',
+    );
+    expect(route?.access?.permission.key).toBe('payment.staff-read');
+  });
+});
+
+describe.each([
+  ['listContractorPayoutsV2', '/payouts/v2'],
+  ['listContractorPayouts', '/payouts'],
+])('FIX-CON-010: %s (plan D-2 to D-6)', (operationId, path) => {
   const COMPANY = '00000000-0000-4000-8000-0000000000c1';
   const asked: unknown[][] = [];
   const known = new Set([COMPANY]);
@@ -1201,6 +1492,7 @@ describe('FIX-CON-010: listContractorPayouts (plan D-2 to D-6)', () => {
           as_of: 'x',
           has_more: false,
           payouts: [],
+          unfinished_jobs: [{ outcome: 'CHARGED' }],
         });
       },
     },
@@ -1210,23 +1502,21 @@ describe('FIX-CON-010: listContractorPayouts (plan D-2 to D-6)', () => {
   const route = commerceRoutes({
     application,
     contractorExists: (id) => Promise.resolve(known.has(id)),
-  }).find((r) => r.operationId === 'listContractorPayouts');
-  if (route === undefined) throw new Error('listContractorPayouts is not mounted');
+  }).find((r) => r.operationId === operationId);
+  if (route === undefined) throw new Error(`${operationId} is not mounted`);
   const request = (contractorId: string) =>
     ({ params: { contractorId }, actor: { kind: 'user', id: COMPANY } }) as never;
 
   test('a GET on the administrator key, decided in the path company, ordinary session rules', async () => {
     expect(route.method).toBe('GET');
-    expect(route.path).toBe('/api/v1/contractors/:contractorId/payouts');
+    expect(route.path).toBe(`/api/v1/contractors/:contractorId${path}`);
     expect(route.access?.permission.key).toBe('contractor.payout-report.read');
     expect(route.access?.sessionAge).toBeUndefined();
     expect(route.access?.recentAuthentication ?? false).toBe(false);
     const organization = route.access?.organization;
     expect(await organization?.(request(COMPANY))).toBe(COMPANY);
     expect(await organization?.(request('00000000-0000-4000-8000-0000000000c2'))).toBeUndefined();
-    const bare = commerceRoutes({ application }).find(
-      (r) => r.operationId === 'listContractorPayouts',
-    );
+    const bare = commerceRoutes({ application }).find((r) => r.operationId === operationId);
     expect(await bare?.access?.organization?.(request(COMPANY))).toBeUndefined();
   });
 
@@ -1238,13 +1528,192 @@ describe('FIX-CON-010: listContractorPayouts (plan D-2 to D-6)', () => {
     });
   });
 
+  test('OD-W6-20: an unfinished job is told by version 2 only, and its contract has no amount of the homeowner', async () => {
+    const told = await route.handle(request(COMPANY));
+    const v2 = operationId === 'listContractorPayoutsV2';
+    expect(JSON.stringify(told).includes('CHARGED')).toBe(v2);
+    const names = responseSchemas(operation('listContractorPayoutsV2')).flatMap((schema) =>
+      propertyNames(schema),
+    );
+    expect(names).toContain('unfinished_jobs');
+    expect(names).not.toContain('given_back');
+    // the one amount is that of a payout to the company
+    expect(names.filter((name) => name === 'amount')).toHaveLength(1);
+    expect(operation('listContractorPayouts').deprecated).toBe(true);
+  });
+
+  test('owner decision 2026-12-30: version 2 answers exactly the named fields, at every level', () => {
+    const [answer] = responseSchemas(operation('listContractorPayoutsV2'));
+    const named = (schema: Schema | undefined): Schema => {
+      if (!schema) throw new Error('the published answer has no such part');
+      return resolve(schema);
+    };
+    const envelope = named(answer).properties as Record<string, Schema>;
+    const fieldsOf = (schema: Schema | undefined): string[] => {
+      const { properties, required, additionalProperties } = named(schema);
+      const names = Object.keys(properties as object).sort();
+      // nothing can be added unseen, and nothing named can be missing
+      expect(additionalProperties).toBe(false);
+      expect([...(required as string[])].sort()).toEqual(names);
+      return names;
+    };
+    const lists = named(envelope.data).properties as Record<string, Schema>;
+    const row = (list: string) => named(lists[list]).items as Schema;
+    expect(fieldsOf(envelope.data)).toEqual([
+      'as_of',
+      'contractor_id',
+      'has_more',
+      'pay_waiting',
+      'payouts',
+      'unfinished_jobs',
+    ]);
+    expect(fieldsOf(row('payouts'))).toEqual([
+      'amount',
+      'payout_id',
+      'recorded_at',
+      'status',
+      'status_changed_at',
+      'work_order_id',
+    ]);
+    const amount = resolve(row('payouts')).properties as Record<string, Schema>;
+    expect(fieldsOf(amount.amount)).toEqual(['amount_minor', 'currency']);
+    expect(fieldsOf(row('pay_waiting'))).toEqual(['since', 'work_order_id']);
+    expect(fieldsOf(row('unfinished_jobs'))).toEqual(['decided_at', 'outcome', 'work_order_id']);
+  });
+
   test('the published answer names the amount paid out and no share, fee, payment, provider or reference (D-6)', () => {
-    const names = responseSchemas(operation('listContractorPayouts')).flatMap((schema) =>
+    const names = responseSchemas(operation(operationId)).flatMap((schema) =>
       propertyNames(schema),
     );
     expect(names).toContain('amount_minor');
     expect(
       names.filter((name) => /fee|share|payment|payee|provider|reference/i.test(name)),
     ).toEqual([]);
+  });
+});
+
+describe('FIX-CON-013: getOwnPayeeSetup', () => {
+  const COMPANY = '00000000-0000-4000-8000-0000000000d1';
+  const OTHER = '00000000-0000-4000-8000-0000000000d2';
+  const asked: unknown[][] = [];
+  const route = commerceRoutes({
+    application: {
+      commands: {},
+      queries: {},
+      payeeOnboarding: {
+        readOwn: (...args: unknown[]) => {
+          asked.push(args);
+          return Promise.resolve({
+            contractor_id: COMPANY,
+            state: 'READY',
+            provider_answered_at: '2026-12-30T10:00:00.000Z',
+            next_step: null,
+          });
+        },
+      },
+    } as never,
+    contractorExists: (id) => Promise.resolve(id === COMPANY),
+  }).find((r) => r.operationId === 'getOwnPayeeSetup');
+  if (route === undefined) throw new Error('getOwnPayeeSetup is not mounted');
+  const request = (contractorId: string) =>
+    ({ params: { contractorId }, actor: { kind: 'user', id: OTHER } }) as never;
+
+  test("a GET on the administrator key, decided in the path's company and asked for it only", async () => {
+    expect(route.method).toBe('GET');
+    expect(route.path).toBe('/api/v1/contractors/:contractorId/payment-setup');
+    expect(route.access?.permission.key).toBe('contractor.payout-report.read');
+    expect(route.access?.recentAuthentication ?? false).toBe(false);
+    expect(await route.access?.organization?.(request(COMPANY))).toBe(COMPANY);
+    expect(await route.access?.organization?.(request(OTHER))).toBeUndefined();
+    expect(await route.handle(request(COMPANY))).toMatchObject({ status: 200 });
+    expect(asked).toEqual([[COMPANY]]);
+    await expect(route.handle(request('not-a-uuid'))).rejects.toMatchObject({
+      code: 'COMMERCE_REQUEST_INVALID',
+      details: { fields: ['contractor_id'] },
+    });
+  });
+
+  test('the published answer is the company, a state and a time: no account, address, person, item or reason', () => {
+    const names = responseSchemas(operation('getOwnPayeeSetup')).flatMap((schema) =>
+      propertyNames((resolve(schema).properties as { data: Schema }).data),
+    );
+    expect([...new Set(names)].sort()).toEqual([
+      'contractor_id',
+      'next_step',
+      'provider_answered_at',
+      'state',
+    ]);
+  });
+});
+
+describe.each([
+  ['startOwnPayeeSetup', ''],
+  ['renewOwnPayeeSetupAddress', '/address'],
+])('FIX-CON-013 Part 2: %s', (operationId, path) => {
+  const COMPANY = '00000000-0000-4000-8000-0000000000e1';
+  const USER = '00000000-0000-4000-8000-0000000000e2';
+  const asked: unknown[] = [];
+  const command = (input: unknown) => {
+    asked.push(input);
+    return Promise.resolve({ contractor_id: COMPANY });
+  };
+  const signal = new AbortController().signal;
+  const route = commerceRoutes({
+    application: {
+      commands: {},
+      queries: {},
+      payeeOnboarding:
+        operationId === 'startOwnPayeeSetup' ? { startOwn: command } : { renewOwnAddress: command },
+    } as never,
+    contractorExists: (id) => Promise.resolve(id === COMPANY),
+  }).find((r) => r.operationId === operationId);
+  if (route === undefined) throw new Error(`${operationId} is not mounted`);
+  const request = (body: unknown, contractorId = COMPANY) =>
+    ({ params: { contractorId }, body, actor: { kind: 'user', id: USER }, signal }) as never;
+
+  test('no request transaction and no idempotency record, on a key of its own, in the company of the path, with a recent sign-in', async () => {
+    expect(route).toMatchObject({
+      method: 'POST',
+      path: `/api/v1/contractors/:contractorId/payment-setup${path}`,
+      idempotency: 'none',
+      serializationRetries: 0,
+      body: 'json',
+    });
+    expect(route.afterReplay).toBeUndefined();
+    expect(route.access?.permission.key).toBe('payee.onboard-own');
+    expect(route.access?.recentAuthentication).toBe(true);
+    expect(await route.access?.organization?.(request({}))).toBe(COMPANY);
+    expect(await route.access?.organization?.(request({}, USER))).toBeUndefined();
+  });
+
+  test('the command takes the administrator, the company of the path and the deadline; the body is closed', async () => {
+    expect(await route.handle(request({}))).toMatchObject({ status: 201 });
+    const input = {
+      actor: { type: 'user', userId: USER },
+      contractorId: COMPANY,
+      cancellation: signal,
+    };
+    expect(asked).toEqual([input]);
+    await expect(route.handle(request({ reason: 'r' }))).rejects.toMatchObject({
+      code: 'COMMERCE_REQUEST_INVALID',
+      details: { fields: ['reason'] },
+    });
+    expect(asked).toHaveLength(1);
+  });
+
+  test('the published answer is the company and the address, and takes no key that would keep it', () => {
+    const op = operation(operationId);
+    expect(op.parameters as { name: string }[]).not.toContainEqual(
+      expect.objectContaining({ name: 'Idempotency-Key' }),
+    );
+    const names = responseSchemas(op).flatMap((schema) =>
+      propertyNames((resolve(schema).properties as { data: Schema }).data),
+    );
+    expect([...new Set(names)].sort()).toEqual([
+      'contractor_id',
+      'onboarding',
+      'url',
+      'valid_until',
+    ]);
   });
 });

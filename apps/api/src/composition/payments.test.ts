@@ -75,11 +75,15 @@ describe('composePayments', () => {
     expect(payments).toBeDefined();
     expect(payments?.providers.provider).toBe('stripe');
     expect(payments?.publishableKey).toBe(key('pk', 'test'));
-    const recorder = { record: () => Promise.resolve('RECORDED' as const) };
+    const payeeChanged = () => Promise.resolve();
+    const recorder = {
+      record: () => Promise.resolve('RECORDED' as const),
+      recordUnreadable: () => Promise.resolve('TOLD'),
+    };
     const database = {
       transaction: () => Promise.reject(new Error('unused')),
     } as unknown as Database;
-    const routes = paymentWebhookRoutes(payments?.webhook(recorder, database));
+    const routes = paymentWebhookRoutes(payments?.webhook(recorder, database, payeeChanged));
     expect(routes.map((r) => [r.method, r.path, r.auth, r.body, r.operationId])).toEqual([
       ['POST', '/webhooks/payments/stripe', 'signature', 'raw', 'receivePaymentWebhook'],
     ]);
@@ -112,6 +116,30 @@ describe('composePayments', () => {
   });
 });
 
+describe('Production (ADR-0021 SC-10, amendment of 2026-12-29)', () => {
+  test('with stripe and good test keys start-up is refused, naming the setting and the keys', () => {
+    let caught: unknown;
+    try {
+      load({ ...stripe, APP_ENV: 'production', NODE_ENV: 'production' });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(ConfigError);
+    const error = caught as ConfigError;
+    expect(error.findings.map((f) => f.key)).toEqual([
+      'PAYMENT_PROVIDER',
+      'PAYMENT_PROVIDER_SECRET',
+      'PAYMENT_PUBLISHABLE_KEY',
+    ]);
+    expect(`${error.message} ${inspect(error, { depth: 6 })}`).not.toContain('Fixture1234');
+    expect(load({ ...runtime, APP_ENV: 'production', NODE_ENV: 'production' })).toBeUndefined();
+  });
+
+  test('Staging composes with the same keys', () => {
+    expect(load({ ...stripe, APP_ENV: 'staging' })?.providers.provider).toBe('stripe');
+  });
+});
+
 describe('the composed /webhooks/payments/stripe route (ADR-0019 PC-8)', () => {
   async function serve(transactions: { count: number }): Promise<string> {
     const payments = load(stripe);
@@ -121,12 +149,18 @@ describe('the composed /webhooks/payments/stripe route (ADR-0019 PC-8)', () => {
         return Promise.reject(new Error('stop after the signature'));
       },
     } as unknown as Database;
-    const recorder = { record: () => Promise.resolve('RECORDED' as const) };
+    const payeeChanged = () => Promise.resolve();
+    const recorder = {
+      record: () => Promise.resolve('RECORDED' as const),
+      recordUnreadable: () => Promise.resolve('TOLD'),
+    };
     const server = createApiServer({
       router: createRouter(
         apiRoutes(identity, HEALTH, {
           ...stubApiDomains(),
-          ...(payments === undefined ? {} : { payments: payments.webhook(recorder, database) }),
+          ...(payments === undefined
+            ? {}
+            : { payments: payments.webhook(recorder, database, payeeChanged) }),
         }),
       ),
       logger: createLogger({ identity, sink: createMemorySink() }),

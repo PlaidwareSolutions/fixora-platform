@@ -1,6 +1,8 @@
+activateBusinessSettingChange
 activateIntegration
 activatePolicyVersion
 approveAiRollout
+approveBusinessSettingChange
 approveFeatureFlagRollout
 approvePolicyVersion
 approveRoleChange
@@ -10,8 +12,11 @@ capturePaymentV2
 checkCaptureAgain
 checkPaymentDisputes
 closeClaim
+closeServiceRequestBeforeWork
 closeUserAccount
 configureIntegration
+confirmKeptHoldCharge
+confirmRefundOutside
 createEligibilityBlock
 createIntegration
 createMessageTemplateVersion
@@ -23,8 +28,11 @@ decideClaim
 defineAnalyticsMetric
 degradeIntegration
 disableIntegration
+endVisitUnderWay
 evaluatePayoutEligibility
 executeOpsManualAction
+failNotificationForDrill
+freeKeptHold
 grantPartnerEntitlement
 grantPartnerEntitlementV2
 mapExternalIdentifier
@@ -32,6 +40,8 @@ overrideEligibilityBlock
 placeRetentionHold
 proposeAiRollout
 proposeFeatureFlagRollout
+proposeKeptHoldCharge
+proposeRefundOutside
 proposeRoleChange
 rebuildAnalyticsProjection
 reconcilePayment
@@ -71,6 +81,7 @@ revokeRole
 rotateIntegrationCredential
 scheduleCampaign
 sendTestDelivery
+settleReconciliationItemOutside
 startCampaignRun
 startPayeeOnboarding
 startPayoutAgain
@@ -79,4 +90,6 @@ syncExternalCatalog
 takeOverServiceRequest
 testIntegration
 withdrawClaim
+withdrawKeptHoldCharge
+withdrawRefundOutside
 withdrawUnsentRefund

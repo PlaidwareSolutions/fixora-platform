@@ -4,6 +4,7 @@ import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { serviceExecutionRoutes } from './routes/service-execution.js';
+import { cancelledDuringTheVisit } from './test-support/cancelled-visit.js';
 import { stubServiceExecutionRoutes } from './test-support/domains.js';
 import { ADDRESS, createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
 import {
@@ -1647,16 +1648,16 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (42 routes x 14
       } while (after !== null);
       return { rows, codes };
     };
-    /** The homeowner cancels the request during the visit: Fulfillment ends the assignment. */
-    const homeownerCancels = async (r: Seed) => {
-      const got = await post(
-        'cancelServiceRequest',
-        `/service-requests/${r.requestId}/cancel`,
-        person('owner').principal,
-        { reason_code: 'NO_LONGER_NEEDED' },
+    /** A cancellation during the visit, as those before G-FUL-002-1 left it; the API refuses it now. */
+    const homeownerCancels = (r: Seed) =>
+      cancelledDuringTheVisit(sql, r.requestId, () =>
+        post(
+          'cancelServiceRequest',
+          `/service-requests/${r.requestId}/cancel`,
+          person('owner').principal,
+          { reason_code: 'NO_LONGER_NEEDED' },
+        ),
       );
-      expect(got.status, JSON.stringify(got.body)).toBe(200);
-    };
     const closeOver = (r: Seed, who: Principal, version: number | undefined) =>
       post(
         'closeWorkOrderAfterAssignmentEnded',
@@ -1712,6 +1713,14 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (42 routes x 14
         );
         const relative = await closeOver(r, householdStaff.principal, row?.work_order_version);
         expect(answer(relative)).toBe(await forbiddenAnswer());
+        // the same facade, 2026-12-30: a member of the technician's company without a technician row
+        const officeStaff = await world.staffUser();
+        await sql(
+          'INSERT INTO identity.organization_memberships (organization_id, user_id) VALUES ($1, $2)',
+          [companyA.id, officeStaff.userId],
+        );
+        const office = await closeOver(r, officeStaff.principal, row?.work_order_version);
+        expect(answer(office)).toBe(await forbiddenAnswer());
         expect(await fingerprint(r)).toBe(before);
         const closed = await closeOver(r, person('staff').principal, row?.work_order_version);
         expect(closed.status, JSON.stringify(closed.body)).toBe(200);
@@ -1776,6 +1785,40 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (42 routes x 14
       } finally {
         closeReasons = null;
       }
+    });
+
+    test("G-W5-09-1, over the real facades: a staff member of the technician's company or of the home does not record the homeowner's sign-off; another one gets the answer of the work order", async () => {
+      const s = await seed('IN_PROGRESS');
+      const [office, relative] = [await world.staffUser(), await world.staffUser()];
+      await sql(
+        'INSERT INTO identity.organization_memberships (organization_id, user_id) VALUES ($1, $2)',
+        [companyA.id, office.userId],
+      );
+      await sql(
+        'INSERT INTO identity.household_members (household_id, user_id, household_role) VALUES ($1, $2, $3)',
+        [ownerHousehold, relative.userId, 'member'],
+      );
+      const signoff = (principal: Parameters<typeof closeOver>[1]) =>
+        post(
+          'recordCustomerSignoff',
+          `/manage/work-orders/${s.workOrderId}/customer-signoff`,
+          principal,
+          {
+            expected_version: s.version,
+            instruction_reference: 'By phone.',
+            instruction_received_at: new Date().toISOString(),
+          },
+        );
+      const before = await fingerprint(s);
+      for (const tied of [office, relative]) {
+        expect(answer(await signoff(tied.principal))).toBe(await forbiddenAnswer());
+      }
+      expect(await fingerprint(s)).toBe(before);
+      const independent = await signoff(person('staff').principal);
+      expect([independent.status, independent.code]).toEqual([
+        409,
+        'SERVICE_INVALID_STATE_TRANSITION',
+      ]);
     });
 
     test('a live assignment with no work order (the Wave 4 backfill, FIX-SVC-002 D-4): the person creates it through the staff route, once', async () => {

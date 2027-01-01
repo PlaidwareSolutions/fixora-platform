@@ -108,6 +108,12 @@ describe('FIX-ID-006 Part C privacy export', () => {
       { bytes: new TextEncoder().encode(JSON.stringify(content)), contentType: 'application/json' },
       CONTEXT,
     );
+  /** FIX-PROD-005 plan section 17: what the person booked. */
+  const writeBookingSections = async (exportId: string): Promise<void> => {
+    for (const section of ['marketplace-fulfillment', 'service-execution']) {
+      await writeSection(exportId, section, { section });
+    }
+  };
   const states = async (userId: string) =>
     (
       await db().transaction((tx) =>
@@ -129,6 +135,7 @@ describe('FIX-ID-006 Part C privacy export', () => {
     await admin.tearDown();
     await admin.setUp();
     harness = createHarness(recordTransactionWrites(database), {
+      voiceInputWordingVersion: 'voice-input-test-1',
       privacyExport: runtimeOptions,
       clock: () => now,
     });
@@ -187,6 +194,15 @@ describe('FIX-ID-006 Part C privacy export', () => {
         h().app.commands.grantConsent(tx, { actor: as(user.userId), consentType: 'marketing' }),
       ),
     );
+    valueOf(
+      await h().run((tx) =>
+        h().app.commands.grantConsent(tx, {
+          actor: as(user.userId),
+          consentType: 'voice_input',
+          body: { policy_or_terms_version: 'voice-input-test-1' },
+        }),
+      ),
+    );
     const made = valueOf(await request(user.userId));
     const id = made.data.export_id;
     // before the other sections exist: waiting, never partial
@@ -199,6 +215,7 @@ describe('FIX-ID-006 Part C privacy export', () => {
     });
     await writeSection(id, 'diagnosis-ai', { section: 'diagnosis-ai', cases: [], media: [] });
     await writeSection(id, 'engagement', { section: 'engagement' });
+    await writeBookingSections(id);
     now = new Date(T0.getTime() + HOUR);
     await runJob();
     expect(await states(user.userId)).toEqual(['READY']);
@@ -210,6 +227,8 @@ describe('FIX-ID-006 Part C privacy export', () => {
       'home-intelligence.json',
       'diagnosis-ai.json',
       'engagement.json',
+      'marketplace-fulfillment.json',
+      'service-execution.json',
     ]);
     const index = JSON.parse(new TextDecoder().decode(files[0]?.bytes)) as {
       format: string;
@@ -233,7 +252,11 @@ describe('FIX-ID-006 Part C privacy export', () => {
     expect(Array.isArray(own.communication_preferences)).toBe(true);
     expect(own.auth_identity_references).toHaveLength(1);
     expect(own.auth_identity_references[0]?.provider).toBe('test-provider');
-    expect(identitySection.consents.map((c) => c.consent_type)).toEqual(['marketing']);
+    expect(identitySection.consents.map((c) => c.consent_type)).toEqual([
+      'marketing',
+      // FIX-ID-010: the copy holds the voice input consent like any other
+      'voice_input',
+    ]);
     // the ready event carries ids and an instant only
     const events = await readOutboxEvents(db(), { aggregateId: id });
     expect(events.map((e) => e.event_type).sort()).toEqual([
@@ -304,6 +327,7 @@ describe('FIX-ID-006 Part C privacy export', () => {
     await writeSection(id, 'home-intelligence', { section: 'home-intelligence' });
     await writeSection(id, 'diagnosis-ai', { section: 'diagnosis-ai' });
     await writeSection(id, 'engagement', { section: 'engagement' });
+    await writeBookingSections(id);
     await runJob();
     expect(await states(user.userId)).toEqual(['READY']);
     const { PRIVACY_EXPORT_RETENTION } = await import('../../contracts/application.js');
@@ -432,6 +456,7 @@ describe('FIX-ID-006 Part C privacy export', () => {
     expect(await states(user.userId)).toEqual(['FAILED']);
     await writeSection(id, 'diagnosis-ai', { section: 'diagnosis-ai' });
     await writeSection(id, 'engagement', { section: 'engagement' });
+    await writeBookingSections(id);
     await runJob();
     expect(await storage.exists(id, 'bundle.zip', CONTEXT)).toBe(false);
     expect((await cleanup()).deleted).toBeGreaterThanOrEqual(1);
@@ -446,6 +471,7 @@ describe('FIX-ID-006 Part C privacy export', () => {
     await writeSection(id, 'home-intelligence', { section: 'home-intelligence' });
     await writeSection(id, 'diagnosis-ai', { section: 'diagnosis-ai' });
     await writeSection(id, 'engagement', { section: 'engagement' });
+    await writeBookingSections(id);
     // erased without the command's layer (b): the repository erase leaves the request open
     await db().transaction(async (tx) => {
       const { userAccountRepository } =
@@ -470,6 +496,7 @@ describe('FIX-ID-006 Part C privacy export', () => {
     await writeSection(id, 'home-intelligence', { section: 'home-intelligence' });
     await writeSection(id, 'diagnosis-ai', { section: 'diagnosis-ai' });
     await writeSection(id, 'engagement', { section: 'engagement' });
+    await writeBookingSections(id);
     await runJob();
     expect(await states(user.userId)).toEqual(['READY']);
     expect(await storage.exists(id, 'bundle.zip', CONTEXT)).toBe(true);
@@ -524,6 +551,7 @@ describe('FIX-ID-006 Part C privacy export', () => {
     await writeSection(id, 'home-intelligence', { section: 'home-intelligence' });
     await writeSection(id, 'diagnosis-ai', { section: 'diagnosis-ai' });
     await writeSection(id, 'engagement', { section: 'engagement' });
+    await writeBookingSections(id);
     await runJob();
     const [row] = (
       await db().transaction((tx) =>
@@ -559,6 +587,7 @@ describe('FIX-ID-006 Part C privacy export', () => {
     now = new Date(T0.getTime() + 31 * 24 * HOUR);
     await writeSection(id, 'diagnosis-ai', { section: 'diagnosis-ai' });
     await writeSection(id, 'engagement', { section: 'engagement' });
+    await writeBookingSections(id);
     await cleanup();
     expect(await storage.exists(id, 'diagnosis-ai.json', CONTEXT)).toBe(true);
     now = T0;
@@ -568,6 +597,7 @@ describe('FIX-ID-006 Part C privacy export', () => {
     await writeSection(readyId, 'home-intelligence', { section: 'home-intelligence' });
     await writeSection(readyId, 'diagnosis-ai', { section: 'diagnosis-ai' });
     await writeSection(readyId, 'engagement', { section: 'engagement' });
+    await writeBookingSections(readyId);
     await runJob();
     const attempt = (text: string) =>
       db()

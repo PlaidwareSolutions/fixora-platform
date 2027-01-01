@@ -31,6 +31,9 @@ export type RefusalId =
   | 'not_held_for_person'
   | 'not_safety_case'
   | 'not_named_reviewer'
+  | 'review_not_yours'
+  | 'safety_close_not_yours'
+  | 'take_over_not_needed'
   | 'guidance_not_approved'
   | 'code_not_approved'
   | 'scope_not_approved'
@@ -149,6 +152,27 @@ export function refusalOf(failure: ApiFailure): Refusal {
   };
 }
 
+/** The reviewer command a refusal answers, where its words depend on it (Diagnosis amendment A-57). */
+export type ReviewStep = 'decide' | 'safety_close' | 'take_over';
+
+/**
+ * The server's permission code on a reviewer's own command: they may read the queue, so what they may
+ * not do is decide this case. The words say who can and what to do next. The state refusal of a
+ * take-over is no fault of anyone: the review stays where it is.
+ */
+export function reviewRefusal(refusal: Refusal, step: ReviewStep): Refusal {
+  if (refusal.permissionMissing === true) {
+    return {
+      ...refusal,
+      id: step === 'safety_close' ? 'safety_close_not_yours' : 'review_not_yours',
+    };
+  }
+  if (step === 'take_over' && refusal.id === 'state_changed') {
+    return { ...refusal, id: 'take_over_not_needed' };
+  }
+  return refusal;
+}
+
 export interface RefusalCopy {
   readonly title: string;
   readonly body: string;
@@ -226,7 +250,19 @@ export const REFUSAL_COPY: Readonly<Record<RefusalId, RefusalCopy>> = Object.fre
   },
   not_named_reviewer: {
     title: 'Only the reviewer who started this review can do this',
-    body: 'Another person started this review. No operation reassigns a review.',
+    body: 'Another person started this review, and it stays with them.',
+  },
+  review_not_yours: {
+    title: 'Another reviewer has to review this case',
+    body: 'Fixora did not allow it for your account. You cannot review a case that you asked for, or a case of your own household. Ask another reviewer to open this review. Nothing was changed.',
+  },
+  safety_close_not_yours: {
+    title: 'The case is still open: ask another reviewer to close it now',
+    body: 'Fixora did not allow the safety close for your account. You cannot close a case that you asked for, or a case of your own household. The possible danger is not dealt with yet, so do not wait: contact another reviewer now and give them the review number at the top of this page. They open the review, take it over and close it. If you reach nobody, contact your administrator at once.',
+  },
+  take_over_not_needed: {
+    title: 'This review stays with its reviewer',
+    body: 'The reviewer who started it can review this case, or the case has moved on. Nothing was changed, and you do not need to do anything. The list was read again.',
   },
   guidance_not_approved: {
     title: 'That guidance reference is not on the approved list',
@@ -286,7 +322,7 @@ export const REFUSAL_COPY: Readonly<Record<RefusalId, RefusalCopy>> = Object.fre
   },
   not_under_review: {
     title: 'This case is no longer under review',
-    body: 'Evidence can only be read while the case waits for or is under review.',
+    body: 'The case has moved on, so its evidence and answers can no longer be read here. Choose another case in the queue.',
   },
   not_found: {
     title: 'That review or case was not found',
@@ -309,3 +345,81 @@ export const REFUSAL_COPY: Readonly<Record<RefusalId, RefusalCopy>> = Object.fre
     body: 'What you typed is kept. Read the list again before you act. If it keeps happening, contact your administrator with the reference below.',
   },
 });
+
+/** The refusals above that name a case or a list, for a screen that shows one record of another kind. */
+const RECORD_COPY: Readonly<Partial<Record<RefusalId, RefusalCopy>>> = Object.freeze({
+  conflict: {
+    title: 'This changed since you opened it',
+    body: 'What is shown was read again. Check what you see, then send again. What you typed is kept and nothing was overwritten.',
+  },
+  state_changed: {
+    title: 'This is no longer in the state this action needs',
+    body: 'What is shown was read again. Check what you see before you act.',
+  },
+  not_found: {
+    title: 'That record was not found',
+    body: 'It may have been closed. What is shown was read again.',
+  },
+  refused: {
+    title: REFUSAL_COPY.refused.title,
+    body: 'What you typed is kept. Refresh before you act. If it keeps happening, contact your administrator with the reference below.',
+  },
+});
+
+/** The shared words of a refusal on a screen other than the review's. */
+export const recordCopy = (id: RefusalId): RefusalCopy => RECORD_COPY[id] ?? REFUSAL_COPY[id];
+
+const NOTHING_HERE = 'Nothing can be changed on this page now.';
+const NO_CLEAR_ANSWER = 'What you sent has no clear answer, so its result is not known.';
+const READ_AGAIN = 'Choose Refresh to try again.';
+
+/** After a send, where the words of `REFUSAL_COPY` speak of a form. */
+const SENT_WITHOUT_FORM: Readonly<Partial<Record<RefusalId, string>>> = Object.freeze({
+  second_factor: 'Your session needs its second sign-in step.',
+  session_ended: 'Sign in again.',
+  unavailable: NO_CLEAR_ANSWER,
+  timeout: NO_CLEAR_ANSWER,
+  offline: `Check your connection. ${NO_CLEAR_ANSWER}`,
+  unconfirmed: `${NO_CLEAR_ANSWER} If it keeps happening, contact your administrator with the reference below.`,
+  rate_limited: 'Wait a moment before you send the same again.',
+  in_progress: 'Wait a moment, then send the same again to see its answer.',
+  trades_unavailable: 'Wait a moment before you send the same again.',
+  storage_unavailable: 'Wait a moment before you send the same again.',
+  conflict: NOTHING_HERE,
+  key_reused: NOTHING_HERE,
+  not_held_for_person: `A written result is only for a case held for a person. ${NOTHING_HERE}`,
+  guidance_not_approved: `Check the guidance reference with your engineering lead. ${NOTHING_HERE}`,
+  code_not_approved: `Check the code with your engineering lead. ${NOTHING_HERE}`,
+  scope_not_approved: `Only an approved code is accepted for invited users. ${NOTHING_HERE}`,
+  trade_unknown: NOTHING_HERE,
+  figure_refused: NOTHING_HERE,
+  diy_refused: `A result must not tell the household to do the repair themselves. ${NOTHING_HERE}`,
+  evidence_no_usable_media: `A written result needs at least one verified, processed upload. ${NOTHING_HERE}`,
+  evidence_upload_in_progress: `A written result needs no upload in progress. ${NOTHING_HERE}`,
+  evidence_insufficient: NOTHING_HERE,
+  review_completed: NOTHING_HERE,
+  state_changed: NOTHING_HERE,
+  not_found: `It may have been closed. ${NOTHING_HERE}`,
+  invalid: NOTHING_HERE,
+  refused: 'If it keeps happening, contact your administrator with the reference below.',
+});
+
+/** After a read of the page itself. */
+const READ_WITHOUT_FORM: Readonly<Partial<Record<RefusalId, string>>> = Object.freeze({
+  session_ended: 'Sign in again.',
+  unavailable: READ_AGAIN,
+  timeout: READ_AGAIN,
+  offline: `Check your connection. ${READ_AGAIN}`,
+  rate_limited: `Wait a moment. ${READ_AGAIN}`,
+  unconfirmed: `${READ_AGAIN} If it keeps happening, contact your administrator with the reference below.`,
+  refused: `${READ_AGAIN} If it keeps happening, contact your administrator with the reference below.`,
+});
+
+/**
+ * The same refusal on a page that has no form (any more): it never advises to check a field or to send
+ * from a form, and never says that typed text is kept, because none of that is on the page.
+ */
+export function copyWithoutForm(id: RefusalId, after: 'send' | 'read'): RefusalCopy {
+  const { title, body } = REFUSAL_COPY[id];
+  return { title, body: (after === 'send' ? SENT_WITHOUT_FORM : READ_WITHOUT_FORM)[id] ?? body };
+}

@@ -124,6 +124,22 @@ its own specs.
   consumer sets off. The technician's findings leg runs on a throttled link (Chromium's own network
   emulation over the DevTools protocol), then offline (`context.setOffline`).
 
+## FIX-VS-007 Part 2a additions
+
+- Control endpoints, all test-only (`apps/api/src/test-support/e2e-server.ts`): `POST
+/commerce/policies` and `/commerce/policies/retire` (fixture versions of the fee, refund and payout
+  release rules), `POST /commerce/consumers {on}` (the worker's Commerce consumer on the in-process
+  outbox dispatcher; off by default), `POST /commerce/jobs/run` (one run of a named payout job, in
+  place of the worker's schedule), `POST /payments/report` (the provider's report that a payout was
+  paid, signed with the test verifier's secret and sent to the real webhook route) and `GET
+/payments/sent` (what the scripted provider was asked to charge, refund and pay out).
+- `harness/payment-fixtures.ts` has a helper for each. `harness/card-fields.ts` stands in for the
+  provider's card form with an init script; no request is intercepted.
+- `specs/vs-007-payment-payout.spec.ts` runs in the `technician` project: one job through the homeowner, technician, Operations and contractor apps to a paid payout, with a
+  payout the provider refuses; then a charge whose answer is lost, confirmed by staff, and a refund in
+  two parts. A staff command waits for the page's own answer before the page is read again: a page left
+  earlier keeps the request as unanswered and offers no new refund, on purpose.
+
 ## FIX-VS-010 Part 2a additions
 
 - Four control endpoints, all test-only: `POST /engagement/consumers {on}` (the worker's Engagement
@@ -167,3 +183,13 @@ for the same reason; the `technician-pwa` project runs `specs/tech-015-*-pwa.spe
 workers allowed, after `chromium` (its jobs need the fixture policies the `technician` project also
 waits for): `... --project technician-pwa` (add `--no-deps` when the fixture order does not matter
 locally). The mocked states spec `tech-015-update-states.spec.ts` runs in `technician`.
+
+## FIX-VS-012 part 2a additions
+
+- The Management app, `next start` on 3107 (`E2E_MANAGEMENT_PORT`), signed in through the same provider
+  stand-in as the Operations app. Playwright refuses to start when something already listens there.
+- The scripted partner of the API composition (`apps/api/src/test-support/e2e-partner.ts`) and the
+  worker's Ecosystem consumers and jobs over it, on a real scheduler with short intervals. Off by
+  default. `setPartnerLane(on)`, `setPartnerMode('answering' | 'holding' | 'down')` and `partnerState()`.
+  `holding` keeps every call waiting until the mode changes, so a test can say that something happened
+  while the partner did not answer. No spec runs a job by hand.

@@ -1,10 +1,11 @@
 'use client';
 
-import { type ReactNode, useEffect, useRef } from 'react';
+import { useConfirmFocus } from '@fixora/staff-shell';
+import type { ReactNode } from 'react';
 
 import type { Refusal } from '../../lib/commands/refusals';
 import type { ActionState } from '../../lib/commands/use-action';
-import { useOpen } from '../../lib/use-open';
+import { type OnePanel, usePanelOpen } from '../../lib/use-open';
 import { useShell } from '../../lib/shell-context';
 
 /** The sign-in rule of a power action, said once for every screen (FIX-MGMT-014 D-1). */
@@ -61,8 +62,10 @@ export function ActionPanel({
   reason,
   power,
   valid,
+  blockedBy,
   blocked,
   level = 4,
+  one,
   action,
   onConfirm,
   children,
@@ -77,31 +80,33 @@ export function ActionPanel({
   readonly power: boolean;
   /** The shape checks the contract already requires pass. */
   readonly valid: boolean;
+  /** Why the action cannot be done at all, whatever is typed; the panel's fields say it. */
+  readonly blockedBy?: string | undefined;
   /** The screen's own reason to switch actions off: a stale list or a read in flight. */
   readonly blocked: 'stale' | 'reading' | undefined;
   /** The heading level of the panel's title, under its record's heading. */
   readonly level?: 2 | 3 | 4 | 5 | undefined;
+  /** Given by a screen that keeps at most one panel open. */
+  readonly one?: OnePanel | undefined;
   readonly action: Pick<
     ActionState<Refusal<string>>,
-    'confirming' | 'busy' | 'setConfirming' | 'clearRefusal'
+    'confirming' | 'busy' | 'refusal' | 'setConfirming' | 'clearRefusal'
   >;
   readonly onConfirm: () => void;
   readonly children?: ReactNode;
 }) {
   const { actionsAllowed } = useShell();
   const disabled = !actionsAllowed || blocked !== undefined || action.busy;
+  // a line about the fields only when filling them in can help
+  const incomplete = !valid && blockedBy === undefined;
   const Heading = level === 2 ? 'h2' : level === 3 ? 'h3' : level === 5 ? 'h5' : 'h4';
-  const { open, onToggle } = useOpen(`panel:${id}`);
-  const statementRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const wasConfirming = useRef(false);
-  // keyboard and screen-reader users keep their place: the statement takes focus when it opens, and
-  // "Review and confirm" takes it back when the person goes back
-  useEffect(() => {
-    if (action.confirming) statementRef.current?.focus();
-    else if (wasConfirming.current && !action.busy) triggerRef.current?.focus();
-    wasConfirming.current = action.confirming;
-  }, [action.confirming, action.busy]);
+  const { open, onToggle } = usePanelOpen(id, one);
+  // the answer is shown, and scrolled to, at the top of the screen: the focus comes back without a scroll
+  const { step, trigger } = useConfirmFocus<HTMLDivElement>(
+    action.confirming,
+    action.busy || blocked === 'reading',
+    { id, refused: action.refusal !== undefined, still: true },
+  );
   return (
     <section className="action" aria-labelledby={`${id}-title`} data-action={id}>
       <details open={open} onToggle={onToggle}>
@@ -112,12 +117,7 @@ export function ActionPanel({
           <fieldset disabled={action.confirming || action.busy}>{children}</fieldset>
           {action.confirming ? (
             <div role="group" aria-label={`Confirm: ${title}`}>
-              <div
-                className="statement"
-                data-testid={`${id}-statement`}
-                ref={statementRef}
-                tabIndex={-1}
-              >
+              <div className="statement" data-testid={`${id}-statement`} ref={step} tabIndex={-1}>
                 {statement}
                 <ConfirmationFacts id={id} reason={reason} power={power} />
               </div>
@@ -140,9 +140,11 @@ export function ActionPanel({
           ) : (
             <div className="actions">
               <button
-                ref={triggerRef}
+                ref={trigger}
                 type="button"
-                disabled={disabled || !valid}
+                disabled={disabled || !valid || blockedBy !== undefined}
+                aria-label={`Review and confirm: ${title}`}
+                aria-describedby={incomplete ? `${id}-incomplete` : undefined}
                 onClick={() => {
                   action.clearRefusal();
                   action.setConfirming(true);
@@ -150,6 +152,11 @@ export function ActionPanel({
               >
                 Review and confirm
               </button>
+              {incomplete ? (
+                <p className="help" id={`${id}-incomplete`} data-testid={`${id}-incomplete`}>
+                  To go on, fill in or change what is asked above.
+                </p>
+              ) : null}
             </div>
           )}
           {action.busy ? <p role="status">Sending.</p> : null}

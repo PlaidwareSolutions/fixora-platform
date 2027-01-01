@@ -49,7 +49,14 @@ export const SAVED_ANSWERS_SETTINGS = Object.freeze({
   givingUpMs: 60 * 60 * 1000,
 });
 
-const PAYMENT_CALLS = ['authorize', 'adjustAuthorization', 'capture', 'refund'] as const;
+const PAYMENT_CALLS = [
+  'authorize',
+  'adjustAuthorization',
+  'replaceAuthorization',
+  'capture',
+  'refund',
+  'releaseAuthorization',
+] as const;
 const PAYOUT_CALLS = ['createPayout'] as const;
 
 export interface SavedAnswersRuntime extends PayoutRuntime {

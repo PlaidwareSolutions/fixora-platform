@@ -2,7 +2,7 @@
 
 **Status:** DONE
 **Wave:** 6 - Commerce
-**Sequence:** 13 of 16 (row added 2026-12-02 by the owner's decision on gap G-P2a-2; see `docs/execution/wave-6/execution-sequence.md`). May start now: every dependency is DONE.
+**Sequence:** 13 of 17 (row added 2026-12-02 by the owner's decision on gap G-P2a-2; see `docs/execution/wave-6/execution-sequence.md`). May start now: every dependency is DONE.
 **Priority:** P0
 **Owner:** platform (client)
 **Participating domains:** Service Execution through the API

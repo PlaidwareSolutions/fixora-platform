@@ -83,6 +83,8 @@ interface Stage {
   reasons: ServiceCloseReasons | null | 'fail';
   /** OD-SVC-003-04 option D: the properties the actor may access (Customer & Identity). */
   access: readonly string[] | 'fail' | 'absent' | 'not-a-list';
+  /** The companies the actor is a member of (Customer & Identity). */
+  companies: readonly string[] | 'fail' | 'not-a-list';
 }
 
 function stage(overrides: Partial<Stage> = {}): Stage {
@@ -106,6 +108,7 @@ function stage(overrides: Partial<Stage> = {}): Stage {
     colleague: false,
     reasons: REASONS,
     access: [OTHER_PROPERTY],
+    companies: [OTHER_PROPERTY],
     ...overrides,
   };
 }
@@ -180,6 +183,13 @@ function runtimeOf(s: Stage) {
                 s.access === 'not-a-list' ? ({ propertyIds: [] } as never) : s.access,
               );
             },
+            organizationIdsOfUser: (userId: string) => {
+              log.push(`companies ${userId}`);
+              return answer(
+                'companies',
+                s.companies === 'not-a-list' ? ({ organizationIds: [] } as never) : s.companies,
+              );
+            },
           },
     transitions: {
       record: () => {
@@ -191,7 +201,12 @@ function runtimeOf(s: Stage) {
       log.push(`WRITE audit ${JSON.stringify(input)}`);
       return Promise.resolve();
     },
-    logger: { info: () => undefined },
+    logger: {
+      info: () => undefined,
+      warn: (message: string, fields: unknown) => {
+        log.push(`warn ${message} ${JSON.stringify(fields)}`);
+      },
+    },
     counter: { add: () => undefined },
     clock: () => T1,
     newId: () => OP,
@@ -258,10 +273,40 @@ describe('CloseWorkOrderAfterAssignmentEnded over stubs', () => {
     expect(log).not.toContain('WRONG techniciansOfUser');
     // OD-SVC-003-04 option D: the household test reads the ACTOR's property access
     expect(log).toContain(`access ${STAFF}`);
-    for (const read of ['owner', 'request', 'access', 'colleague', 'assignment', 'reasons']) {
+    expect(log).toContain(`companies ${STAFF}`);
+    for (const read of [
+      'owner',
+      'request',
+      'access',
+      'colleague',
+      'companies',
+      'assignment',
+      'reasons',
+    ]) {
       expect(log.indexOf(read), read).toBeGreaterThanOrEqual(0);
       expect(log.indexOf(read), read).toBeLessThan(firstWrite);
     }
+  });
+
+  test('the technician and the request of the job are read once, however many people are behind it', async () => {
+    const others = ['00000000-0000-4000-8000-00000000d001', '00000000-0000-4000-8000-00000000d002'];
+    const { code, log } = await run(stage(), { alsoDecidedBy: others });
+    expect(code).toBe('OK');
+    const times = (read: string) => log.filter((entry) => entry === read).length;
+    expect([times('owner'), times('request')]).toEqual([1, 1]);
+    expect([times('access'), times('companies'), times('colleague')]).toEqual([3, 3, 3]);
+  });
+
+  test('a request Fulfillment does not know refuses everybody: the log says so once, with the work order', async () => {
+    const { code, log } = await run(stage({ creator: null }), {
+      alsoDecidedBy: ['00000000-0000-4000-8000-00000000d001'],
+    });
+    expect(code).toBe('SERVICE_ACTOR_NOT_PERMITTED');
+    const warned = log.filter((entry) => entry.startsWith('warn '));
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toContain(WORK_ORDER_ID);
+    // a person who is refused for a tie of their own is no such case
+    expect((await run(stage({ creator: STAFF }))).log.join()).not.toContain('warn ');
   });
 
   test('never a system actor, nor a malformed one: the caller error, before any read', async () => {
@@ -354,6 +399,36 @@ describe('CloseWorkOrderAfterAssignmentEnded over stubs', () => {
     [
       "a holder of a technician row at the technician's contractor (Supply's affiliation test)",
       stage({ colleague: true }),
+      {},
+      'SERVICE_ACTOR_NOT_PERMITTED',
+    ],
+    [
+      "a member of the technician's company without a technician row (OD-SVC-003-04, 2026-12-30)",
+      stage({ companies: [CONTRACTOR] }),
+      {},
+      'SERVICE_ACTOR_NOT_PERMITTED',
+    ],
+    [
+      'Customer & Identity unreachable (companies)',
+      stage({ companies: 'fail' }),
+      {},
+      'SERVICE_PORT_UNAVAILABLE',
+    ],
+    [
+      'a companies answer that is not a list',
+      stage({ companies: 'not-a-list' }),
+      {},
+      'SERVICE_ACTOR_NOT_PERMITTED',
+    ],
+    [
+      'a known company tie, while the homes and the technician row cannot be read',
+      stage({ companies: [CONTRACTOR], access: 'fail', colleague: 'fail' }),
+      {},
+      'SERVICE_ACTOR_NOT_PERMITTED',
+    ],
+    [
+      "the request's creator, while Supply is unreachable",
+      stage({ creator: STAFF, owner: 'fail' }),
       {},
       'SERVICE_ACTOR_NOT_PERMITTED',
     ],

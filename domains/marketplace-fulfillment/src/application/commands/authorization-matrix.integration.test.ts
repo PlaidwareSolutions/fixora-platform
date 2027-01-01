@@ -197,7 +197,8 @@ describe('FIX-FUL-005: every command against every actor kind (command layer)', 
             reasonCode: 'NO_ELIGIBLE_TECHNICIAN',
           }),
         ),
-      expect: USERS_AND_MATCHING,
+      // G-FUL-002-2: it withdraws the offers of the person's own job
+      expect: { ...USERS_AND_MATCHING, requester: NOT_PERMITTED },
       otherwise: 'TypeError',
     },
     {
@@ -313,9 +314,38 @@ describe('FIX-FUL-005: every command against every actor kind (command layer)', 
       // a user is the actor of the audited script; the route's staff key is the HTTP matrix's. The
       // command's own rule: nobody dispatches themself (OD-SEC-H-S1-01)
       expect: {
-        requester: 'ok',
+        requester: NOT_PERMITTED,
         otherHomeowner: 'ok',
         otherTech: 'ok',
+        noRowUser: 'ok',
+        staff: 'ok',
+        offeredTech: NOT_PERMITTED,
+      },
+      otherwise: 'TypeError',
+    },
+    {
+      // G-FUL-002-2: a member of the technician's company, with or without a technician row, is not independent
+      command: 'assignTechnician (a technician of the same company)',
+      make: async () => {
+        const ctx = await manual();
+        const company = world.companyOf(ctx.offeredTech.technicianId);
+        world.parties.companyOf.set(ctx.otherTech.technicianId, company);
+        world.parties.companiesOf.set(ctx.requester, [company]);
+        return ctx;
+      },
+      run: (ctx, actor) =>
+        inTx((tx) =>
+          app.commands.assignTechnician(tx, {
+            actor,
+            operationId: op(),
+            requestId: ctx.requestId,
+            assigneeTechnicianId: ctx.offeredTech.technicianId,
+          }),
+        ),
+      expect: {
+        requester: NOT_PERMITTED,
+        otherHomeowner: 'ok',
+        otherTech: NOT_PERMITTED,
         noRowUser: 'ok',
         staff: 'ok',
         offeredTech: NOT_PERMITTED,
@@ -339,7 +369,137 @@ describe('FIX-FUL-005: every command against every actor kind (command layer)', 
           }),
         );
       },
-      expect: ALL_USERS,
+      expect: { ...ALL_USERS, requester: NOT_PERMITTED, offeredTech: NOT_PERMITTED },
+      otherwise: 'TypeError',
+    },
+    {
+      // G-FUL-002-1, Q7a: the same rule for a note about a try to reach the homeowner
+      command: 'recordHomeownerContact',
+      make: manual,
+      run: (ctx, actor) =>
+        inTx((tx) =>
+          app.commands.recordHomeownerContact(tx, {
+            actor,
+            operationId: op(),
+            requestId: ctx.requestId,
+            channel: 'PHONE',
+            outcome: 'NOT_REACHED',
+          }),
+        ),
+      // no technician was ever on this job, so an offered one has no tie; the requester has
+      expect: { ...ALL_USERS, requester: NOT_PERMITTED },
+      otherwise: 'TypeError',
+    },
+    {
+      command: 'closeServiceRequestBeforeWork',
+      make: async () => {
+        const ctx = await manual();
+        await inTx((tx) =>
+          app.commands.recordHomeownerContact(tx, {
+            actor: user(randomUUID()),
+            operationId: op(),
+            requestId: ctx.requestId,
+            channel: 'PHONE',
+            outcome: 'ASKED_TO_CLOSE',
+          }),
+        );
+        return ctx;
+      },
+      run: async (ctx, actor) => {
+        const version = (await world.loadRequest(ctx.requestId)).version;
+        return inTx((tx) =>
+          app.commands.closeServiceRequestBeforeWork(tx, {
+            actor,
+            operationId: op(),
+            requestId: ctx.requestId,
+            expectedVersion: version,
+            reasonCode: 'HOMEOWNER_ASKED',
+            readWork: () => Promise.resolve([]),
+          }),
+        );
+      },
+      expect: { ...ALL_USERS, requester: NOT_PERMITTED },
+      otherwise: 'TypeError',
+    },
+    {
+      // G-ID-009-4: the question follows the rule of a recorded try
+      command: 'askHomeowner',
+      make: manual,
+      run: (ctx, actor) =>
+        inTx((tx) =>
+          app.commands.askHomeowner(tx, { actor, operationId: op(), requestId: ctx.requestId }),
+        ),
+      expect: { ...ALL_USERS, requester: NOT_PERMITTED },
+      otherwise: 'TypeError',
+    },
+    {
+      // G-ID-009-4: the answer is the requester's own and nobody else's
+      command: 'answerHomeownerQuestion',
+      make: async () => {
+        const ctx = await manual();
+        await inTx((tx) =>
+          app.commands.askHomeowner(tx, {
+            actor: user(randomUUID()),
+            operationId: op(),
+            requestId: ctx.requestId,
+          }),
+        );
+        return ctx;
+      },
+      run: async (ctx, actor) => {
+        const { question } = await app.queries.getServiceRequest(ctx.requestId, {
+          userId: ctx.requester,
+          mayCancel: true,
+        });
+        return inTx((tx) =>
+          app.commands.answerHomeownerQuestion(tx, {
+            actor,
+            operationId: op(),
+            requestId: ctx.requestId,
+            questionId: question?.question_id ?? '',
+            answer: 'KEEP_LOOKING',
+          }),
+        );
+      },
+      expect: {
+        requester: 'ok',
+        otherHomeowner: NOT_PERMITTED,
+        offeredTech: NOT_PERMITTED,
+        otherTech: NOT_PERMITTED,
+        noRowUser: NOT_PERMITTED,
+        staff: NOT_PERMITTED,
+      },
+      otherwise: 'TypeError',
+    },
+    {
+      // G-FUL-002-1 step 1: the command itself refuses a person with a tie to the job
+      command: 'endVisitUnderWay',
+      make: async () => {
+        const ctx = await scheduled();
+        await inTx((tx) =>
+          app.commands.markTechnicianEnRoute(tx, {
+            actor: user(ctx.offeredTech.userId),
+            operationId: randomUUID(),
+            appointmentId: ctx.appointmentId ?? '',
+          }),
+        );
+        return ctx;
+      },
+      run: async (ctx, actor) => {
+        const version = (await world.loadRequest(ctx.requestId)).version;
+        return inTx((tx) =>
+          app.commands.endVisitUnderWay(tx, {
+            actor,
+            operationId: op(),
+            requestId: ctx.requestId,
+            expectedVersion: version,
+            nextStep: 'REPLACE',
+            reasonCode: 'CUSTOMER_REQUEST',
+            readWork: () => Promise.resolve([]),
+          }),
+        );
+      },
+      expect: { ...ALL_USERS, requester: NOT_PERMITTED, offeredTech: NOT_PERMITTED },
       otherwise: 'TypeError',
     },
     {

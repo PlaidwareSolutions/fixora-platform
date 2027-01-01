@@ -18,6 +18,7 @@ export const CASE_OPERATIONS = Object.freeze([
   'applyAnalysisResult',
   'applyAnalysisFailure',
   'startHumanReview',
+  'takeOverHumanReview',
   'completeHumanReview',
   'routeHeldCaseToReview',
   'closeWithSafetyGuidance',
@@ -60,12 +61,16 @@ export const CASE_TRANSITIONS: readonly CaseTransition[] = Object.freeze([
   row('ANALYZING', 'applyAnalysisResult', 'REVIEW_REQUIRED'),
   row('ANALYZING', 'applyAnalysisFailure', 'REVIEW_REQUIRED'),
   row('REVIEW_REQUIRED', 'startHumanReview', 'REVIEWING'),
+  // A-57: an independent reviewer takes the place of a named one who is not; the case does not move
+  row('REVIEWING', 'takeOverHumanReview', 'REVIEWING'),
   row('REVIEWING', 'completeHumanReview', 'PRELIMINARY_RESULT_READY'),
   row('REVIEWING', 'completeHumanReview', 'DRAFT'),
   // FIX-DIAG-005 (amendments A-12, A-13): a held case reaches a reviewer; a safety case is closed by
   // its named reviewer. Neither row reaches a result or `ANALYZING`.
   row('MEDIA_PROCESSING', 'routeHeldCaseToReview', 'REVIEW_REQUIRED'),
   row('REVIEWING', 'closeWithSafetyGuidance', 'CLOSED'),
+  // G-HO-004-1: an unpublished result of a case whose safety check no longer allows one goes to a person
+  row('PRELIMINARY_RESULT_READY', 'routeHeldCaseToReview', 'REVIEW_REQUIRED'),
   // FIX-DIAG-007 (amendment A-20): the named reviewer's own preliminary result for a case held for a
   // person (no active policy). The command presents it in the same transaction (`presentResult`).
   row('REVIEWING', 'concludeHeldCaseWithResult', 'PRELIMINARY_RESULT_READY'),
@@ -93,6 +98,7 @@ export interface ReviewTransition {
   readonly from: ReviewStatus;
   readonly operation:
     | 'startHumanReview'
+    | 'takeOverHumanReview'
     | 'completeHumanReview'
     | 'closeWithSafetyGuidance'
     | 'concludeHeldCaseWithResult';
@@ -102,6 +108,11 @@ export interface ReviewTransition {
 /** `COMPLETED` is terminal (decision D-10). */
 export const REVIEW_TRANSITIONS: readonly ReviewTransition[] = Object.freeze([
   Object.freeze({ from: 'REQUESTED', operation: 'startHumanReview', to: 'IN_PROGRESS' } as const),
+  Object.freeze({
+    from: 'IN_PROGRESS',
+    operation: 'takeOverHumanReview',
+    to: 'IN_PROGRESS',
+  } as const),
   Object.freeze({
     from: 'IN_PROGRESS',
     operation: 'completeHumanReview',

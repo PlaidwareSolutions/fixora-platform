@@ -34,6 +34,7 @@ import { type VerifiedWebhook, verifyDelivery, webhookSource } from '@fixora/pla
 import { createTestWebhookVerifier, signTestWebhook } from '@fixora/platform-webhooks/testing';
 import type { JsonObject } from '@fixora/shared-types';
 
+import { startAsking } from './ask-start.js';
 import {
   type PaymentFactAsk,
   type PaymentFactOrigin,
@@ -53,7 +54,14 @@ import {
   isFixoraInitiatedSubject,
 } from './ports.js';
 import { type RegisteredPaymentProviders, registerPaymentProviders } from './providers.js';
-import { INSERT_CALL_ANSWER_AMOUNT_SQL, WEBHOOK_RECEIPT_OPERATION_PREFIX } from './sql.js';
+import { keepListedRecord } from './record-answers.js';
+import {
+  INSERT_CALL_ANSWER_AMOUNT_SQL,
+  INSERT_CLOSED_CALL_READ_SQL,
+  PAYMENT_CLOSED_CALL_READS_TABLE,
+  PAYMENT_PAYOUT_READS_TABLE,
+  WEBHOOK_RECEIPT_OPERATION_PREFIX,
+} from './sql.js';
 
 export { fail, succeed };
 export {
@@ -78,6 +86,8 @@ export const PAYMENT_PORT_METHODS: readonly PaymentPortMethod[] = Object.freeze(
 /** The provider label of the scripted fake; never a real provider's. */
 export const SCRIPTED_PROVIDER = 'scripted';
 
+const SCRIPTED_PAYEE_READ_AT = new Date('2026-11-27T09:00:00.000Z');
+
 export interface ScriptedPaymentProvider {
   /** The ports, registered as a composition root would register them. */
   readonly providers: RegisteredPaymentProviders;
@@ -92,7 +102,13 @@ export interface ScriptedPaymentProvider {
 }
 
 export function createScriptedPaymentProvider(
-  options: { readonly provider?: string } = {},
+  options: {
+    readonly provider?: string;
+    /** `false`: an account that cannot raise a hold, as every deployable has today. */
+    readonly raisesHolds?: boolean;
+    /** `false`: an environment where no company account can be made, as every deployable has today. */
+    readonly onboardsPayees?: boolean;
+  } = {},
 ): ScriptedPaymentProvider {
   const provider = options.provider ?? SCRIPTED_PROVIDER;
   const scripts = Object.fromEntries(
@@ -103,17 +119,24 @@ export function createScriptedPaymentProvider(
     (name: PaymentPortMethod) =>
     (input: unknown, context: Parameters<ScriptedFake<unknown, unknown>['invoke']>[1]) => {
       sent.get(name)?.push(input);
+      // G-COM-002-7: Commerce asks about the company before each hold and payout, so an account is active
+      // unless the test scripts another answer; every other method still fails without a script
+      if (name === 'getPayeeStatus' && scripts[name].remaining === 0) {
+        scripts[name].script(succeed({ status: 'ACTIVE', occurredAt: SCRIPTED_PAYEE_READ_AT }));
+      }
       return scripts[name].invoke(input, context);
     };
   const gateway = Object.freeze(
     Object.fromEntries([
       ['provider', provider],
+      ['raisesHolds', options.raisesHolds ?? true],
       ...PAYMENT_GATEWAY_METHODS.map((name) => [name, method(name)]),
     ]),
   ) as unknown as PaymentGateway;
   const payouts = Object.freeze(
     Object.fromEntries([
       ['provider', provider],
+      ['onboardsPayees', options.onboardsPayees ?? true],
       ...PAYOUT_PROVIDER_METHODS.map((name) => [name, method(name)]),
     ]),
   ) as unknown as MarketplacePayoutProvider;
@@ -206,6 +229,8 @@ export function paymentWebhookData(input: {
   readonly operationId?: string | null;
   /** G-COM-002-20: what a payout's own data names, and the account it came from. */
   readonly named?: { readonly request: string; readonly account: string };
+  /** G-COM-002-20 part 3: the account a payout report came from, when its data names nothing. */
+  readonly payoutAccount?: string;
   /** P2-D3: a dispute's stage and disputed charge, when the provider stated them. */
   readonly dispute?: PaymentDisputeDetail;
 }): JsonObject {
@@ -220,6 +245,7 @@ export function paymentWebhookData(input: {
     ...(input.named === undefined
       ? {}
       : { named_request: input.named.request, provider_account: input.named.account }),
+    ...(input.payoutAccount === undefined ? {} : { provider_account: input.payoutAccount }),
     ...(input.dispute === undefined
       ? {}
       : {
@@ -293,10 +319,39 @@ export async function ageTestPaymentCall(
 }
 
 /**
+ * TEST-ONLY (G-COM-005-39): dates every kept read of these calls an hour later, as a clock that was ahead when they
+ * were kept had done. Their numbers stay.
+ */
+export async function postdateTestCallReads(
+  tx: Transaction,
+  operationIds: readonly string[],
+): Promise<void> {
+  await tx.query(
+    "UPDATE platform.payment_closed_call_reads SET started_at = started_at + interval '1 hour' WHERE operation_id = ANY($1::uuid[])",
+    [operationIds],
+  );
+}
+
+/**
+ * TEST-ONLY (G-COM-005-39): takes the number of its start from the newest kept read of a call, as the version before
+ * the counter keeps one during a deploy. The caller has the tables' guards off.
+ */
+export async function forgetTestReadStart(tx: Transaction, operationId: string): Promise<void> {
+  for (const table of [PAYMENT_CLOSED_CALL_READS_TABLE, PAYMENT_PAYOUT_READS_TABLE]) {
+    await tx.query(
+      `UPDATE ${table} SET started_no = NULL WHERE id = (SELECT max(id) FROM ${table} WHERE operation_id = $1::uuid)`,
+      [operationId],
+    );
+  }
+}
+
+/**
  * TEST-ONLY (FIX-COM-002 Part 15): puts the record of a call into a state a suite cannot reach
  * through the port.
  * - `STALLED`: the call went out again and its process stopped; its lease has passed.
  * - `SENT_TWICE`: the same record, but the call went out two times (G-COM-005-9).
+ * - `SENT_ONCE_MORE`: the same record, but the call went out one time more (G-COM-005-19).
+ * - `LONG_AGO`: its last attempt can have answered an hour ago at the latest (G-COM-005-19).
  * - `OTHER_REQUEST`: the id was claimed with another request (another fingerprint).
  * - `REFUSED`: the provider refused the call, and nothing was made (G-COM-002-9).
  * - `ANSWERED_BY_A_READ`: the call was settled from the provider's record, with `reference`.
@@ -310,6 +365,8 @@ export async function setTestPaymentCall(
     | 'STALLED'
     | 'OTHER_REQUEST'
     | 'SENT_TWICE'
+    | 'SENT_ONCE_MORE'
+    | 'LONG_AGO'
     | 'REFUSED'
     | 'ANSWERED_BY_A_REPORT'
     | { readonly ANSWERED_BY_A_READ: string },
@@ -324,17 +381,21 @@ export async function setTestPaymentCall(
         ? ["request_fingerprint = repeat('0', 64)", []]
         : state === 'SENT_TWICE'
           ? ['attempt = 2', []]
-          : state === 'REFUSED'
-            ? ["state = 'NOT_APPLIED', failure_code = 'PROVIDER_REJECTED'", []]
-            : state === 'ANSWERED_BY_A_REPORT'
-              ? [
-                  "settled_by = 'EARLY_EVENT', settled_event_source = 'payments.' || provider, settled_event_id = 'evt_test_ahead'",
-                  [],
-                ]
-              : [
-                  "state = 'SUCCEEDED', failure_code = NULL, settled_by = 'READ', provider_reference = $2, provider_occurred_at = now(), answered_at = now()",
-                  [state.ANSWERED_BY_A_READ],
-                ];
+          : state === 'SENT_ONCE_MORE'
+            ? ['attempt = attempt + 1', []]
+            : state === 'LONG_AGO'
+              ? ["lease_expires_at = clock_timestamp() - interval '1 hour'", []]
+              : state === 'REFUSED'
+                ? ["state = 'NOT_APPLIED', failure_code = 'PROVIDER_REJECTED'", []]
+                : state === 'ANSWERED_BY_A_REPORT'
+                  ? [
+                      "settled_by = 'EARLY_EVENT', settled_event_source = 'payments.' || provider, settled_event_id = 'evt_test_ahead'",
+                      [],
+                    ]
+                  : [
+                      "state = 'SUCCEEDED', failure_code = NULL, settled_by = 'READ', provider_reference = $2, provider_occurred_at = now(), answered_at = now()",
+                      [state.ANSWERED_BY_A_READ],
+                    ];
   const { rowCount } = await tx.query(
     `UPDATE platform.payment_provider_calls SET ${set} WHERE operation_id = $1`,
     [operationId, ...values],
@@ -357,6 +418,13 @@ export async function keptCallAnswers(
   );
   return rows.map((row) => row.compared);
 }
+
+/** G-COM-002-28: a second reference of the call is saved and nobody compared it yet, as after a server that stopped. */
+export const saveUncomparedReference = (
+  tx: Transaction,
+  operationId: string,
+  reference: string,
+): Promise<void> => keepListedRecord(tx, operationId, reference);
 
 /** G-COM-005-13: makes the kept answers of a call look like ones saved before their amount was kept. */
 export async function forgetAnswerAmounts(tx: Transaction, operationId: string): Promise<void> {
@@ -398,6 +466,60 @@ export async function keepLateTestAnswer(
     amount.currency,
     amount.amountMinor.toString(),
   ]);
+}
+
+/**
+ * G-COM-002-33: a read of an ended call that showed nothing clear, kept by itself, without the step that
+ * follows it in Commerce. Without `showed` it is a row older than migration 0166: it does not say what
+ * the provider showed.
+ */
+export async function keepTestClosedCallRead(
+  tx: Transaction,
+  operationId: string,
+  showed: 'PAID_OTHERWISE' | 'PENDING' | null = null,
+): Promise<void> {
+  const { startedAt, startedOrder } = await startAsking(tx);
+  await tx.query(INSERT_CLOSED_CALL_READ_SQL, [
+    operationId,
+    'NOTHING',
+    null,
+    null,
+    startedAt,
+    showed,
+    showed === null ? null : 're_shown',
+    startedOrder,
+    null,
+  ]);
+}
+
+/**
+ * G-COM-005-19: the first attempt answered "pending", or `state`, and named `reference`. The table
+ * refuses to change a kept answer, so its triggers are off for this statement.
+ */
+export async function nameInFirstTestAnswer(
+  tx: Transaction,
+  operationId: string,
+  reference: string,
+  state: 'PENDING' | 'DECLINED' = 'PENDING',
+): Promise<void> {
+  await tx.query('SET LOCAL session_replication_role = replica');
+  const { rowCount } = await tx.query(
+    'UPDATE platform.payment_call_answers SET state = $3, provider_reference = $2 WHERE operation_id = $1::uuid AND attempt = 1',
+    [operationId, reference, state],
+  );
+  await tx.query('SET LOCAL session_replication_role = origin');
+  if (rowCount !== 1) throw new Error('nameInFirstTestAnswer: no such answer');
+}
+
+/** G-COM-005-19: the answer to the first attempt was never kept; the others stay. */
+export async function dropFirstTestAnswer(tx: Transaction, operationId: string): Promise<void> {
+  await tx.query('SET LOCAL session_replication_role = replica');
+  const { rowCount } = await tx.query(
+    'DELETE FROM platform.payment_call_answers WHERE operation_id = $1::uuid AND attempt = 1',
+    [operationId],
+  );
+  await tx.query('SET LOCAL session_replication_role = origin');
+  if (rowCount !== 1) throw new Error('dropFirstTestAnswer: no such answer');
 }
 
 /**

@@ -3,15 +3,21 @@ import {
   type ApiResult,
   type CheckCaptureAgainResponse,
   type Intent,
+  type KeptHoldOptionsResponse,
   type PayeeOnboardingAddressResponse,
+  type PayeeOnboardingResponse,
+  type PayeeSetupResponse,
   type PaymentCommandResponse,
   type PayoutCommandResponse,
+  type ProposeKeptHoldChargeRequest,
   type ReconciliationItemListResponse,
+  type UnreadableProviderEventListResponse,
   type RecoverCustomerRecordResponse,
   type RecoverPayeeAccountRequest,
   type RecoverPayeeAccountResponse,
   type ResolveReconciliationItemResponse,
   type ResolveUnmatchedReconciliationItemResponse,
+  type SettleReconciliationItemOutsideResponse,
   type StaffPaymentResponse,
   type StaffPayoutResponse,
   createCorrelation,
@@ -28,11 +34,14 @@ import {
 } from '../dispatch/dispatch-api';
 import type { ActionResult } from '../review/use-action';
 import { amountToSend } from './money';
+import type { Finding } from './outside';
 import {
   type PaymentRefusal,
   mayHaveActed,
   paymentRefusalOf,
   recoveryRefusalOf,
+  companySetupReadRefusalOf,
+  companySetupRefusalOf,
   setupAddressRefusalOf,
 } from './refusals';
 import type {
@@ -105,6 +114,23 @@ export const readOpenItems = (
     paymentRefusalOf,
   );
 
+/** The reports an item holds that nobody could read, all of them, 50 a page (G-COM-006-3). */
+export const readUnreadableReports = (
+  deps: PaymentDeps,
+  reconciliationItemId: string,
+  after: string | null,
+): Promise<PaymentResult<UnreadableProviderEventListResponse>> =>
+  readCall(
+    deps,
+    (correlationId) =>
+      deps.api.call('listUnreadableProviderEvents', {
+        params: { reconciliationItemId },
+        ...(after === null ? {} : { query: { after } }),
+        correlationId,
+      }),
+    paymentRefusalOf,
+  );
+
 // commands ----------------------------------------------------------------------------------------
 
 const submit = <T>(
@@ -157,13 +183,25 @@ export function checkCaptureAgain(
   );
 }
 
-/** Asks the provider what happened to one request (`READ`), or confirms its shown answer or read. */
+/**
+ * Asks the provider what happened to one request (`READ`), confirms its shown answer or read, or sends a
+ * request again that the provider did not take (`SEND_AGAIN`). A question never sends anything.
+ * `CONFIRM_NOT_TAKEN` ends a request that never arrived, by naming the read that a colleague asked for.
+ * `RECORD_FOUND_REFUND` records a refund that Fixora never asked for, by naming the one that was found.
+ * `TAKE_BACK_FOUND_REFUND` takes that record back when a later look shows it as failed, by naming that look.
+ */
 export function reconcilePayment(
   deps: PaymentDeps,
   paymentId: string,
   version: number,
   operationId: string,
-  action: 'READ' | 'CONFIRM',
+  action:
+    | 'READ'
+    | 'CONFIRM'
+    | 'SEND_AGAIN'
+    | 'CONFIRM_NOT_TAKEN'
+    | 'RECORD_FOUND_REFUND'
+    | 'TAKE_BACK_FOUND_REFUND',
   reason: string,
   providerReadId?: string,
 ): Promise<PaymentResult<PaymentCommandResponse>> {
@@ -228,6 +266,158 @@ export function withdrawRefund(
   );
 }
 
+/** Money of a refund that the provider did not pay out, which staff gave back another way (G-COM-005-40). */
+export interface GivenBackOutside {
+  readonly amount: Money;
+  /** `YYYY-MM-DD`. */
+  readonly givenBackOn: string;
+  readonly reference: string;
+  readonly reason: string;
+}
+
+/** Writes it down; another staff member confirms it, and no money moves. */
+export function proposeRefundOutside(
+  deps: PaymentDeps,
+  paymentId: string,
+  refundId: string,
+  version: number,
+  { amount, givenBackOn, reference, reason }: GivenBackOutside,
+): Promise<PaymentResult<PaymentCommandResponse>> {
+  const body = {
+    expected_version: version,
+    amount: amountToSend(amount),
+    given_back_on: givenBackOn,
+    reference,
+    reason,
+  };
+  return submit(deps, `${paymentScope(paymentId)}:given-back:${refundId}`, body, (intent) =>
+    deps.api.call('proposeRefundOutside', {
+      params: { paymentId, refundId },
+      body,
+      ...keyed(intent),
+    }),
+  );
+}
+
+/** Confirms exactly the record that was shown. */
+export function confirmRefundOutside(
+  deps: PaymentDeps,
+  paymentId: string,
+  refundId: string,
+  recordId: string,
+  version: number,
+  reason: string,
+): Promise<PaymentResult<PaymentCommandResponse>> {
+  const body = { expected_version: version, reason };
+  return submit(deps, `${paymentScope(paymentId)}:given-back-confirm:${recordId}`, body, (intent) =>
+    deps.api.call('confirmRefundOutside', {
+      params: { paymentId, refundId, recordId },
+      body,
+      ...keyed(intent),
+    }),
+  );
+}
+
+/** Takes back exactly the record that was shown, which nobody confirmed yet. */
+export function withdrawRefundOutside(
+  deps: PaymentDeps,
+  paymentId: string,
+  refundId: string,
+  recordId: string,
+  version: number,
+  reason: string,
+): Promise<PaymentResult<PaymentCommandResponse>> {
+  const body = { expected_version: version, reason };
+  return submit(
+    deps,
+    `${paymentScope(paymentId)}:given-back-withdraw:${recordId}`,
+    body,
+    (intent) =>
+      deps.api.call('withdrawRefundOutside', {
+        params: { paymentId, refundId, recordId },
+        body,
+        ...keyed(intent),
+      }),
+  );
+}
+
+/** What staff may decide about a kept hold now, and the proposal that waits (FIX-COM-005). */
+export const readKeptHold = (
+  deps: PaymentDeps,
+  paymentId: string,
+): Promise<PaymentResult<KeptHoldOptionsResponse>> =>
+  readCall(
+    deps,
+    (correlationId) =>
+      deps.api.call('getKeptHoldOptions', { params: { paymentId }, correlationId }),
+    paymentRefusalOf,
+  );
+
+/** Decides that nothing is charged for an unfinished job: the whole hold is freed. */
+export function freeKeptHold(
+  deps: PaymentDeps,
+  paymentId: string,
+  version: number,
+  reason: string,
+): Promise<PaymentResult<PaymentCommandResponse>> {
+  const body = { expected_version: version, reason };
+  return submit(deps, `${paymentScope(paymentId)}:free-kept-hold`, body, (intent) =>
+    deps.api.call('freeKeptHold', { params: { paymentId }, body, ...keyed(intent) }),
+  );
+}
+
+/** Proposes to charge a part of the hold of an unfinished job; nothing is sent to the provider. */
+export function proposeKeptHoldCharge(
+  deps: PaymentDeps,
+  paymentId: string,
+  version: number,
+  proposal: {
+    readonly amount: Money;
+    readonly chargedFor: ProposeKeptHoldChargeRequest['charged_for'];
+    readonly evidence: ProposeKeptHoldChargeRequest['evidence'];
+    readonly reason: string;
+  },
+): Promise<PaymentResult<PaymentCommandResponse>> {
+  const body = {
+    expected_version: version,
+    amount: amountToSend(proposal.amount),
+    charged_for: proposal.chargedFor,
+    evidence: proposal.evidence,
+    reason: proposal.reason,
+  };
+  return submit(deps, `${paymentScope(paymentId)}:propose-charge`, body, (intent) =>
+    deps.api.call('proposeKeptHoldCharge', { params: { paymentId }, body, ...keyed(intent) }),
+  );
+}
+
+/** Confirms a proposed charge: the provider is asked for it once. No amount is sent. */
+export function confirmKeptHoldCharge(
+  deps: PaymentDeps,
+  paymentId: string,
+  version: number,
+  decisionId: string,
+  reason: string,
+): Promise<PaymentResult<PaymentCommandResponse>> {
+  const body = { expected_version: version, decision_id: decisionId, reason };
+  return submit(deps, `${paymentScope(paymentId)}:confirm-charge:${decisionId}`, body, (intent) =>
+    deps.api.call('confirmKeptHoldCharge', { params: { paymentId }, body, ...keyed(intent) }),
+  );
+}
+
+/** Takes a proposed charge back; nothing is sent to the provider. */
+export function withdrawKeptHoldCharge(
+  deps: PaymentDeps,
+  paymentId: string,
+  version: number,
+  decisionId: string,
+  reason: string,
+): Promise<PaymentResult<PaymentCommandResponse>> {
+  const body = { expected_version: version, decision_id: decisionId, reason };
+  return submit(deps, `${paymentScope(paymentId)}:withdraw-charge:${decisionId}`, body, (intent) =>
+    deps.api.call('withdrawKeptHoldCharge', { params: { paymentId }, body, ...keyed(intent) }),
+  );
+}
+
 /** Closes one open item at the ITEM's version; it moves no money and no state of the payment. */
 export function closeItem(
   deps: PaymentDeps,
@@ -257,6 +447,27 @@ export function closeUnmatchedItem(
   return submit(deps, `${unmatchedScope(itemId)}:close`, body, (intent) =>
     deps.api.call('resolveUnmatchedReconciliationItem', {
       params: { reconciliationItemId: itemId },
+      body,
+      ...keyed(intent),
+    }),
+  );
+}
+
+export type OutsideStep =
+  | { readonly action: 'STATE'; readonly finding: Finding }
+  | { readonly action: 'CONFIRM' | 'WITHDRAW'; readonly statement_id: string };
+
+/** One step of the two people who end an alert outside Fixora, at the ITEM's version (FIX-COM-005 box 4). */
+export function settleOutside(
+  deps: PaymentDeps,
+  item: { readonly id: string; readonly version: number },
+  step: OutsideStep,
+  reason: string,
+): Promise<PaymentResult<SettleReconciliationItemOutsideResponse>> {
+  const body = { expected_version: item.version, reason, ...step };
+  return submit(deps, `${unmatchedScope(item.id)}:outside:${step.action}`, body, (intent) =>
+    deps.api.call('settleReconciliationItemOutside', {
+      params: { reconciliationItemId: item.id },
       body,
       ...keyed(intent),
     }),
@@ -544,6 +755,32 @@ export const renewSetupAddress = (
 ): Promise<PaymentResult<PayeeOnboardingAddressResponse>> =>
   askOnce(deps, setupAddressRefusalOf, (correlationId) =>
     deps.api.call('renewPayeeOnboardingAddress', {
+      params: { organizationId: companyId },
+      body: { reason },
+      correlationId,
+    }),
+  );
+
+/** How far a company's setup at the provider is, from Fixora's own records; the provider is not asked. */
+export const readCompanySetup = (
+  deps: PaymentDeps,
+  companyId: string,
+): Promise<PaymentResult<PayeeSetupResponse>> =>
+  readCall(
+    deps,
+    (correlationId) =>
+      deps.api.call('getPayeeSetup', { params: { organizationId: companyId }, correlationId }),
+    companySetupReadRefusalOf,
+  );
+
+/** Starts a company's setup at the provider (G-COM-002-7). The answer may carry a secret (L-6). */
+export const startCompanySetup = (
+  deps: PaymentDeps,
+  companyId: string,
+  reason: string,
+): Promise<PaymentResult<PayeeOnboardingResponse>> =>
+  askOnce(deps, companySetupRefusalOf, (correlationId) =>
+    deps.api.call('startPayeeOnboarding', {
       params: { organizationId: companyId },
       body: { reason },
       correlationId,

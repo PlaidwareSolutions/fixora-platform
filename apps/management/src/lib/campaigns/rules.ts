@@ -1,3 +1,4 @@
+import { instantOfLocal, localTimeProblem } from '@fixora/staff-shell';
 import type {
   GrowthAudience,
   GrowthCampaignResponse,
@@ -95,7 +96,8 @@ export const attributeWords = (attribute: string): string =>
 export const takesValue = (attribute: string): boolean => attribute !== 'MARKETING_CONSENT';
 
 export const VALUE_HINT: Readonly<Record<OpenAttribute, string>> = Object.freeze({
-  OPEN_SERVICE_REGION: 'The service region’s identifier, from the Markets screen.',
+  OPEN_SERVICE_REGION:
+    'The region’s identifier: on the Markets page, open “Identifier and version numbers” at the region.',
   MARKETING_CONSENT: 'No value: the person must hold a current marketing consent.',
   COMMUNICATION_PREFERENCE: 'A channel code in capitals, for example IN_APP.',
 });
@@ -207,25 +209,18 @@ export function mayApprove(
   return me !== campaign.created_by_user_id && me !== campaign.validated_by_user_id;
 }
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
-
 /**
- * The instant of a run from a UTC date and time, as the server takes it (RFC 3339); undefined
- * when either is not a real date or time.
+ * The instant of a run from a date and a time typed in the zone of the computer, as the server takes it
+ * (RFC 3339); undefined when they name no real minute.
  */
-export function instantOf(date: string, time: string): string | undefined {
-  if (!DATE.test(date) || !TIME.test(time)) return undefined;
-  const instant = new Date(`${date}T${time}:00.000Z`);
-  if (Number.isNaN(instant.getTime())) return undefined;
-  // a day that does not exist (30 February) rolls over: refuse it
-  return instant.toISOString().startsWith(date) ? instant.toISOString() : undefined;
-}
+export const instantOf = (date: string, time: string): string | undefined =>
+  instantOfLocal(`${date}T${time}`);
 
 /** Why a run cannot be scheduled for this date and time: the server refuses a past instant. */
 export function scheduleProblem(date: string, time: string, now: Date): string | undefined {
   const instant = instantOf(date, time);
-  if (instant === undefined) return 'Give a date and a time, both in UTC.';
+  if (instant === undefined)
+    return localTimeProblem(`${date}T${time}`, 'Give a date and a time that exist.');
   if (new Date(instant).getTime() <= now.getTime()) return 'The run must be in the future.';
   return undefined;
 }

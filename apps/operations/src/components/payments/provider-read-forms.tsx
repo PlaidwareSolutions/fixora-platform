@@ -3,13 +3,14 @@
 import type { StaffPaymentResponse } from '@fixora/api-client';
 
 import { useServices } from '../../lib/app-context';
-import type { PaymentIntent } from '../../lib/payments/offer';
+import type { ProviderRequest } from '../../lib/payments/offer';
 import { paymentScope, reconcilePayment } from '../../lib/payments/payment-api';
 import type { ProviderRead } from '../../lib/payments/read-offer';
 import { when } from '../review/labels';
 import {
   MOVES_NO_MONEY,
   NEEDS_SIGN_IN,
+  NeedsAnotherPerson,
   NOT_FOR_PARTIES,
   PaymentCommand,
   type PaymentContext,
@@ -27,7 +28,7 @@ import {
 interface StepProps {
   readonly context: PaymentContext;
   readonly payment: StaffPaymentResponse;
-  readonly request: PaymentIntent;
+  readonly request: ProviderRequest;
   readonly id: string;
   readonly testId: string;
   /** The closed action name reported; never an id. */
@@ -103,14 +104,14 @@ export const READ_ASKED =
  * timer (OD-W8-20): Refresh brings the new one. Kept in memory only, like what is typed.
  */
 const NO_READ = 'none';
-const askedScope = (payment: StaffPaymentResponse, request: PaymentIntent): string =>
+const askedScope = (payment: StaffPaymentResponse, request: ProviderRequest): string =>
   `${paymentScope(payment.id)}:read-asked:${request.operation_id}`;
-const shownRead = (request: PaymentIntent): string => request.provider_read?.id ?? NO_READ;
+const shownRead = (request: ProviderRequest): string => request.provider_read?.id ?? NO_READ;
 
 /** `waits`: this person asked, and the read that is shown is still the one from before. */
 export function useAskedRead(
   payment: StaffPaymentResponse,
-  request: PaymentIntent,
+  request: ProviderRequest,
 ): { readonly waits: boolean; readonly asked: () => void } {
   const { drafts } = useServices();
   const scope = askedScope(payment, request);
@@ -147,6 +148,7 @@ export function ConfirmReadForm({
   effect,
   valid = true,
   applied,
+  byAnotherPerson = false,
 }: StepProps & {
   readonly read: ProviderRead;
   readonly found: string;
@@ -155,6 +157,8 @@ export function ConfirmReadForm({
   readonly valid?: boolean;
   /** The message once it is applied, where the ordinary one does not fit. */
   readonly applied?: string;
+  /** The server refuses it from whoever asked the provider: said to everybody, and the button stays. */
+  readonly byAnotherPerson?: boolean;
 }) {
   const reason = useReason(`${paymentScope(payment.id)}:${id}`);
   const settled = useExceptionReport();
@@ -187,6 +191,7 @@ export function ConfirmReadForm({
       }}
     >
       <p data-testid={testId}>{found}</p>
+      {byAnotherPerson ? <NeedsAnotherPerson who="Whoever asked the provider" /> : null}
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>
   );

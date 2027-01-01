@@ -7,7 +7,7 @@ import { presentFact } from './provenance';
 /** View models of the picker, the dashboard summary and the failure reports (FIX-HO-003 D2, D9). */
 
 const STATUS_LABEL: Readonly<Record<PropertyResponse['status'], string>> = Object.freeze({
-  DRAFT: 'Draft',
+  DRAFT: 'Saved',
   ACTIVE: 'Active',
   ARCHIVED: 'Archived',
 });
@@ -34,9 +34,9 @@ export interface GeographyRow {
 /** The names the server returned, each only when known; nothing is inferred from a postal code. */
 export function geographyRows(geography: PropertyResponse['geography']): readonly GeographyRow[] {
   const rows: GeographyRow[] = [];
-  if (geography.market_name !== null) rows.push({ term: 'Market', value: geography.market_name });
+  if (geography.market_name !== null) rows.push({ term: 'Area', value: geography.market_name });
   if (geography.service_region_name !== null) {
-    rows.push({ term: 'Service region', value: geography.service_region_name });
+    rows.push({ term: 'Service area', value: geography.service_region_name });
   }
   if (geography.community_name !== null) {
     rows.push({ term: 'Community', value: geography.community_name });

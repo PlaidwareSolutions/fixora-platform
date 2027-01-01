@@ -780,6 +780,59 @@ describe('FIX-FUL-002 Part B: the concurrency battery', { timeout: 120_000 }, ()
     expect(await app.queries.listMyAppointments(stranger.userId, EVERY_ROW)).toEqual([]);
   });
 
+  test('T-C14 (G-FUL-002-1): the homeowner cancels the request while the technician sets out, both reads first: exactly one wins, the other meets VERSION_CONFLICT, nothing half-written', async () => {
+    for (let round = 0; round < ROUNDS * 2; round += 1) {
+      const t = world.technician();
+      const assigned = await world.seedAssigned(t.technicianId);
+      const visit = await inTx((tx) =>
+        app.commands.scheduleAppointment(tx, {
+          actor: user(t.userId),
+          operationId: randomUUID(),
+          requestId: assigned.requestId,
+          windowStartsAt: at('2026-11-12T10:00:00Z'),
+          windowEndsAt: at('2026-11-12T12:00:00Z'),
+        }),
+      );
+      const cancel = () =>
+        inTx((tx) =>
+          app.commands.cancelServiceRequest(tx, {
+            actor: user(assigned.requester),
+            operationId: randomUUID(),
+            requestId: assigned.requestId,
+            reasonCode: 'NO_LONGER_NEEDED',
+          }),
+        );
+      await world.visitDayHasCome(visit.data.appointment.id);
+      const enRoute = () =>
+        inTx((tx) =>
+          app.commands.markTechnicianEnRoute(tx, {
+            actor: user(t.userId),
+            operationId: randomUUID(),
+            appointmentId: visit.data.appointment.id,
+          }),
+        );
+      const results = await bothReadFirst(
+        assigned.requestId,
+        round % 2 === 0 ? [cancel, enRoute] : [enRoute, cancel],
+      );
+      expect(fulfilled(results), `round ${String(round)}`).toHaveLength(1);
+      expect(results.filter((r) => r.status === 'rejected').map(codeOf)).toEqual([
+        'VERSION_CONFLICT',
+      ]);
+      const request = await world.loadRequest(assigned.requestId);
+      const [appointment] = await inTx((tx) =>
+        appointmentRepository.listAppointmentsForRequest(tx, assigned.requestId),
+      );
+      const active = (await states(assigned.requestId)).assignment;
+      if (request.state === 'CANCELLED') {
+        expect([appointment?.state, active]).toEqual(['CANCELLED', undefined]);
+      } else {
+        expect([request.state, appointment?.state]).toEqual(['SCHEDULED', 'EN_ROUTE']);
+        expect(active).toBeDefined();
+      }
+    }
+  });
+
   test('T-C13 (FIX-FUL-008 review m5a): a staff takeover racing the technician (en route, then a first visit time), both reads first (5 rounds each): exactly one wins, the other meets VERSION_CONFLICT, nothing half-written', async () => {
     const STAFF = randomUUID();
     const takeOver = (requestId: string, version: number) => () =>
@@ -816,6 +869,7 @@ describe('FIX-FUL-002 Part B: the concurrency battery', { timeout: 120_000 }, ()
         }),
       );
       const version = (await world.loadRequest(assigned.requestId)).version;
+      await world.visitDayHasCome(visit.data.appointment.id);
       const enRoute = () =>
         inTx((tx) =>
           app.commands.markTechnicianEnRoute(tx, {

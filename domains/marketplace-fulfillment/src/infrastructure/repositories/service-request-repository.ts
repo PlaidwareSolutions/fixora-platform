@@ -19,10 +19,12 @@ import {
   isZip,
 } from '../../domain/value-objects/checks.js';
 import {
+  type AssignmentEndReason,
   type JobOfferState,
   type ServiceRequestState,
   isServiceRequestState,
 } from '../../domain/value-objects/vocabulary.js';
+import { SERVICE_REQUEST_MACHINE } from '../../domain/state-machines/transitions.js';
 import { assertLimit, assertTransaction, saveVersioned, write } from './sql.js';
 
 /**
@@ -76,6 +78,9 @@ const DISPATCH_STATES: readonly [
   JobOfferState,
   JobOfferState,
 ] = ['MANUAL_DISPATCH', 'OFFERING', 'CREATED', 'OFFERED'];
+
+/** A request whose work is completed stays ASSIGNED or SCHEDULED: how its assignment ended tells it. */
+const WORK_COMPLETED: AssignmentEndReason = 'WORK_COMPLETED';
 
 const SELECT_SQL = `SELECT ${COLUMNS} FROM fulfillment.service_requests WHERE id = $1`;
 // status_changed_at moves only when the state does
@@ -219,6 +224,35 @@ export function createServiceRequestRepository(): ServiceRequestRepository {
         [diagnosticCaseId, propertyId, requesterUserId, bounded],
       );
       return Object.freeze(rows.map(toServiceRequest));
+    },
+
+    async lockCaseBookings(tx: Transaction, diagnosticCaseId) {
+      const operation = 'lockCaseBookings';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(diagnosticCaseId), operation, 'diagnosticCaseId', 'a lowercase uuid');
+      // held to the end of the transaction; the key names the bookings of a case, no other lock family
+      await tx.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('fulfillment.case-bookings:' || $1::text, 0))",
+        [diagnosticCaseId],
+      );
+    },
+
+    async listOpenRequestIdsForCase(tx: Transaction, diagnosticCaseId, requesterUserId) {
+      const operation = 'listOpenRequestIdsForCase';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(diagnosticCaseId), operation, 'diagnosticCaseId', 'a lowercase uuid');
+      assertThat(isUuid(requesterUserId), operation, 'requesterUserId', 'a lowercase uuid');
+      const { rows } = await tx.query<{ readonly id: string } & QueryRow>(
+        `SELECT r.id FROM fulfillment.service_requests r
+         WHERE r.diagnostic_case_id = $1 AND r.requester_user_id = $2
+           AND r.state <> ALL ($3::text[])
+           AND NOT EXISTS (
+             SELECT 1 FROM fulfillment.assignments a
+             WHERE a.service_request_id = r.id AND a.end_reason = $4)
+         ORDER BY r.requested_at DESC, r.id`,
+        [diagnosticCaseId, requesterUserId, SERVICE_REQUEST_MACHINE.terminal, WORK_COMPLETED],
+      );
+      return Object.freeze(rows.map((row) => row.id));
     },
 
     async listServiceRequestsNeedingDispatch(tx: Transaction, now, limit) {

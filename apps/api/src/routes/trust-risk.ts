@@ -156,6 +156,8 @@ export interface TrustRiskRoutesOptions {
   readonly application: TrustRiskApplication;
   /** Built by the bootstrap over Home Intelligence's facade on the decision pool (D3). */
   readonly geography: GeographyLookup;
+  /** C-10: whether Supply holds the trade and has not retired it. */
+  readonly activeTrade: (tradeId: string) => Promise<boolean>;
   /**
    * Built by the bootstrap over the Customer & Identity facade's `isSoleActivePlatformHolder` on
    * the decision pool (D4); advisory, and the route fails closed.
@@ -206,7 +208,7 @@ const VERSION_COMMAND_ERRORS: readonly ErrorDefinition[] = Object.freeze([
 ]);
 
 function unavailable(
-  source: 'geography' | 'sole-holder' | 'work-order' | 'subject',
+  source: 'geography' | 'trade' | 'sole-holder' | 'work-order' | 'subject',
   cause: unknown,
 ): AppError {
   return new AppError(RISK_INPUT_SOURCE_UNAVAILABLE, {
@@ -277,6 +279,29 @@ export async function policyScopeFor(
   };
 }
 
+/**
+ * The trade of a scope (C-10; ADR-0010 PE-2 as amended): an id Supply holds and has not retired, read at
+ * command time like the geography. An unknown or retired one is `unknown-node`, a failed or malformed
+ * read `RISK_INPUT_SOURCE_UNAVAILABLE`. Whether the policy takes a trade at all is the command's check.
+ */
+export async function tradeScopeFor(
+  trade: string | undefined,
+  activeTrade: (tradeId: string) => Promise<boolean>,
+): Promise<{ readonly trade?: string }> {
+  if (trade === undefined) return {};
+  let known: unknown;
+  try {
+    known = await activeTrade(trade);
+  } catch (error) {
+    throw unavailable('trade', error);
+  }
+  if (typeof known !== 'boolean') {
+    throw unavailable('trade', new Error('the trade answer is malformed'));
+  }
+  if (!known) throw unknownNode();
+  return { trade };
+}
+
 /** The acting User; the pipeline refused an unregistered principal on every Trust & Risk route. */
 function actingUser(request: ApiRequest): TrustRiskUserActor {
   const actor = request.actor;
@@ -317,9 +342,13 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
     incidentWorkOrder,
     blockSubject,
     environment,
+    activeTrade,
   } = options;
   if (typeof geography !== 'function') {
     throw new TypeError('trustRiskRoutes: geography must be a function');
+  }
+  if (typeof activeTrade !== 'function') {
+    throw new TypeError('trustRiskRoutes: activeTrade must be a function');
   }
   if (typeof isSoleActivePlatformHolder !== 'function') {
     throw new TypeError('trustRiskRoutes: isSoleActivePlatformHolder must be a function');
@@ -830,7 +859,10 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
       handle: async (request) => {
         const body = requests.createVersion(request.params.policyName, request.body);
         // D3: the path is read at command time, inside the request transaction, on the decision pool
-        const scope = await policyScopeFor(body.scope, geography);
+        const scope = {
+          ...(await policyScopeFor(body.scope, geography)),
+          ...(await tradeScopeFor(body.scope.trade, activeTrade)),
+        };
         return ok(
           await commands.createPolicyVersion(transactionOf(request), {
             policyName: body.policyName,
@@ -885,6 +917,7 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
         POLICY_APPROVAL_SEPARATION_REQUIRED,
         // founder round 25: a version with TEST_ values is approved in Development and Staging only
         POLICY_TEST_VALUES_NOT_PERMITTED,
+        POLICY_VERSION_VALUES_INVALID, // PE-15 as amended 2026-12-29
         RISK_INPUT_SOURCE_UNAVAILABLE,
       ],
       handle: async (request) => {
@@ -926,6 +959,7 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
         POLICY_SCOPE_CONFLICT,
         POLICY_EFFECTIVE_WINDOW_INVALID,
         POLICY_VERSION_IMMUTABLE,
+        POLICY_VERSION_VALUES_INVALID, // PE-15 as amended 2026-12-29
         // founder round 25 (review of #494): TEST_ values activate in Development and Staging only
         POLICY_TEST_VALUES_NOT_PERMITTED,
       ],

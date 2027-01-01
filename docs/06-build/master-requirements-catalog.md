@@ -2,7 +2,7 @@
 # Master Requirements Catalog
 
 **Status:** Baseline catalog before detailed Wave 0 requirement generation  
-**Total catalog items:** 271  
+**Total catalog items:** 272  
 **Permanent ID rule:** Published IDs are never reused.
 
 # 1. Purpose
@@ -270,6 +270,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-CON-010` | Earnings/payout reporting | Client | 6 | platform | Contractor | FIX-CON-001, FIX-CON-003, FIX-CON-009, FIX-COM-002, FIX-COM-004, FIX-COM-005 | P1 |
 | `FIX-CON-011` | Contractor user/role management | Client | 3 | platform | Contractor | FIX-CON-001, FIX-ID-005, FIX-ID-007 | P1 |
 | `FIX-CON-012` | Responsive/accessibility baseline | Client | 3 | platform | Contractor | all FIX-CON screens | P1 |
+| `FIX-CON-013` | Contractor: start and follow the company's payment setup | Client | 6 | platform | Contractor | FIX-CON-001, FIX-CON-011, FIX-COM-002, FIX-COM-006, FIX-OPSW-008 | P1 |
 | `FIX-MGMT-001` | Privileged authentication/session shell | Client | 8 | platform | Management | FIX-OPSW-001, FIX-SEC-002, FIX-SEC-004, FIX-ID-005 | P0 |
 | `FIX-MGMT-002` | Market/service-region management | Client | 8 | platform | Management | FIX-MGMT-001, FIX-HOME-006 | P0 |
 | `FIX-MGMT-003` | Trade/service category configuration | Client | 8 | platform | Management | FIX-MGMT-001, FIX-SUP-006, FIX-SUP-007 | P0 |
@@ -328,6 +329,7 @@ This catalog is the implementation index connecting architecture to buildable re
 - 2026-12-02 (owner's standing rule, engineering recommendation on gap G-MGMT-007-1, `docs/01-business/founder-decisions/owner-decision-2026-12-02-g-mgmt-007-1-ai-evidence-reads.md`): 2 Wave 9 rows added (FIX-DIAG-012, the AI provider cost record and its staff read; FIX-INT-006, the model evaluation agreement read; 258 to 260, Wave 9 from 20 to 22), P1, the priority of FIX-MGMT-007, which depends on both; FIX-MGMT-007's dependency column gains them. No ID was reused or renumbered.
 - 2026-12-02 (owner's standing rule, engineering recommendation A on gaps G-VS-011-3 and G-VS-011-7 of the FIX-VS-011 plan, `docs/01-business/founder-decisions/owner-decision-2026-12-02-g-vs-011-3-run-failure-case.md` and `docs/01-business/founder-decisions/owner-decision-2026-12-02-g-vs-011-7-worker-fixture-composition.md`): 2 Wave 9 rows added (FIX-GROW-006, a failed campaign run opens an Operations case, OD-W9-24 A; FIX-PLAT-011, a non-production fixture composition of `fixora-worker` for the FIX-VS-011 Staging run, refused in production; 260 to 262, Wave 9 from 22 to 24), P0, the priority of FIX-VS-011, which depends on both for its Part 2; FIX-VS-011's dependency column gains them. No ID was reused or renumbered.
 - 2026-12-23 (owner, `docs/01-business/founder-decisions/owner-decision-2026-12-23-label-reading-and-voice-input.md`): 9 rows added as the new Wave 12, Low-Typing Input (FIX-DIAG-013, FIX-HO-023, FIX-TECH-023, FIX-ID-010, FIX-PLAT-012, FIX-DIAG-014, FIX-TECH-024, FIX-HO-024, FIX-VS-013; 262 to 271), P1: reading equipment labels and voice input for homeowners and technicians. No row of Waves 0 to 11 depends on them. No ID was reused or renumbered.
+- 2026-12-30 (owner decision of 2026-12-24, statement 1, `docs/01-business/founder-decisions/owner-decision-2026-12-24-payee-signup-minimum-price-job-results.md`: "Each item needs a requirement of its own"; the row and its wave are the recommended option taken under the part-owner's standing instruction): 1 Wave 6 row added (FIX-CON-013, a contractor company starts and follows its own payment setup, OD-W6-21 option B; 271 to 272, Wave 6 from 16 to 17), P1. No row depends on it. No ID was reused or renumbered.
 
 # 5. Implementation Order
 

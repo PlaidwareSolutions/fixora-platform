@@ -23,9 +23,12 @@ import {
   eligibilityFactsOf,
   loadPayoutForStaff,
   releaseRuleOf,
+  requireNoUnmatchedDispute,
+  requireNotSetUpBy,
   toPayoutDto,
 } from './payout-commands.js';
 import { earlierRequestsRefuse } from './payout-start-again.js';
+import { closedItemHoldingPayout } from './refund-unpaid.js';
 import { isStuck } from './payout-stuck.js';
 import { reasonText } from './reason-text.js';
 import {
@@ -47,17 +50,23 @@ import {
  */
 
 /**
+ * A repeat that nobody asked for yet, in the place of a repeat's id (G-COM-005-23). After it comes only what
+ * says no moment: an item that a version before `closed_at` closed. No repeat has this id.
+ */
+const NEXT_REPEAT = '00000000-0000-0000-0000-000000000000';
+
+/**
  * Why the request may not be sent again, from Fixora's own payment records only, or `null`. Asked by
  * the command and once more inside the claim, the last moment before the send; it runs plain reads.
- * `repeatedByUserId` is who asks for the repeat: the person at the button, then the one it records; or
- * nobody yet, when the staff view asks (`mayRepeat`).
+ * `asked` is who asks for the repeat: the person at the button; or nobody yet, when the staff view asks
+ * (`mayRepeat`); or, before the send, the recorded repeat.
  */
 export async function repeatRefusal(
   runtime: PayoutRuntime,
   tx: Transaction,
   release: PayoutReleaseIntent,
   payout: Payout,
-  repeatedByUserId: string | undefined,
+  asked: { readonly askedByUserId: string | undefined; readonly id?: string },
 ): Promise<Precondition | null> {
   const { operationId } = release;
   // the item says so until a person or a report says otherwise
@@ -67,34 +76,60 @@ export async function repeatRefusal(
     'PROVIDER_NOT_APPLIED',
   );
   if (payout.state !== 'RELEASE_PENDING' || item === undefined) return 'REPEAT_NOT_APPLICABLE';
-  // a report of any kind, also one that names only a payout of these requests (G-COM-002-20): the
-  // provider may know the payout after all
-  if ((await reportsAboutPayout(runtime, tx, payout.id)).length > 0) return 'PROVIDER_REPORTED';
+  // a report of any kind about this request, also one that names only its payout (G-COM-002-20): the
+  // provider may know the payout after all. One about an earlier request, whose failure let this one be
+  // asked, says nothing about it: `earlierRequestsRefuse` judges it below (G-COM-005-26). One that names no
+  // request (`null`) is never an earlier one's
+  const requests = await runtime.releaseIntents.listReleaseIntents(tx, payout.id);
+  const earlier = new Set<string | null>(
+    requests.map((one) => one.operationId).filter((id) => id !== operationId),
+  );
+  const reports = await reportsAboutPayout(runtime, tx, payout.id);
+  if (reports.some((one) => !earlier.has(one.operationId))) {
+    return 'PROVIDER_REPORTED';
+  }
   if (await earlierAnswerInConflict(runtime, tx, payout.id)) return 'EARLIER_ANSWER_IN_CONFLICT';
-  const { askedByUserId: releasedByUserId } = release;
-  // G-COM-005-4 and OD-COM-002-04, for both people, the one who released and the one who repeats:
-  // neither closed a dispute's item or a conflict about this payout. `earlierRequestsRefuse` asks about
-  // a conflict only when there is an earlier request
   const { reconciliation } = runtime;
-  for (const userId of [releasedByUserId, repeatedByUserId]) {
+  // Whoever asks for the repeat decides that the money goes out, so they must have judged nothing about
+  // the payout, ever. Whoever released may have judged something since (G-COM-005-23): the repeat is then
+  // another person's decision, made after it. What the releaser does after the repeat was asked for is
+  // news to that person, so it stops the send, and somebody has to ask again. An item of theirs that says no
+  // moment would stop every repeat just before the send, so none is offered or taken
+  const people: readonly {
+    readonly userId: string | undefined;
+    readonly sinceRepeatId?: string;
+    readonly judged: Precondition;
+  }[] = [
+    { userId: asked.askedByUserId, judged: 'SECOND_PERSON_NEEDED' },
+    {
+      userId: release.askedByUserId,
+      sinceRepeatId: asked.id ?? NEXT_REPEAT,
+      judged: asked.id === undefined ? 'JUDGED_AT_UNKNOWN_TIME' : 'SECOND_PERSON_NEEDED',
+    },
+  ];
+  // G-COM-005-4, G-COM-005-28 and OD-COM-002-04. `earlierRequestsRefuse` asks about a conflict only when
+  // there is an earlier request
+  for (const { userId, sinceRepeatId, judged } of people) {
     if (
       userId !== undefined &&
-      ((await reconciliation.closedDisputeItem(tx, payout.paymentId, userId)) ||
-        (await reconciliation.closedPayoutConflict(tx, payout.id, userId)))
+      ((await closedItemHoldingPayout(runtime, tx, payout.paymentId, userId, sinceRepeatId)) ||
+        (await reconciliation.closedPayoutConflict(tx, payout.id, userId, sinceRepeatId)))
     ) {
-      return 'SECOND_PERSON_NEEDED';
+      return judged;
     }
   }
   // G-COM-002-19, G-COM-005-9 (C, D): the rules of a retry and of a start again, for the requests
-  // before this one, for both people: neither confirmed that one of them failed
-  for (const userId of [releasedByUserId, repeatedByUserId]) {
-    if (userId === undefined) continue;
+  // before this one; also when nobody asks yet
+  for (const { userId, sinceRepeatId, judged } of people) {
     const inTheWay = await earlierRequestsRefuse(runtime, tx, {
       payoutId: payout.id,
-      userId,
       except: operationId,
+      // only a request that was sent is ever repeated
+      resent: true,
+      userId,
+      ...(sinceRepeatId === undefined ? {} : { sinceRepeatId }),
     });
-    if (inTheWay !== undefined) return inTheWay;
+    if (inTheWay !== undefined) return inTheWay === 'SECOND_PERSON_NEEDED' ? judged : inTheWay;
   }
   return (await isPaymentCallInRepeatWindow(tx, operationId)) ? null : 'REPEAT_WINDOW_OVER';
 }
@@ -169,7 +204,9 @@ export async function mayRepeat(
   }
   // the owner's rule: whoever released does not also repeat (the schema refuses it too)
   if (release.askedByUserId === userId) return refused('SECOND_PERSON_NEEDED');
-  const refusal = await repeatRefusal(runtime, tx, release, payout, userId);
+  const refusal = await repeatRefusal(runtime, tx, release, payout, {
+    askedByUserId: userId,
+  });
   return refusal === null ? Object.freeze({ attempts: standing.attempts }) : refused(refusal);
 }
 
@@ -193,6 +230,7 @@ export async function repeatPayoutReleaseCommand(
     const payment = await runtime.payments.loadPayment(tx, asked.paymentId);
     if (payment === undefined) throw new Error(`${name}: the payout names no payment`);
     if (actor.userId === payment.payerUserId) throw notParticipant();
+    await requireNotSetUpBy(runtime, tx, asked, actor);
     if (asked.provider !== providers.provider) {
       throw new TypeError(`${name}: the composed provider is not the payout provider`);
     }
@@ -213,6 +251,7 @@ export async function repeatPayoutReleaseCommand(
       throw precondition('refusal' in verdict ? verdict.refusal : 'REPEAT_NOT_APPLICABLE');
     }
     requireEligiblePayout(payout, facts, rule, runtime.clock());
+    await requireNoUnmatchedDispute(runtime, tx);
 
     const repeated = await runtime.releaseIntents.recordReleaseRepeat(tx, release.operationId, {
       askedByUserId: actor.userId,

@@ -16,7 +16,7 @@ import type { Company, TestPrincipal } from '../harness/index.js';
 /**
  * FIX-CON-010 against the REAL E2E composition (Commerce composed since FIX-TECH-013): no
  * `page.route` and no stub of the API origin anywhere in this file. The company's administrator is
- * seeded over the real API; the real `listContractorPayouts` answer is the oracle. No payout can
+ * seeded over the real API; the real `listContractorPayoutsV2` answer is the oracle. No payout can
  * exist in any environment yet (G-COM-002-6), so the administrator sees "No payout recorded yet"
  * and nothing to export; the payout states are `con-010-payouts-states.spec.ts`. A technician of
  * the company and another company's administrator are refused by the real server.
@@ -58,9 +58,9 @@ test.describe('FIX-CON-010: the payout report (unmocked)', () => {
   }) => {
     const company = await seedContractorAdmin();
     const answer = data<{ contractor_id: string; payouts: unknown[] }>(
-      await api(company.admin, 'GET', `/contractors/${company.organizationId}/payouts`),
+      await api(company.admin, 'GET', `/contractors/${company.organizationId}/payouts/v2`),
       200,
-      'listContractorPayouts',
+      'listContractorPayoutsV2',
     );
     expect(answer.contractor_id).toBe(company.organizationId);
     expect(answer.payouts).toEqual([]);
@@ -81,7 +81,7 @@ test.describe('FIX-CON-010: the payout report (unmocked)', () => {
     const company = await seedContractorAdmin();
     const other = await seedContractorAdmin('Other Plumbing LLC');
     const tech = await technicianMember(company);
-    const path = `/contractors/${company.organizationId}/payouts`;
+    const path = `/contractors/${company.organizationId}/payouts/v2`;
     for (const who of [tech, other.admin]) {
       const refused = await api(who, 'GET', path);
       expect(refused.status).toBe(403);

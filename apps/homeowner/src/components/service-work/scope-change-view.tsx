@@ -9,7 +9,9 @@ import { type Answer, DECISION_COPY } from '../../lib/service-work/decision';
 import type { ChangeView, PendingChangeView } from '../../lib/service-work/read';
 import { SENTENCE_ID, ChangePriceStatement, VersionPrice } from '../payment/change-price';
 import { WorkStatusCard } from './work-status';
+import { useReadSince, withNewest } from '../../lib/property-dashboard/read-since';
 import { Placeholder } from '../placeholder';
+import { TryAgain } from '../try-again';
 
 /**
  * The change page's views (FIX-HO-012 D-3, D-4, D-7). The change is shown as the two versions in
@@ -182,7 +184,7 @@ export function DecisionControls({
         <h2 id="change-no-answer-heading">Answering this change</h2>
         <p>
           {DECISION_WORDS.notOffered}{' '}
-          <Link href={ROUTES.support} data-testid="change-support">
+          <Link className="in-text" href={ROUTES.support} data-testid="change-support">
             Fixora support can help
           </Link>
         </p>
@@ -255,17 +257,21 @@ export interface ChangeDetailsProps extends Omit<
   /** FIX-HO-022: the loader's read of the waiting change's money; null while no change waits. */
   readonly changePrices: ChangePrices | null;
   readonly stale: boolean;
+  /** The server recorded this reader's answer to the change still shown: it is not asked for again. */
+  readonly answered: boolean;
   readonly onRetry: () => void;
   readonly scopeHref: string;
 }
 
 export function ChangeDetails(props: ChangeDetailsProps) {
-  const { view, changePrices, stale, onRetry, scopeHref, ...controls } = props;
+  const { view, changePrices, stale, answered, onRetry, scopeHref, ...controls } = props;
   return (
     <>
+      {/* the state read last still says that the change waits: not said until the newest is read */}
       <WorkStatusCard
         outcome={view.outcome}
         stale={stale}
+        overtaken={answered}
         onRetry={onRetry}
         scopeHref={scopeHref}
       />
@@ -274,12 +280,14 @@ export function ChangeDetails(props: ChangeDetailsProps) {
       ) : (
         <>
           <TheChange change={view.pending} changePrices={changePrices} />
-          <DecisionControls
-            {...controls}
-            canApprove={view.canApprove}
-            canReject={view.canReject}
-            changePrices={changePrices}
-          />
+          {answered ? null : (
+            <DecisionControls
+              {...controls}
+              canApprove={view.canApprove}
+              canReject={view.canReject}
+              changePrices={changePrices}
+            />
+          )}
         </>
       )}
     </>
@@ -304,7 +312,14 @@ export function noticeFor(notice: Notice, pendingId: string | null): Notice {
   return pendingId === null || pendingId === notice.changeId ? notice : undefined;
 }
 
-export function DecisionNotice({ notice }: { readonly notice: Notice }) {
+export function DecisionNotice({
+  notice,
+  reads = { failed: false, running: false },
+}: {
+  readonly notice: Notice;
+  readonly reads?: { readonly failed: boolean; readonly running: boolean };
+}) {
+  const since = useReadSince(notice, reads);
   return (
     <div aria-live="polite" data-testid="change-outcome-region">
       {notice?.kind === 'recorded' ? (
@@ -313,7 +328,7 @@ export function DecisionNotice({ notice }: { readonly notice: Notice }) {
         </p>
       ) : null}
       {notice?.kind === 'conflict' ? (
-        <p data-testid="change-conflict">{DECISION_COPY.conflict}</p>
+        <p data-testid="change-conflict">{withNewest(DECISION_COPY.conflict, since)}</p>
       ) : null}
       {notice?.kind === 'confirm_closed' ? (
         <p data-testid="change-confirm-closed">{DECISION_COPY.confirmClosed}</p>
@@ -342,8 +357,8 @@ export function ChangeInactive({ requestId }: { readonly requestId: string }) {
       <span aria-hidden="true" className="icon-chip" data-icon="rules" />
       <h2 id="change-inactive-heading">No change to show</h2>
       <p>
-        Fixora shows a change to the scope of work here while a technician is assigned to this
-        request. The request page shows where it stands.
+        A change to the scope of work is shown here while a technician is assigned to your request.
+        Your request page shows where things stand.
       </p>
       <p>
         <Link href={ROUTES.diagnoseRequest(requestId)} className="button">
@@ -362,7 +377,7 @@ export function ChangeNoWorkOrder() {
       className="empty"
     >
       <span aria-hidden="true" className="icon-chip" data-icon="rules" />
-      <h2 id="change-no-work-order-heading">No scope of work yet</h2>
+      <h2 id="change-no-work-order-heading">Nothing to show yet</h2>
       <p data-testid="change-none">{DECISION_WORDS.none}</p>
     </section>
   );
@@ -372,12 +387,9 @@ export function ChangeUnreadable({ onRetry }: { readonly onRetry: () => void }) 
   return (
     <section data-testid="change-unreadable" aria-labelledby="change-unreadable-heading">
       <h2 id="change-unreadable-heading">We could not show this change</h2>
-      <p>This app could not read what Fixora holds for this visit, so nothing of it is shown.</p>
+      <p>Something went wrong while reading it, so nothing is shown.</p>
       <p className="actions">
-        <button className="secondary" type="button" onClick={onRetry}>
-          Try again
-        </button>{' '}
-        <Link href={ROUTES.support}>Contact support</Link>
+        <TryAgain onRetry={onRetry} /> <Link href={ROUTES.support}>Contact support</Link>
       </p>
     </section>
   );

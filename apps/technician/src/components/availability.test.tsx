@@ -1,8 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
-import type { AvailabilityView } from '../lib/availability';
+import { type AvailabilityView, rowOf } from '../lib/availability';
 import { type Editor, EditorBody, announcementOf, takesFocus } from './availability';
+import { TypedTimeNote } from './typed-time-note';
 
 const view: AvailabilityView = {
   technicianId: 't1',
@@ -18,16 +19,19 @@ const handlers = {
   check: () => undefined,
   reload: () => undefined,
 };
-const draft = [{ start: '2030-01-05T15:00', end: '2030-01-05T19:00' }];
+const draft = [rowOf('2030-01-05T15:00:00Z', '2030-01-05T19:00:00Z')];
 const html = (editor: Editor, v: AvailabilityView | undefined = view, d = draft) =>
   renderToStaticMarkup(<EditorBody editor={editor} view={v} draft={d} handlers={handlers} />);
 
 describe('the availability editor (FIX-TECH-004, OD-W4-11)', () => {
-  it('shows what the server holds, in UTC, and an editor labelled UTC', () => {
+  it('shows what the server holds and an editor, both in the zone of the device, which is named', () => {
     const out = html({ phase: 'ready' });
     expect(out).toContain('What Fixora holds for you now');
-    expect(out).toContain('Sat, Jan 5, 3:00 PM UTC');
-    expect(out).toContain('Window 1 starts (UTC)');
+    expect(out).toContain('Sat, Jan 5, 9:00 AM CST');
+    expect(out).toContain('value="2030-01-05T09:00"');
+    expect(out).toContain('>Window 1 starts</label>');
+    expect(out).toContain('data-testid="device-zone">Central Time (America/Indiana/Knox)</span>');
+    expect(out).not.toContain('UTC');
     expect(out).toContain('Saving replaces');
   });
   it('an empty server list says only that none is held, never a policy', () => {
@@ -101,5 +105,30 @@ describe('the availability editor (FIX-TECH-004, OD-W4-11)', () => {
     expect(takesFocus({ phase: 'unconfirmed' })).toBe(true);
     expect(takesFocus({ phase: 'unconfirmed', initial: true })).toBe(false);
     expect(html({ phase: 'loading' }, undefined)).toContain('data-testid="live-region"');
+  });
+});
+
+describe('the note below a typed time', () => {
+  const note = (text: string, iso: string | undefined) =>
+    renderToStaticMarkup(<TypedTimeNote id="n" text={text} iso={iso} />);
+  it('is silent for an ordinary time, an empty one and a half-typed one', () => {
+    for (const [text, iso] of [
+      ['2030-01-05T09:00', '2030-01-05T15:00:00Z'],
+      ['', undefined],
+      ['2030-02-30T09:00', undefined],
+    ] as const) {
+      expect(note(text, iso), text).toBe('<p class="notice" id="n" hidden=""></p>');
+    }
+  });
+  it('says that a time does not exist, and which one it is when it comes twice', () => {
+    expect(note('2030-03-10T02:30', undefined)).toContain(
+      'This time does not exist: the clocks go forward.',
+    );
+    expect(note('2030-11-03T01:30', '2030-11-03T06:30:00.000Z')).toContain(
+      'The first one is taken: Nov 3, 2030, 1:30 AM CDT.',
+    );
+    expect(note('2030-11-03T01:30', '2030-11-03T07:30:00Z')).toContain(
+      'This time comes twice, because the clocks go back. This is Sun, Nov 3, 1:30 AM CST.',
+    );
   });
 });

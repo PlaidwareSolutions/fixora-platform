@@ -459,7 +459,7 @@ test.describe
     await inServerTelemetry(signed.correlationId, 'recordCustomerSignoffAsHomeowner', 200);
     // the page after the sign-off (the decision recorded, nothing more offered)
     await checked(page, async () => {
-      await expect(page.getByTestId('completion-signoff-not-offered')).toBeVisible();
+      await expect(page.getByTestId('completion-signoff-signed')).toBeVisible();
     });
     nothingPersonal(reports, [
       FINDING,
@@ -516,6 +516,7 @@ test.describe
       propertyId,
       withRegion: true,
       diagnosticCaseId: made.diagnostic_case_id,
+      daysAhead: true,
     });
     const held = data<{ window_starts_at: string; window_ends_at: string }>(
       await api(owner, 'GET', `/appointments/${visit.appointmentId}`),

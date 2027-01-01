@@ -62,7 +62,7 @@ export function ServicesList({
       )}
       {view.mayHaveOlder ? (
         <p data-testid="services-older">
-          This page shows the newest cases of each home. Older ones may be missing here.
+          This page shows the newest problems of each home. Older ones may be missing here.
         </p>
       ) : null}
       <p>

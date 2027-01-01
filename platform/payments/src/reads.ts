@@ -15,6 +15,8 @@ import {
   isValidInstant,
   readDisputeListAnswer,
   readPayeeStatusAnswer,
+  readPayoutListAnswer,
+  readRefundListAnswer,
   readStatusAnswer,
 } from './answers.js';
 import {
@@ -28,6 +30,8 @@ import {
   FIXORA_INITIATED_SUBJECT_OPERATION,
   type PayeeStatusAnswer,
   type PaymentFactSubject,
+  type PayoutListAnswer,
+  type RefundListAnswer,
   type StatusAnswer,
   type StatusQuery,
   isFixoraInitiatedSubject,
@@ -82,7 +86,7 @@ function checkQuery(query: unknown, where: string): StatusQuery {
     throw new TypeError(`${where}: a read is bound to an operation id or a provider reference`);
   }
   // FIX-COM-006 P2-D3: what narrows a read by operation id is a recorded reference or instant
-  for (const key of ['accountReference', 'paymentReference'] as const) {
+  for (const key of ['accountReference', 'paymentReference', 'customerReference'] as const) {
     if (query[key] !== undefined && !isProviderReference(query[key])) {
       throw new TypeError(`${where}: ${key} must be a provider reference`);
     }
@@ -190,6 +194,54 @@ export async function readChargeDisputes(
   );
 }
 
+/**
+ * Every refund of one captured charge, as the provider's record shows them now (G-COM-005-13). A refund
+ * whose request the provider refused may exist there under no name Fixora knows, so a read of that one
+ * request is not enough. It moves no money and mints no fact. A provider failure throws, as any read.
+ */
+export async function readChargeRefunds(
+  providers: RegisteredPaymentProviders,
+  query: { readonly captureReference: string },
+  context: ProviderCallContext,
+): Promise<RefundListAnswer> {
+  assertRegistered(providers, 'readChargeRefunds');
+  if (!isRecord(query) || !isProviderReference(query.captureReference)) {
+    throw new TypeError('readChargeRefunds: query needs the reference of the charge');
+  }
+  return await guarded(
+    providers.provider,
+    'listRefunds',
+    () => providers.gateway.listRefunds({ captureReference: query.captureReference }, context),
+    readRefundListAnswer,
+  );
+}
+
+/**
+ * Every payout of one payee account since `notBefore`, as the provider's record shows them now
+ * (G-COM-005-19). It moves no money and mints no fact. A provider failure throws, as any read.
+ */
+export async function readAccountPayouts(
+  providers: RegisteredPaymentProviders,
+  query: { readonly payeeReference: string; readonly notBefore: Date },
+  context: ProviderCallContext,
+): Promise<PayoutListAnswer> {
+  assertRegistered(providers, 'readAccountPayouts');
+  if (
+    !isRecord(query) ||
+    !isProviderReference(query.payeeReference) ||
+    !isValidInstant(query.notBefore)
+  ) {
+    throw new TypeError('readAccountPayouts: query needs the account and the start of the time');
+  }
+  const { payeeReference, notBefore } = query;
+  return await guarded(
+    providers.provider,
+    'listPayouts',
+    () => providers.payouts.listPayouts({ payeeReference, notBefore }, context),
+    readPayoutListAnswer,
+  );
+}
+
 /** Reads a payee's onboarding status (`getPayeeStatus`); not a money fact. */
 export async function readPayeeStatus(
   providers: RegisteredPaymentProviders,
@@ -221,8 +273,6 @@ const OPERATION_ID_ONLY: ReadonlySet<PaymentFactSubject> = new Set([
 export interface JoinedAsk {
   readonly ask: PaymentFactAsk;
   readonly row: CallRow | null;
-  /** The object's own data names another request than the call that holds it. */
-  readonly disagrees?: true;
 }
 
 /**
@@ -245,7 +295,7 @@ export async function joinAsk(
   const joined = await joinByKeyOrReference(tx, provider, subject, providerReference, operationId);
   // ADR-0021 SC-5, amendment 2026-12-25: a report whose data disagrees is joined to nothing
   return joined.ask.kind === 'RECORDED' && named !== null && named !== joined.ask.operationId
-    ? { ask: { kind: 'HELD' }, row: null, disagrees: true }
+    ? { ask: { kind: 'HELD' }, row: null }
     : joined;
 }
 

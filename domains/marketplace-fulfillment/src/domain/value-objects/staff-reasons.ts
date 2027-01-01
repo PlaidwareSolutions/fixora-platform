@@ -16,7 +16,20 @@ export const STAFF_DISPATCH_ESCALATION_REASONS: readonly string[] = Object.freez
   'SAFETY_CONCERN',
 ]);
 
-/** `TakeOverServiceRequest` (always a person, a staff power action). */
+/**
+ * The one reason for which `EndVisitUnderWay` does not wait for a check it cannot make: a person in the
+ * home comes first (G-FUL-002-1).
+ */
+export const SAFETY_REASON = 'SAFETY_CONCERN';
+
+/** `CloseServiceRequestBeforeWork` (G-FUL-002-1, Q7a). */
+export const STAFF_CLOSE_REASONS = Object.freeze([
+  'HOMEOWNER_NOT_REACHED',
+  'HOMEOWNER_ASKED',
+] as const);
+export type StaffCloseReason = (typeof STAFF_CLOSE_REASONS)[number];
+
+/** `TakeOverServiceRequest` and `EndVisitUnderWay` (always a person, a staff power action). */
 export const STAFF_TAKEOVER_REASONS: readonly string[] = Object.freeze([
   'ASSIGNED_TECHNICIAN_SUSPENDED',
   'TECHNICIAN_UNAVAILABLE',

@@ -287,7 +287,7 @@ describe('fixora-worker bootstrap against real services', () => {
     expect(messages).toContain('fixora-worker started: outbox dispatcher running');
     expect(
       sink.records.find((r) => r.message === 'fixora-worker started: outbox dispatcher running'),
-    ).toMatchObject({ declared_policies: 20 }); // G-SVC-006-1 the minimum job price; FIX-COM-002 Part 3 the payout release rule; FIX-RISK-009 D-3 the claim outcome list; FIX-RISK-008 D-3 the complaint category list; FIX-COM-002 the fee and refund policies; FIX-RISK-007 D-2 the incident reason list; FIX-FUL-006 the booking blocks; FIX-SVC-002 review M4 the completion evidence policy; FIX-DIAG-002 D-8 safety check; FIX-RISK-013 D-2 technician compliance; FIX-FUL-002 matching, scheduling, eligibility freshness; FIX-DIAG-008 deletion veto window; FIX-VS-003 Part 2b the five onboarding step policies
+    ).toMatchObject({ declared_policies: 21 }); // G-FUL-002-1 (Q7a) the unreached homeowner; G-SVC-006-1 the minimum job price; FIX-COM-002 Part 3 the payout release rule; FIX-RISK-009 D-3 the claim outcome list; FIX-RISK-008 D-3 the complaint category list; FIX-COM-002 the fee and refund policies; FIX-RISK-007 D-2 the incident reason list; FIX-FUL-006 the booking blocks; FIX-SVC-002 review M4 the completion evidence policy; FIX-DIAG-002 D-8 safety check; FIX-RISK-013 D-2 technician compliance; FIX-FUL-002 matching, scheduling, eligibility freshness; FIX-DIAG-008 deletion veto window; FIX-VS-003 Part 2b the five onboarding step policies
     expect(messages).toContain('fixora-worker scheduler running');
     // FIX-SUP-004: the Supply consumers and the three Supply jobs are composed
     expect(
@@ -313,6 +313,9 @@ describe('fixora-worker bootstrap against real services', () => {
         'service-execution.technician-arrived',
         // G-SVC-DEL-1: the Service Execution held report in the account-deletion run
         'service-execution.erasure-held-report',
+        // G-FUL-002-1 step 3: started work whose assignment has ended
+        'service-execution.work-started',
+        'service-execution.visit-cancelled',
         // FIX-ENG-004 section 4: the six notice consumers, the projection and the erasure participant
         'engagement.diagnostic-result-ready',
         'engagement.technician-assigned',
@@ -341,6 +344,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'ops-timeline.service_execution.work_order_created',
         // G-COM-004-1 step 1: the cancelled work order is on the timeline
         'ops-timeline.service_execution.work_order_cancelled',
+        // G-COM-004-1 step 3: so is a card hold that was freed
+        'ops-timeline.commerce.payment_authorization_voided',
         // G-SUP-DEL-1 (reporting half): the Marketplace Supply held report of the ADR-0017 run
         'marketplace-supply.erasure-held-report',
         // G-ECO-DEL-1 (reporting half): the Ecosystem held report of the ADR-0017 run
@@ -365,6 +370,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce.claim-opened',
         'commerce.claim-closed',
         'commerce.eligibility-block-created',
+        // G-COM-004-1 step 3: the hold of a cancelled job
+        'commerce.work-order-cancelled',
         // G-COM-DEL-1 (reporting half): the Commerce held report of the ADR-0017 run
         'commerce.erasure-held-report',
         // FIX-RISK-011 D-6: the three Trust & Risk payment consumers (record only, OD-W6-22)
@@ -403,6 +410,16 @@ describe('fixora-worker bootstrap against real services', () => {
         sink.records.find((r) => r.message === 'fixora-worker scheduler running')?.jobs as string[]
       ).filter((name) => /erasure|hard-delete/.test(name)),
     ).toEqual([]);
+    // FIX-PROD-005: with the switch unset neither half of the erasure decisions is composed
+    expect(
+      sink.records.find((r) => r.message === 'fixora-worker started: outbox dispatcher running'),
+    ).toMatchObject({ account_erasure_decisions: false });
+    expect(
+      sink.records.find((r) => r.message === 'fixora-worker scheduler running')?.jobs,
+    ).not.toContain('trust-risk-deletion-sweep');
+    expect(
+      sink.records.find((r) => r.message === 'fixora-worker consumer runner running')?.consumers,
+    ).not.toContain('trust-risk.identity-deletion-requested');
     // FIX-HOME-009 AC-3 (D-7): no MaintenanceDueScan or WarrantyExpirationScan while OD-W7-05 and
     // OD-W7-10 are open
     expect(
@@ -557,6 +574,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-provider-event-fact-sweep-failure',
         // G-COM-005-5: the staff checks of a payment's disputes
         'commerce-dispute-check',
+        // G-COM-005-16: what the bank gave back, as such a check showed it
+        'commerce-dispute-check-return',
         // FIX-COM-002 Part 3 (P3-D15): the payee references and the release intents
         'commerce-payee-provider-reference',
         'commerce-payout-release-intent',
@@ -566,8 +585,43 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-customer-reference-intent',
         // FIX-COM-002 Part 11 (migration 0146)
         'commerce-payee-onboarding-intent',
+        // OD-COM-002-06: who had a hand in setting up a company's account
+        'commerce-payee-setup-person',
         // G-COM-002-31 (migration 0162)
         'commerce-check-failure',
+        'commerce-kept-hold-charge',
+        'commerce-kept-hold-decision',
+        'commerce-false-charge-review',
+        // FIX-COM-005 box 4
+        'commerce-item-settlement',
+        'commerce-payout-list-check',
+        'commerce-found-payout',
+        'commerce-request-confirmer',
+        // G-COM-005-13: the staff checks of an earlier refund
+        'commerce-refund-check',
+        // G-COM-002-16: a request that never arrived
+        'commerce-not-taken-read',
+        'commerce-not-taken-read-hold',
+        'commerce-not-taken-confirmation',
+        'commerce-payout-outcome-review',
+        // G-COM-002-7: what the provider said about a company's account
+        'commerce-payee-status-reading',
+        'commerce-payee-status-item',
+        // G-COM-006-3: the provider's events nobody could read
+        'commerce-unreadable-provider-event',
+        // G-COM-005-17: what two people settled about a refund
+        'commerce-refund-confirmation',
+        // G-COM-005-37: a refund that failed after it was recorded as paid
+        'commerce-refund-take-back',
+        'commerce-found-refund',
+        'commerce-found-refund-record',
+        'commerce-found-refund-look',
+        'commerce-found-refund-take-back',
+        // G-COM-005-40: money of a refund given back another way, and who confirmed it
+        'commerce-refund-outside-record',
+        'commerce-refund-outside-decision',
+        // G-COM-005-41: Fixora's fee as the provider showed it
+        'commerce-refund-fee-reading',
         // FIX-ENG-001 D-13: every engagement table, deferred (OD-W7-14)
         'engagement-message-template',
         'engagement-template-version',
@@ -603,6 +657,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'payment-payout-read', // G-COM-002-10
         'payment-call-answer', // G-COM-002-13
         'payment-call-answer-amount', // G-COM-005-13
+        'payment-closed-call-charge',
+        'payment-closed-call-fee',
         'payment-closed-call-read',
         // G-PLAT-EVT-REDELIVER-1 (plan D-2): the operator's redelivery requests, deferred (no period)
         'event-redelivery-request',
@@ -815,6 +871,7 @@ describe('fixora-worker bootstrap against real services', () => {
           signRead: never('signRead'),
           inspect: never('inspect'),
           delete: never('delete'),
+          list: never('list'),
         }) as unknown as ReturnType<
           NonNullable<Parameters<typeof startWorker>[0]['createObjectStore']>
         >,
@@ -827,6 +884,9 @@ describe('fixora-worker bootstrap against real services', () => {
         'diagnosis-ai.privacy-export',
         // FIX-ENG-004 D-11: Identity now expects the engagement section
         'engagement.privacy-export',
+        // FIX-PROD-005 plan section 17: and what the person booked
+        'marketplace-fulfillment.privacy-export',
+        'service-execution.privacy-export',
       ]) as string[],
     });
     expect(

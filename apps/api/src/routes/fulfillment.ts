@@ -4,7 +4,9 @@ import {
   APPOINTMENT_CANCEL,
   APPOINTMENT_RESCHEDULE,
   type AppointmentSide,
+  type AssignmentWork,
   BOOKABLE_CASE_STATUSES,
+  MAX_KNOWN_REQUESTS,
   CANCEL_REASONS_PROVISIONAL,
   DISPATCH_ASSIGN,
   DISPATCH_ESCALATE,
@@ -104,6 +106,12 @@ export interface FulfillmentRoutesOptions {
   readonly activeTechnicianIdsOfUser: (userId: string) => Promise<readonly string[]>;
   /** Built by the bootstrap over Diagnosis and Home Intelligence (S4, R1): the technician diagnostic brief. */
   readonly technicianBrief: TechnicianBriefReaders;
+  /**
+   * Built by the bootstrap over Service Execution (S4), on the decision pool: how far the work of these
+   * requests is (G-FUL-002-1). Fulfillment declares no port to Service Execution, which reads
+   * Fulfillment already, so the route reads the fact and hands it over. A rejection: not readable.
+   */
+  readonly workOfRequests: (requestIds: readonly string[]) => Promise<readonly AssignmentWork[]>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -204,6 +212,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
     contractorsOfUser,
     activeTechnicianIdsOfUser,
     technicianBrief,
+    workOfRequests,
   } = options;
   const { commands, queries, lookups } = application;
 
@@ -574,6 +583,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       errors: [
         ...COMMAND_ERRORS,
         error('FULFILLMENT_BOOKING_POLICY_UNAVAILABLE'),
+        error('FULFILLMENT_OPEN_REQUEST_EXISTS'),
         error('FULFILLMENT_TRADE_NOT_BOOKABLE'),
         error('FULFILLMENT_URGENCY_NOT_SUPPORTED'),
         error('FULFILLMENT_WINDOWS_INVALID'),
@@ -588,6 +598,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
           'trade_code',
           'urgency',
           'availability_windows',
+          'known_request_ids',
         ]);
         const propertyId = body.property_id;
         const caseId = body.diagnostic_case_id;
@@ -605,6 +616,14 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
         if (typeof body.urgency !== 'string') throw requestInvalid(['urgency']);
         const rawWindows = body.availability_windows;
         if (!Array.isArray(rawWindows)) throw requestInvalid(['availability_windows']);
+        const known = body.known_request_ids === undefined ? [] : body.known_request_ids;
+        if (
+          !Array.isArray(known) ||
+          known.length > MAX_KNOWN_REQUESTS ||
+          !known.every((id): id is string => typeof id === 'string' && UUID.test(id))
+        ) {
+          throw requestInvalid(['known_request_ids']);
+        }
         const windows = rawWindows.map((raw: unknown, index) => {
           const w = readBody(raw, ['starts_at', 'ends_at']);
           const where = `availability_windows[${String(index)}]`;
@@ -640,6 +659,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
           serviceRegionId: area.serviceRegionId,
           postalCode: area.postalCode,
           scope: area.scope,
+          knownRequestIds: known,
         });
         return { status: 201, data: created.data as unknown as JsonValue };
       },
@@ -693,8 +713,17 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       permission: SERVICE_REQUEST_READ,
       resource: onRequest,
       errors: [REQUEST_INVALID, NOT_FOUND],
-      handle: async (request) =>
-        ok(await queries.getServiceRequest(pathId(request, 'requestId', 'request_id'))),
+      handle: async (request) => {
+        // G-FUL-002-1 step 1b: whether THIS viewer may cancel now; the permission of the cancel route is
+        // asked on the resource that route authorises on
+        const resource = await onRequest(request);
+        return ok(
+          await queries.getServiceRequest(pathId(request, 'requestId', 'request_id'), {
+            userId: actingUser(request).userId,
+            mayCancel: await holds(request, SERVICE_REQUEST_CANCEL, { resource }),
+          }),
+        );
+      },
     }),
     route({
       method: 'POST',
@@ -716,6 +745,30 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
           operationId: crypto.randomUUID(),
           requestId: pathId(request, 'requestId', 'request_id'),
           reasonCode: body.reason_code,
+        });
+        return ok(result.data);
+      },
+    }),
+    // G-ID-009-4: "yes, keep looking". A "no" is `cancelServiceRequest`, and who may do that may say this
+    route({
+      method: 'POST',
+      path: '/service-requests/:requestId/homeowner-question/answer',
+      operationId: 'answerHomeownerQuestion',
+      permission: SERVICE_REQUEST_CANCEL,
+      resource: onRequest,
+      errors: COMMAND_ERRORS,
+      handle: async (request) => {
+        const requestId = pathId(request, 'requestId', 'request_id');
+        const body = readBody(request.body, ['question_id', 'answer']);
+        if (typeof body.question_id !== 'string' || !UUID.test(body.question_id)) {
+          throw requestInvalid(['question_id']);
+        }
+        const result = await commands.answerHomeownerQuestion(transactionOf(request), {
+          actor: actingUser(request),
+          operationId: crypto.randomUUID(),
+          requestId,
+          questionId: body.question_id,
+          answer: body.answer,
         });
         return ok(result.data);
       },
@@ -751,6 +804,31 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
         ok({
           candidates: await queries.getMatchCandidates(pathId(request, 'requestId', 'request_id')),
         }),
+    }),
+    // the technicians staff can choose from while the request waits for a person; each page is audited
+    route({
+      method: 'GET',
+      path: '/manage/service-requests/:requestId/technicians',
+      operationId: 'listTechniciansForRequest',
+      permission: DISPATCH_ASSIGN,
+      staff: true,
+      errors: [
+        REQUEST_INVALID,
+        NOT_FOUND,
+        error('FULFILLMENT_ELIGIBILITY_UNDETERMINED'),
+        error('FULFILLMENT_PORT_UNAVAILABLE'),
+      ],
+      handle: async (request) => {
+        const after = request.query.get('after') ?? undefined;
+        if (after !== undefined && !UUID.test(after)) throw requestInvalid(['after']);
+        return ok(
+          await queries.listTechniciansForRequest({
+            userId: actingUser(request).userId,
+            requestId: pathId(request, 'requestId', 'request_id'),
+            after,
+          }),
+        );
+      },
     }),
     route({
       method: 'POST',
@@ -802,7 +880,8 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       operationId: 'escalateManualDispatch',
       permission: DISPATCH_ESCALATE,
       staff: true,
-      errors: COMMAND_ERRORS,
+      // whether the staff member has a tie to the job is read from other domains (retryable)
+      errors: [...COMMAND_ERRORS, error('FULFILLMENT_PORT_UNAVAILABLE')],
       handle: async (request) => {
         const requestId = pathId(request, 'requestId', 'request_id');
         const body = readBody(request.body, ['reason_code']);
@@ -988,13 +1067,26 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
           organizationId === undefined
             ? new Set<VisitAction>()
             : await heldActions(request, 'TECHNICIAN', { organizationId });
+        const appointment = await queries.getTechnicianAppointment(
+          userId,
+          appointmentId,
+          permitted,
+          proved.technicianId,
+        );
+        // OD-W4-09: absent unless the switch is on and every rule holds; the reason is never said. The
+        // visit does not depend on it: an address that cannot be told now is stated beside the visit
+        const disclosure = await queries.discloseCustomer({
+          userId,
+          appointmentId,
+          technicianId: proved.technicianId,
+          readWork: (requestId) => workOfRequests([requestId]),
+        });
         return ok(
-          await queries.getTechnicianAppointment(
-            userId,
-            appointmentId,
-            permitted,
-            proved.technicianId,
-          ),
+          disclosure === undefined
+            ? appointment
+            : 'status' in disclosure
+              ? { ...appointment, customer_disclosure_status: disclosure.status }
+              : { ...appointment, customer_disclosure: disclosure },
         );
       },
     }),
@@ -1292,7 +1384,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       staff: true,
       power: true,
       versioned: true,
-      errors: COMMAND_ERRORS,
+      errors: [...COMMAND_ERRORS, error('FULFILLMENT_PORT_UNAVAILABLE')],
       handle: async (request) => {
         const requestId = pathId(request, 'requestId', 'request_id');
         const body = readBody(request.body, ['expected_version', 'reason_code']);
@@ -1313,6 +1405,132 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
         });
         return ok(result.data);
       },
+    }),
+    // G-FUL-002-1 step 1 (founder direction 2026-12-28, statement 4): a visit under way that only staff
+    // can end, before the work starts or after its "stop" was confirmed. Permission and recent sign-in
+    // of the takeover; the command itself refuses a person who is not independent of the job
+    route({
+      method: 'POST',
+      path: '/manage/service-requests/:requestId/end-visit',
+      operationId: 'endVisitUnderWay',
+      permission: DISPATCH_ASSIGN,
+      staff: true,
+      power: true,
+      versioned: true,
+      errors: [...COMMAND_ERRORS, error('FULFILLMENT_PORT_UNAVAILABLE')],
+      handle: async (request) => {
+        const requestId = pathId(request, 'requestId', 'request_id');
+        const body = readBody(request.body, [
+          'expected_version',
+          'next_step',
+          'reason_code',
+          'work_started_seen',
+        ]);
+        const version = request.expectedVersion;
+        if (version === undefined) throw requestInvalid(['expected_version']);
+        const seen = body.work_started_seen;
+        if (seen !== undefined && typeof seen !== 'boolean') {
+          throw requestInvalid(['work_started_seen']);
+        }
+        if (body.next_step !== 'REPLACE' && body.next_step !== 'CLOSE') {
+          throw requestInvalid(['next_step']);
+        }
+        if (typeof body.reason_code !== 'string') throw requestInvalid(['reason_code']);
+        const result = await commands.endVisitUnderWay(transactionOf(request), {
+          actor: actingUser(request),
+          operationId: crypto.randomUUID(),
+          requestId,
+          expectedVersion: version,
+          nextStep: body.next_step,
+          reasonCode: body.reason_code,
+          workStartedSeen: seen,
+          readWork: () => workOfRequests([requestId]),
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/service-requests/:requestId/homeowner-contacts',
+      operationId: 'recordHomeownerContact',
+      permission: DISPATCH_ASSIGN,
+      staff: true,
+      errors: [...COMMAND_ERRORS, error('FULFILLMENT_PORT_UNAVAILABLE')],
+      handle: async (request) => {
+        const requestId = pathId(request, 'requestId', 'request_id');
+        const body = readBody(request.body, ['channel', 'outcome']);
+        const result = await commands.recordHomeownerContact(transactionOf(request), {
+          actor: actingUser(request),
+          operationId: crypto.randomUUID(),
+          requestId,
+          channel: body.channel,
+          outcome: body.outcome,
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/service-requests/:requestId/homeowner-question',
+      operationId: 'askHomeowner',
+      permission: DISPATCH_ASSIGN,
+      staff: true,
+      errors: [...COMMAND_ERRORS, error('FULFILLMENT_PORT_UNAVAILABLE')],
+      handle: async (request) => {
+        const requestId = pathId(request, 'requestId', 'request_id');
+        readBody(request.body, []);
+        const result = await commands.askHomeowner(transactionOf(request), {
+          actor: actingUser(request),
+          operationId: crypto.randomUUID(),
+          requestId,
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/service-requests/:requestId/close-before-work',
+      operationId: 'closeServiceRequestBeforeWork',
+      permission: DISPATCH_ASSIGN,
+      staff: true,
+      power: true,
+      versioned: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        error('FULFILLMENT_PORT_UNAVAILABLE'),
+        error('FULFILLMENT_POLICY_UNAVAILABLE'),
+      ],
+      handle: async (request) => {
+        const requestId = pathId(request, 'requestId', 'request_id');
+        const body = readBody(request.body, ['expected_version', 'reason_code']);
+        const version = request.expectedVersion;
+        if (version === undefined) throw requestInvalid(['expected_version']);
+        if (typeof body.reason_code !== 'string') throw requestInvalid(['reason_code']);
+        const result = await commands.closeServiceRequestBeforeWork(transactionOf(request), {
+          actor: actingUser(request),
+          operationId: crypto.randomUUID(),
+          requestId,
+          expectedVersion: version,
+          reasonCode: body.reason_code,
+          readWork: () => workOfRequests([requestId]),
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
+      method: 'GET',
+      path: '/manage/visits-for-staff',
+      operationId: 'listVisitsForStaff',
+      permission: DISPATCH_EXCEPTION_READ,
+      staff: true,
+      errors: [],
+      handle: async (request) =>
+        ok(
+          await queries.listVisitsForStaff({
+            userId: actingUser(request).userId,
+            readWork: workOfRequests,
+          }),
+        ),
     }),
   ];
 }

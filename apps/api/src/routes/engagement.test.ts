@@ -15,7 +15,7 @@ describe('the Engagement route table', () => {
   // FIX-ENG-007 D-10: the two anonymous unsubscribe routes are checked on their own below
   const routes = all.filter((r) => r.access !== undefined);
 
-  test('eleven routes, each with its permission', () => {
+  test('twelve routes, each with its permission', () => {
     expect(routes.map((r) => [r.method, r.path, r.operationId, r.access?.permission.key])).toEqual([
       ['GET', '/api/v1/notifications', 'listNotifications', 'notification.read'],
       [
@@ -43,6 +43,13 @@ describe('the Engagement route table', () => {
         'message-template.version.create',
       ],
       ['POST', '/api/v1/manage/suppressions', 'createSuppression', 'suppression.create'],
+      // FIX-VS-010 plan section 12: off unless a test environment names its one test customer
+      [
+        'POST',
+        '/api/v1/manage/notifications/delivery-drill',
+        'failNotificationForDrill',
+        'notification.delivery-drill',
+      ],
       [
         'GET',
         '/api/v1/manage/notifications/:notificationId/delivery-status',
@@ -63,7 +70,7 @@ describe('the Engagement route table', () => {
     }
   });
 
-  test('every POST is idempotent with the bounded retry; only mark-read and the feedback submission are versioned; the two staff writes are power actions', () => {
+  test('every POST is idempotent with the bounded retry; only mark-read and the feedback submission are versioned; the three staff writes are power actions', () => {
     for (const route of routes.filter((r) => r.method === 'POST')) {
       expect(route.idempotency, route.operationId).toBe('required');
       expect(route.serializationRetries, route.operationId).toBe(2);
@@ -74,7 +81,11 @@ describe('the Engagement route table', () => {
     const recent = routes
       .filter((r) => r.access?.recentAuthentication === true)
       .map((r) => r.operationId);
-    expect(recent).toEqual(['createMessageTemplateVersion', 'createSuppression']);
+    expect(recent).toEqual([
+      'createMessageTemplateVersion',
+      'createSuppression',
+      'failNotificationForDrill',
+    ]);
   });
 
   test('the unsubscribe link has two anonymous POST routes and nothing else is anonymous (FIX-ENG-007 D-10): no permission, no idempotency key, one refusal code of their own, and no GET', () => {

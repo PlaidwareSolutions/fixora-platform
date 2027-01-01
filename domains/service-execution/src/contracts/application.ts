@@ -46,6 +46,7 @@ import {
 } from '../application/commands/runtime.js';
 import {
   closeWorkOrderCommand,
+  type ConfirmRejectionPathInput,
   confirmRejectionPathCommand,
   createWorkOrderCommand,
   type CustomerSignoffInput,
@@ -85,6 +86,7 @@ import {
 import type { ServicePolicyPort } from '../application/ports/policy.js';
 import type { ServicePropertyAccessPort } from '../application/ports/property-access.js';
 import type { ServiceTechnicianPort } from '../application/ports/technician-identity.js';
+import type { ServiceTradePort } from '../application/ports/trades.js';
 import {
   PENDING_TRANSITION_SINK,
   type TransitionSink,
@@ -216,6 +218,7 @@ export {
   minimumJobPricePolicy,
   contextSchema as minimumJobPriceContextSchema,
 } from '../policies/minimum-job-price.js';
+export { wrongMinimumJobPriceValues } from '../domain/value-objects/minimum-job-price-values.js';
 export type {
   ServicePolicyDecision,
   ServicePolicyRequest,
@@ -244,6 +247,7 @@ export type {
   ServiceOutcomeInput,
   ServicePropertyAccessPort,
   ServiceTechnicianPort,
+  ServiceTradePort,
   StaffWorkOrderInput,
   TransitionSink,
   WorkOrderCommandData,
@@ -278,6 +282,8 @@ export interface ServiceApplicationDeps {
   readonly fulfillment?: ServiceFulfillmentPort;
   /** Absent: every technician command fails closed. */
   readonly technicians?: ServiceTechnicianPort;
+  /** C-10: Supply's trade ids, so that a minimum price can be for one trade. */
+  readonly trades?: ServiceTradePort;
   /**
    * Trust & Risk `EvaluatePolicy` and the decided values of `service.completion-evidence` (review
    * M4; ADR-0010 PE-22). Absent: completion is refused as unconfigured (OD-W5-08).
@@ -306,8 +312,9 @@ export interface ServiceApplicationDeps {
    */
   readonly closeReasons?: ServiceCloseReasonsPort;
   /**
-   * Customer & Identity's property access (OD-SVC-003-04 option D): the staff close refuses the
-   * request's household. Absent: every staff close is `SERVICE_PORT_UNAVAILABLE`.
+   * Customer & Identity's property access (OD-SVC-003-04 option D): the staff close and the
+   * confirmed path refuse the request's household and the members of the technician's company.
+   * Absent: both are `SERVICE_PORT_UNAVAILABLE`.
    */
   readonly propertyAccess?: ServicePropertyAccessPort;
   /** Composed only where the environment sets the storage section (FIX-DATA-004). */
@@ -367,7 +374,7 @@ export interface ServiceApplication {
     /** OD-W5-06 option A (review M3): the technician records the path after a rejection. */
     readonly recordRejectionPathChoice: Command<RejectionPathInput>;
     /** OD-W5-06 option A (review M3): a person confirms it; the work order moves. */
-    readonly confirmRejectionPath: Command<StaffWorkOrderInput>;
+    readonly confirmRejectionPath: Command<ConfirmRejectionPathInput>;
     readonly recordServiceOutcome: Command<ServiceOutcomeInput>;
     readonly closeWorkOrder: Command<StaffWorkOrderInput>;
     /** OD-SVC-003-02: a person independent of the job closes a stranded work order. */
@@ -458,6 +465,7 @@ function createRuntime(deps: ServiceApplicationDeps, sink: TransitionSink): Serv
     concerns: customerConcernRepository,
     fulfillment: deps.fulfillment,
     technicians: deps.technicians,
+    trades: deps.trades,
     policy: deps.policy,
     outcomeCodes: deps.outcomeCodes ?? UNCONFIGURED,
     signoffStatementVersion: deps.signoffStatementVersion ?? null,
@@ -646,6 +654,7 @@ export interface FulfillmentContextLookups {
         readonly id: string;
         readonly propertyId: string;
         readonly requesterUserId: string;
+        readonly tradeCode: string;
         readonly geographyScope: Readonly<Record<string, unknown>> | null;
       }
     | undefined
@@ -694,6 +703,7 @@ export function createServiceFulfillmentPort(
             propertyId: found.propertyId,
             requesterUserId: found.requesterUserId,
             geography: geographyOf(found.geographyScope),
+            tradeCode: found.tradeCode,
           });
     },
   });
@@ -729,3 +739,11 @@ export function createServiceWorker(options: ServiceWorkerOptions): ServiceWorke
   const runtime = createRuntime(options, sink);
   return Object.freeze({ consumers: createServiceConsumers(runtime) });
 }
+
+// FIX-PROD-005 plan section 17: this domain's section of a person's copy of their data
+export {
+  PRIVACY_EXPORT_CONSUMER,
+  PRIVACY_EXPORT_SECTION_FILE,
+  type PrivacyExportSectionDeps,
+  createPrivacyExportConsumer,
+} from '../application/commands/privacy-export-section.js';

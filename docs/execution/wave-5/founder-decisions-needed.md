@@ -121,6 +121,11 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 - **Recommendation.** C for the alpha with A's server side built and tested; B is a sequencing decision for the owner. Window length and any auto-close are the founder's and counsel's; no number is proposed.
 - **Placeholder until decided (fails closed).** The work order stays `COMPLETED`; no automatic sign-off, no automatic close; the reminder job does not run.
 
+### G-W5-09-1 Who may record something for the homeowner (engineering; area: staff records on a completed job; built 2026-12-30)
+
+- **The rule.** Whoever records the homeowner's sign-off, the outcome or the closing of a job is independent of the job, by the one rule of the staff close and of the confirmed path (OD-SVC-003-04): not the technician, not the person who asked for the job or their household, and nobody of the technician's company, with or without a technician row. The recommended option, taken under the part-owner's standing instruction.
+- **No honest case is stuck.** The homeowner's own sign-off is unchanged and asks for no staff member (one question about it is the owner's: OD-HO-014-04). Any other staff member can record all three; while the homeowner's own sign-off is closed in Production (OD-W7-13), a pilot needs at least one independent staff member with that permission (`work-order.homeowner-instruction`). A fact that cannot be read is `SERVICE_PORT_UNAVAILABLE`, with nothing written: the same person sends it again. What was recorded before keeps its effect.
+
 ### OD-W5-10 What the homeowner sees during and after the visit (founder (product mechanic); carried from FIX-HO-010 hand-off H-7)
 
 **Decided 2026-11-16 (founder, round 17): option A. The homeowner sees a plain-words work status derived only from server-confirmed WorkOrder states, and the arrived card stays until work starts (closing hand-off H-7). Evidence shown to the homeowner remains a separate privacy decision.**
@@ -285,6 +290,8 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 
 ### OD-RISK-007-02 What follows an open incident: severity, closing and the link to a claim (founder; raised by the FIX-RISK-007 plan, D-4)
 
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). A path for safety incidents is wanted. It names no severity, owner or closing rule, so the open points below stay open (C-14).
+
 **Decided in part 2026-12-26 (a part-owner):** an injury or safety incident alerts staff on the staff screens and opens a case (built as G-OPS-004-9). Record `docs/01-business/founder-decisions/owner-decision-2026-12-26-six-answers.md`. **Still open:** a severity scale, who closes an incident and with which reasons, and the link to a claim. The placeholder below stands for them.
 
 - **Question.** OD-W5-14 decided who opens an incident and from what, not what happens next. Is there a severity scale; who closes or resolves an incident and with which closed reasons; and does a claim (FIX-RISK-009, OD-W6-16) reference the incident it arose from?
@@ -325,6 +332,8 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 
 ### OD-SVC-003-01 Cancelling a work order outside the rejected-scope path (founder with counsel; raised by the FIX-SVC-003 plan; DECIDED 2026-11-24)
 
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). Staff-assisted cancellation after dispatch is wanted. Engineering's reading: option N stands. Fulfillment ends the visit and the assignment, and the staff close of OD-SVC-003-05 then ends the work order (C-3).
+
 **Decided 2026-11-24 (founder): option N.** No general cancel. A superseded work order is closed (`CANCELLED`) only as a consequence of Fulfillment having already ended its assignment through the decided GAP-2 staff takeover edge (after which `assignTechnician` creates a new assignment), and only before `IN_PROGRESS` (from `CREATED` to `ARRIVED`). A work order in `IN_PROGRESS` or later stays as it is and reaches a person through the OD-W5-02 path. Built by FIX-SVC-002 (`supersedeWorkOrder`, run by `CreateWorkOrder` for the new assignment; specification amendment of 2026-11-24, `docs/implementation/FIX-SVC-002-plan.md` D-3). Fees and consequences stay Commerce (Wave 6) and FD-09.
 
 - **Question.** Specification section 5 gives `CANCELLED` one entering edge: after the homeowner rejects a scope change (decided by OD-W5-06: the technician records the choice and a person confirms it). Who may cancel a work order from any other state, from which states and until when? And when a request is taken over and reassigned, is the superseded work order closed through `CANCELLED`? OD-W5-06 asked "who may cancel a work order and until when" and its option A did not answer it; outline A-2 and OD-W5-06 reserve the cancel rule to the founder, with counsel for cancellation.
@@ -340,6 +349,8 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 ### OD-SVC-003-02 Closing a work order whose assignment ended during the visit (owner; raised by the G-TECH-009-1 plan, F7 and F8; DECIDED 2026-11-25)
 
 **Decided 2026-11-25 (owner, question round; `docs/01-business/founder-decisions/founder-round-21.md`): staff close it.** An audited staff action closes a work order whose assignment has ended, with a recorded reason, by a staff member independent of the job. Until an operations screen exists the named engineer finds these work orders through a staff list (the OD-W5-02 path). OD-SVC-003-01 is otherwise unchanged: no general cancel is added.
+
+**Later answer (G-FUL-002-1; recommended option, confirmed by the part-owner on 2026-12-28): once the technician is on the way, only staff can cancel.** The homeowner's own cancellation is refused then. That is close to option (C) below, which was not chosen here. The staff close of option (A) stays built and works for every ended assignment, but a homeowner can no longer cause this case. Staff end the visit instead (`endVisitUnderWay`).
 
 - **Question.** A homeowner can reject a scope change and then cancel the request while the visit is under way (`docs/implementation/G-TECH-009-1-rejection-paths-plan.md`, F8 (a)). The assignment ends, and the work order waits in `CUSTOMER_REJECTED` with no command that moves it: a `RESUME` path cannot be confirmed without a live assignment, and OD-SVC-003-01 gives a started work order no general cancel. How is such a work order closed?
 - **Options.** (A) Staff close it through an audited action with a recorded reason. (B) Cancelling the request cancels its work order in the same step. (C) The homeowner cannot cancel once the technician has arrived.
@@ -364,6 +375,8 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 
 **Decided 2026-11-28 (owner, question round; `docs/01-business/founder-decisions/founder-round-25.md`): "independent of the job" also refuses other members of the property's household (option D).** Staff of the contractor company who are not technicians are not checked, because nothing in the system can state that today; that stays a recorded limit. Not chosen: keep the three refusals; also refuse earlier handlers of the case.
 
+**Note 2026-12-30 (the limit is closed; option B as well as D; the recommended option, taken under the part-owner's standing instruction).** The reason above no longer holds: Customer & Identity states who is an active member of a company, and Fulfillment and Supply already ask it. Service Execution now reads it too, so a member of the technician's company without a technician row (an owner, office staff) is refused like the others, for the staff close and for the confirmed path after refused work, whether they propose, authorize or execute it. A membership that cannot be read is `SERVICE_PORT_UNAVAILABLE`, never a pass; a known tie counts also when another fact could not be read. Earlier handlers of the case are still not refused. Text below about this limit is the record from before.
+
 - **Question.** The close refuses the work order's own technician, a technician row Supply does not know, the request's creator, a request Fulfillment does not know, and anyone holding a technician row (any status) at the contractor of the work order's technician. Must it also refuse a member of that contractor's organization who holds no technician row (an owner or dispatcher), and anyone who handled the case before (for example the person who assigned the technician or took the request over)?
 - **Why.** Service Execution has no port that states organization membership or who handled the case; adding one is a new cross-domain read.
 - **Blocks.** Nothing: the route is held by `platform_admin` only, and a staff grant is named only when it is what allowed (ADR-0012 note of 2026-11-09).
@@ -373,6 +386,8 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 - **Built (2026-11-28, lead follow-up; branch `feat/staff-close-wider-and-reasons`, under review; plan section 8, D-R2).** The close also refuses a person who may access the request's property through Customer & Identity: an active owner or member of a household holding an active grant on it (the facade `getPropertyAccess`, ADR-0011 R1, read through a new Service Execution port `ServicePropertyAccessPort` composed on the decision pool; the same grants and memberships `work-order.read` is decided on). The refusal is the stranger's answer (403 `AUTH_FORBIDDEN`); a failed read is `SERVICE_PORT_UNAVAILABLE`, never a pass. Recorded limits: contractor staff without a technician row are not checked (nothing states it); a household whose grant on the property was revoked is not refused (plan 8.6 item 1).
 
 ### OD-SVC-003-05 Work orders stranded in any other state after their assignment ended (founder; raised by the OD-SVC-003-02 build; DECIDED 2026-11-28)
+
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). The staff close stays the last step of a cancellation after dispatch (engineering's reading, C-3). After it the work order no longer shows whether work had started, which matters for the card hold (C-8).
 
 **Decided 2026-11-28 (owner, question round; `docs/01-business/founder-decisions/founder-round-25.md`): extend the audited staff close and its list (option A) to any work order whose assignment has ended, in any state before completion, with the same independence and reason rules.** Not chosen: list them only; leave for the Wave 8 operations workbench.
 

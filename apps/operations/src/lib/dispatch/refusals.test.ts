@@ -38,15 +38,19 @@ const DISPATCH_OPERATIONS = [
   'startMatching',
   'generateMatchCandidates',
   'getMatchCandidates',
+  'listTechniciansForRequest',
   'offerJob',
   'assignTechnician',
   'escalateManualDispatch',
   'takeOverServiceRequest',
+  'askHomeowner',
+  'recordHomeownerContact',
+  'closeServiceRequestBeforeWork',
   'listWorkOrdersForServiceRequestAsStaff',
 ] as const;
 
 describe('the refusals of the dispatch routes (FIX-OPSW-006 D-7)', () => {
-  it('every Fulfillment code the ten routes declare has its own id and text (deny-by-default only for the unknown)', () => {
+  it('every Fulfillment code the dispatch routes declare has its own id and text (deny-by-default only for the unknown)', () => {
     const codes = new Set(
       DISPATCH_OPERATIONS.flatMap(errorCodes).filter((code) => code.startsWith('FULFILLMENT_')),
     );
@@ -89,11 +93,39 @@ describe('the refusals of the dispatch routes (FIX-OPSW-006 D-7)', () => {
       ),
     ).toEqual({ id: 'visit_under_way', effect: 'keep', reference: 'corr-1' });
     expect(dispatchCopy('visit_under_way').body).toContain('nothing changed');
+    // the way out is named (G-FUL-002-1)
+    expect(dispatchCopy('visit_under_way').body).toContain('Another staff step ends such a visit');
     expect(
       dispatchRefusalOf(
         api('FULFILLMENT_PRECONDITION_NOT_MET', 409, { precondition: 'REQUEST_NOT_OFFERING' }),
       ),
     ).toEqual({ id: 'precondition_not_met', effect: 'refetch', reference: 'corr-1' });
+  });
+
+  it('the close the customer asked for: each refusal is named, says that nothing was closed and what to do, and reads again', () => {
+    for (const [precondition, id, next] of [
+      ['HOMEOWNER_DID_NOT_ASK', 'customer_did_not_ask', 'record that first, then close'],
+      ['WORK_STARTED', 'work_started', 'tell your lead'],
+      ['WORK_COMPLETED', 'work_completed', 'Assign nobody'],
+    ] as const) {
+      expect(
+        dispatchRefusalOf(api('FULFILLMENT_PRECONDITION_NOT_MET', 409, { precondition })),
+      ).toEqual({ id, effect: 'refetch', reference: 'corr-1' });
+      const { body } = dispatchCopy(id);
+      expect(body).toContain('nothing was closed');
+      expect(body).toContain('The request was read again.');
+      expect(body).toContain(next);
+    }
+    expect(errorCodes('closeServiceRequestBeforeWork')).toContain('AUTH_RECENT_SIGN_IN_REQUIRED');
+    // the step-up is said for every power action of this screen, not for the takeover alone
+    expect(dispatchCopy('recent_sign_in').body).not.toContain('Taking over');
+  });
+
+  it('an inherited name is no precondition', () => {
+    expect(
+      dispatchRefusalOf(api('FULFILLMENT_PRECONDITION_NOT_MET', 409, { precondition: 'toString' }))
+        .id,
+    ).toBe('precondition_not_met');
   });
 
   it('eligibility is never waived: the refusal names the server’s closed reasons, and drops anything that is not a code', () => {
@@ -112,7 +144,9 @@ describe('the refusals of the dispatch routes (FIX-OPSW-006 D-7)', () => {
   it('assigning yourself is refused with its own text', () => {
     const refusal = dispatchRefusalOf(api('FULFILLMENT_ACTOR_NOT_PERMITTED', 403));
     expect(refusal.id).toBe('actor_not_permitted');
-    expect(dispatchCopy(refusal.id).body).toContain('assign yourself');
+    expect(dispatchCopy(refusal.id).body).toContain(
+      'assign yourself or somebody of your own company',
+    );
   });
 
   it('never shows the server’s prose', () => {

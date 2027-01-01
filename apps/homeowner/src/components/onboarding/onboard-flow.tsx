@@ -241,6 +241,7 @@ export function OnboardFlow() {
         ) : null}
         <StateView
           state={failure.state}
+          change
           reference={failure.failure.correlationId}
           retryAfterMs={failure.retryAfterMs}
           alwaysRetry
@@ -339,7 +340,11 @@ export function OnboardFlow() {
           {consentGranted ? (
             <>
               Your waitlist consent is still on record and you did not join the waitlist; you can
-              withdraw it on <Link href={ROUTES.waitlist}>your waitlist page</Link>.
+              withdraw it on{' '}
+              <Link className="in-text" href={ROUTES.waitlist}>
+                your waitlist page
+              </Link>
+              .
             </>
           ) : null}
         </p>

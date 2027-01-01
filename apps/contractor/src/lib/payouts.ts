@@ -4,13 +4,13 @@ import { readAtText } from './job-report';
 
 /**
  * The company's payout report (FIX-CON-010 plan D-6 to D-12; OD-W6-20 option A). Pure: it reads the
- * server's answer to `listContractorPayouts`, maps each payout state to words, decides what is
+ * server's answer to `listContractorPayoutsV2`, maps each payout state to words, decides what is
  * current and builds the CSV file. It computes no payout truth: no total, sum, fee or share, and no
  * figure the server did not send (Contractor App Specification section 7, journey 5: Commerce
  * remains financial truth). Nothing is ever written to the device: the last good answer lives in the
  * screen's memory only (D-11).
  */
-export const PAYOUTS_OPERATIONS = Object.freeze(['listContractorPayouts'] as const);
+export const PAYOUTS_OPERATIONS = Object.freeze(['listContractorPayoutsV2'] as const);
 
 /** The words for each payout state Commerce records (D-10); no time is promised (OD-W6-07 A). */
 export const PAYOUT_STATUS_WORDS = Object.freeze({
@@ -57,6 +57,12 @@ export function amountText(wire: unknown): string | undefined {
   return places === 0 ? whole : `${whole}.${digits.slice(digits.length - places)}`;
 }
 
+/** An amount as this app shows it: "$1,250.00", and with its code in any other currency. The file keeps the bare text. */
+export const moneyInWords = (amount: string, currency: string): string => {
+  const grouped = amount.replace(/\B(?=(?:\d{3})+(?:\.|$))/g, ',');
+  return currency === 'USD' ? `$${grouped}` : `${grouped} ${currency}`;
+};
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -76,12 +82,82 @@ export interface PayoutRow {
   readonly recordedText: string;
 }
 
+/**
+ * FIX-COM-005 box 4: what Fixora decided about a job of the company that ended unfinished. Never a payout, and
+ * never what the homeowner was charged or got back (OD-W6-20 option A).
+ */
+export const UNFINISHED_JOB_WORDS = Object.freeze({
+  NOTHING_CHARGED: 'Nothing was charged to the homeowner',
+  BEING_CHARGED: 'The homeowner is being charged',
+  BEING_CHECKED: 'A person at Fixora is checking the charge',
+  CHARGED: 'The homeowner was charged',
+} as const);
+type UnfinishedOutcome = keyof typeof UNFINISHED_JOB_WORDS;
+
+export interface UnfinishedJobRow {
+  readonly workOrderId: string;
+  readonly outcome: UnfinishedOutcome;
+  readonly decidedAt: string;
+  readonly decidedText: string;
+}
+
+/** The rows, or undefined when any of them is out of contract. Absent: an API older than this app. */
+function readUnfinishedJobs(list: unknown): readonly UnfinishedJobRow[] | undefined {
+  if (list === undefined) return [];
+  if (!Array.isArray(list)) return undefined;
+  const rows: UnfinishedJobRow[] = [];
+  for (const item of list as unknown[]) {
+    if (!isRecord(item)) return undefined;
+    const { work_order_id: workOrderId, outcome } = item;
+    if (typeof workOrderId !== 'string' || !UUID.test(workOrderId)) return undefined;
+    if (typeof outcome !== 'string' || !Object.hasOwn(UNFINISHED_JOB_WORDS, outcome)) {
+      return undefined;
+    }
+    const decidedText = readAtText(item.decided_at);
+    if (decidedText === undefined) return undefined;
+    rows.push(
+      Object.freeze({
+        workOrderId,
+        outcome: outcome as UnfinishedOutcome,
+        decidedAt: item.decided_at as string,
+        decidedText,
+      }),
+    );
+  }
+  return Object.freeze(rows);
+}
+
+/** G-COM-005-16: the company's pay for a job waits for a person at Fixora. No amount and no reason is sent. */
+export interface PayWaitingRow {
+  readonly workOrderId: string;
+  readonly since: string;
+  readonly sinceText: string;
+}
+
+/** The rows, or undefined when any of them is out of contract. Absent: an API older than this app. */
+function readPayWaiting(list: unknown): readonly PayWaitingRow[] | undefined {
+  if (list === undefined) return [];
+  if (!Array.isArray(list)) return undefined;
+  const rows: PayWaitingRow[] = [];
+  for (const item of list as unknown[]) {
+    if (!isRecord(item)) return undefined;
+    const { work_order_id: workOrderId, since } = item;
+    const sinceText = readAtText(since);
+    if (typeof workOrderId !== 'string' || !UUID.test(workOrderId)) return undefined;
+    if (sinceText === undefined) return undefined;
+    rows.push(Object.freeze({ workOrderId, since: since as string, sinceText }));
+  }
+  return Object.freeze(rows);
+}
+
 export interface PayoutReport {
   readonly contractorId: string;
   readonly asOf: string;
   readonly asOfText: string;
   readonly hasMore: boolean;
   readonly rows: readonly PayoutRow[];
+  readonly unfinishedJobs: readonly UnfinishedJobRow[];
+  readonly payWaiting: readonly PayWaitingRow[];
 }
 
 /**
@@ -95,6 +171,9 @@ export function readPayouts(data: unknown, contractorId: string): PayoutReport |
   const asOfText = readAtText(data.as_of);
   if (asOfText === undefined || typeof data.has_more !== 'boolean') return undefined;
   if (!Array.isArray(data.payouts)) return undefined;
+  const unfinishedJobs = readUnfinishedJobs(data.unfinished_jobs);
+  const payWaiting = readPayWaiting(data.pay_waiting);
+  if (unfinishedJobs === undefined || payWaiting === undefined) return undefined;
   const rows: PayoutRow[] = [];
   for (const item of data.payouts as unknown[]) {
     if (!isRecord(item)) return undefined;
@@ -129,6 +208,8 @@ export function readPayouts(data: unknown, contractorId: string): PayoutReport |
     asOfText,
     hasMore: data.has_more,
     rows: Object.freeze(rows),
+    unfinishedJobs,
+    payWaiting,
   });
 }
 
@@ -228,7 +309,17 @@ export function csvCell(value: string): string {
   return `"${safe.replaceAll('"', '""')}"`;
 }
 
+/** What a row of the file is, in the words of the page's own headings. Only a payout has an amount. */
+export const CSV_KIND = Object.freeze({
+  payout: 'Payout',
+  payWaiting: 'Pay on hold',
+  unfinishedJob: 'Job that ended unfinished',
+} as const);
+/** The status words of a job whose pay waits: the server sends no state and no reason for it. */
+export const PAY_WAITING_WORDS = 'Waiting for Fixora';
+
 export const CSV_HEADER = Object.freeze([
+  'Kind',
   'Payout reference',
   'Work order reference',
   'Status',
@@ -241,7 +332,9 @@ export const CSV_HEADER = Object.freeze([
 
 /**
  * The file of a report: a first line naming when Fixora answered, the header, then exactly the
- * rows of the report in its order. Lines end CRLF. Built only from a current report (the screen
+ * rows of the page in its order: the payouts, the jobs whose pay waits, the jobs that ended unfinished. The
+ * last two are no payouts, so their payout reference, amount, currency and recorded time stay empty; "Status
+ * changed" is the time the page shows for them ("Since", "Decided"). Lines end CRLF. Built only from a current report (the screen
  * offers the export for nothing else).
  */
 export function payoutsCsv(report: PayoutReport): string {
@@ -250,6 +343,7 @@ export function payoutsCsv(report: PayoutReport): string {
     CSV_HEADER.map(csvCell),
     ...report.rows.map((row) =>
       [
+        CSV_KIND.payout,
         row.payoutId,
         row.workOrderId,
         row.words,
@@ -258,6 +352,24 @@ export function payoutsCsv(report: PayoutReport): string {
         row.currency,
         row.statusChangedAt,
         row.recordedAt,
+      ].map(csvCell),
+    ),
+    ...report.payWaiting.map((job) =>
+      [CSV_KIND.payWaiting, '', job.workOrderId, PAY_WAITING_WORDS, '', '', '', job.since, ''].map(
+        csvCell,
+      ),
+    ),
+    ...report.unfinishedJobs.map((job) =>
+      [
+        CSV_KIND.unfinishedJob,
+        '',
+        job.workOrderId,
+        UNFINISHED_JOB_WORDS[job.outcome],
+        job.outcome,
+        '',
+        '',
+        job.decidedAt,
+        '',
       ].map(csvCell),
     ),
   ];

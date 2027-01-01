@@ -4,6 +4,7 @@ import {
   PROVIDER_REJECTED,
   PROVIDER_UNAVAILABLE,
   type ProviderFailureCode,
+  accessRefusedFailure,
   providerFailure,
 } from '@fixora/platform-adapters';
 import type { ErrorDefinition } from '@fixora/platform-errors';
@@ -41,6 +42,13 @@ export const STRIPE_PROVIDER_NAME = 'stripe';
 export const STRIPE_API_VERSION = '2026-10-28.endive';
 
 /**
+ * The version sent on one request only, the creation of a company's account through Accounts v2
+ * (`onboardPayee`). At `STRIPE_API_VERSION` Stripe refuses every account with the Express dashboard,
+ * at this one it accepts them (sandbox, 2026-12-29). Every other request keeps the pinned version.
+ */
+export const STRIPE_ACCOUNT_CREATION_API_VERSION = '2026-12-16.endive';
+
+/**
  * The API version of the webhook endpoint the owner creates (SC-6): the only version the verifier
  * accepts on an event. Stripe's endpoint form offers the account's current version and no earlier
  * Endive one (owner, 2026-12-02), so it is `2026-11-18.endive` while the requests stay on the
@@ -51,13 +59,14 @@ export const STRIPE_API_VERSION = '2026-10-28.endive';
 export const STRIPE_WEBHOOK_API_VERSION = '2026-11-18.endive';
 
 /**
- * Plan P2-D5 (ADR-0019 PC-6), engineering constants: one request's timeout, the most requests one
- * mutating port method makes (`onboardPayee`: the account, then its onboarding link), and the
- * margin kept for the time between the claim and the send. A test holds
- * `MAX_REQUESTS_PER_CALL * STRIPE_REQUEST_TIMEOUT_MS + CLAIM_TO_SEND_MARGIN_MS` below the lease.
+ * Plan P2-D5 (ADR-0019 PC-6), engineering constants: one request's timeout, how many requests one
+ * mutating port method makes after its first one (`onboardPayee`: the account, then its payout
+ * schedule and its onboarding link) with their shorter timeout, and the margin kept for the time
+ * between the claim and the send. A test holds the sum of all of them below the lease.
  */
 export const STRIPE_REQUEST_TIMEOUT_MS = 30_000;
-export const MAX_REQUESTS_PER_CALL = 2;
+export const FOLLOW_UP_REQUESTS_PER_CALL = 2;
+export const STRIPE_FOLLOW_UP_TIMEOUT_MS = 15_000;
 export const CLAIM_TO_SEND_MARGIN_MS = 30_000;
 
 /** The lease the deadline is held below (re-exported for the test that holds it). */
@@ -129,10 +138,30 @@ export class StripeRequestMaybeSent extends Error {
   }
 }
 
+/**
+ * Stripe answers with an object, and an error status with an object that has an `error`. Anything else
+ * did not come from it, and the request was sent, so its outcome is unclear (SC-8).
+ */
+async function fromStripe(response: Response): Promise<Response> {
+  const text = await response.clone().text();
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return response; // no JSON at all: the SDK says so itself
+  }
+  if (typeof body !== 'object') throw new StripeRequestMaybeSent();
+  // the SDK looks for the `error` only, not at the status
+  if (!response.ok && !(body as { error?: unknown } | null)?.error) {
+    throw new StripeRequestMaybeSent();
+  }
+  return response;
+}
+
 function classifiedFetch(fetchFn: StripeFetch): StripeFetch {
   return async (url, init) => {
     try {
-      return await fetchFn(url, init);
+      return await fromStripe(await fetchFn(url, init));
     } catch (error) {
       if (failedBeforeSend(error)) throw new StripeRequestNotSent();
       // the SDK's own timeout aborts the fetch: kept as it is, so the SDK reports its timeout
@@ -168,6 +197,10 @@ export function failure(code: ProviderFailureCode, operation: string): Error {
   return providerFailure(DEFINITIONS[code], { provider: STRIPE_PROVIDER_NAME, operation });
 }
 
+/** The unclear failure of a call whose key or account Stripe refuses without its request id (`isAccessRefusal`). */
+export const accessRefused = (operation: string): Error =>
+  accessRefusedFailure({ provider: STRIPE_PROVIDER_NAME, operation });
+
 /** What a Stripe error means for the port (SC-8). */
 export type StripeErrorMeaning =
   /** A card decline: the provider answered and nothing is held. */
@@ -184,6 +217,8 @@ export type StripeErrorMeaning =
        * `releaseAuthorization` only; every other call keeps the unclear outcome.
        */
       readonly unexpectedIntent?: unknown;
+      /** `401` or `403` with an error of Stripe's own kind, but no request id: see `isAccessRefusal`. */
+      readonly accessRefused?: true;
     };
 
 function field(value: unknown, key: string): unknown {
@@ -200,18 +235,35 @@ const STRIPE_ERROR_TYPES: ReadonlySet<unknown> = new Set([
   'invalid_request_error',
 ]);
 
+/** Which of Stripe's two APIs a request went to: their error bodies differ. */
+export type StripeApi = 'v1' | 'v2';
+
 /**
  * Whether Stripe itself gave the answer: its request id and one of its error types. Anything between
  * Fixora and Stripe (a proxy, a gateway) can answer `403` or `429` too, and may have passed the
- * request on first, so its status proves nothing (G-COM-002-2).
+ * request on first, so its status proves nothing (G-COM-002-2). An error of the v2 API has no type
+ * (seen in the sandbox, 2026-12-29); there the error's code takes its place.
  */
-function isStripesOwn(error: Stripe.errors.StripeError): boolean {
+function isStripesOwn(error: Stripe.errors.StripeError, api: StripeApi): boolean {
   const requestId: unknown = error.requestId;
-  return (
-    typeof requestId === 'string' &&
-    requestId.startsWith('req_') &&
-    STRIPE_ERROR_TYPES.has(error.rawType)
-  );
+  if (typeof requestId !== 'string' || !requestId.startsWith('req_')) return false;
+  return hasStripesShape(error, api);
+}
+
+/**
+ * G-COM-002-5: Stripe refuses a wrong key (`401`) and an account the key may not use (`403`) without a request id
+ * (sandbox, 2026-12-29). That proves too little for a money call, so the outcome stays unclear. But the error has
+ * Stripe's own shape, and waiting does not mend it, so the failure says so for whoever watches the reads.
+ */
+function isAccessRefusal(error: Stripe.errors.StripeError, api: StripeApi): boolean {
+  return (error.statusCode === 401 || error.statusCode === 403) && hasStripesShape(error, api);
+}
+
+function hasStripesShape(error: Stripe.errors.StripeError, api: StripeApi): boolean {
+  const code: unknown = error.code;
+  return api === 'v2'
+    ? typeof code === 'string' && code !== ''
+    : STRIPE_ERROR_TYPES.has(error.rawType);
 }
 
 /**
@@ -222,8 +274,8 @@ function isStripesOwn(error: Stripe.errors.StripeError): boolean {
  * | a connection failure before the send | `PROVIDER_UNAVAILABLE` |
  * | a timeout, a connection dropped after the send | `PROVIDER_OUTCOME_UNKNOWN` |
  * | `429` `lock_timeout` without a request id | `PROVIDER_UNAVAILABLE` (Stripe did not process it, so it has no request id) |
- * | any other status without Stripe's own request id and error type | `PROVIDER_OUTCOME_UNKNOWN` (something in between answered) |
- * | `idempotency_error` (any status), `409` | `PROVIDER_OUTCOME_UNKNOWN` |
+ * | any other status without Stripe's own request id and error type | `PROVIDER_OUTCOME_UNKNOWN` (something in between answered); a wrong key (`401`) or account (`403`) too, marked by `accessRefusedFailure` |
+ * | `idempotency_error` (any status; a type in v1, a code in v2), `409` | `PROVIDER_OUTCOME_UNKNOWN` |
  * | `400` `payment_intent_unexpected_state`, `charge_already_captured`, `charge_already_refunded` | `PROVIDER_OUTCOME_UNKNOWN` (an earlier send of the same intent may have acted); a release reads the intent Stripe attaches |
  * | `429` | `PROVIDER_UNAVAILABLE` |
  * | `402` `card_error` | a decline (an answer for `authorize` and `adjustAuthorization`, and for a `capture` whose error names the captured intent) |
@@ -238,7 +290,7 @@ const STATE_CODES: ReadonlySet<string> = new Set([
   'charge_already_refunded',
 ]);
 
-export function meaningOf(error: unknown): StripeErrorMeaning {
+export function meaningOf(error: unknown, api: StripeApi = 'v1'): StripeErrorMeaning {
   if (!(error instanceof Stripe.errors.StripeError)) {
     return { kind: 'FAILURE', code: 'PROVIDER_OUTCOME_UNKNOWN' };
   }
@@ -257,8 +309,18 @@ export function meaningOf(error: unknown): StripeErrorMeaning {
   if (status === 429 && error.code === 'lock_timeout' && error.requestId === undefined) {
     return { kind: 'FAILURE', code: 'PROVIDER_UNAVAILABLE' };
   }
-  if (!isStripesOwn(error)) return { kind: 'FAILURE', code: 'PROVIDER_OUTCOME_UNKNOWN' };
-  if (error.rawType === 'idempotency_error' || error.type === 'StripeIdempotencyError') {
+  if (!isStripesOwn(error, api)) {
+    return {
+      kind: 'FAILURE',
+      code: 'PROVIDER_OUTCOME_UNKNOWN',
+      ...(isAccessRefusal(error, api) ? { accessRefused: true as const } : {}),
+    };
+  }
+  if (
+    error.rawType === 'idempotency_error' ||
+    error.type === 'StripeIdempotencyError' ||
+    error.code === 'idempotency_error'
+  ) {
     return { kind: 'FAILURE', code: 'PROVIDER_OUTCOME_UNKNOWN' };
   }
   if (status === 409) return { kind: 'FAILURE', code: 'PROVIDER_OUTCOME_UNKNOWN' };

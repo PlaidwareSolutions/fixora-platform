@@ -92,6 +92,9 @@ async function signIn(page: Page, principal: TestPrincipal): Promise<void> {
   );
 }
 
+// the zone of the technician's device, which is said where the server states none
+test.use({ timezoneId: 'America/Indiana/Knox' });
+
 test.describe.serial('FIX-SUP-006: the availability page against the real server', () => {
   let company: Awaited<ReturnType<typeof seedContractorAdmin>>;
   let me: { person: TestPrincipal; technicianId: string };
@@ -116,8 +119,8 @@ test.describe.serial('FIX-SUP-006: the availability page against the real server
     );
     await expect(page.getByTestId('held-window')).toHaveCount(0);
     await page.getByTestId('add-window').click();
-    await page.getByLabel('Window 1 starts (UTC)').fill('2030-01-06T15:00');
-    await page.getByLabel('Window 1 ends (UTC)').fill('2030-01-06T19:00');
+    await page.getByLabel('Window 1 starts').fill('2030-01-06T09:00');
+    await page.getByLabel('Window 1 ends').fill('2030-01-06T13:00');
     await page.getByTestId('save').click();
     await expect(page.getByTestId('save-notice')).toContainText('Fixora confirmed it');
     await expect(page.getByTestId('held-window')).toHaveCount(1);
@@ -136,7 +139,7 @@ test.describe.serial('FIX-SUP-006: the availability page against the real server
     // the server holds it: a reload shows it, and the API answers the same window
     await page.reload();
     await expect(page.getByTestId('held-window')).toHaveCount(1);
-    await expect(page.getByLabel('Window 1 starts (UTC)')).toHaveValue('2030-01-06T15:00');
+    await expect(page.getByLabel('Window 1 starts')).toHaveValue('2030-01-06T09:00');
     const held = data<{ windows: { starts_at: string; ends_at: string }[] }>(
       await api(me.person, 'GET', own),
       200,

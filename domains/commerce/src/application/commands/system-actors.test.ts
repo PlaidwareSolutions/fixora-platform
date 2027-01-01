@@ -30,6 +30,8 @@ describe('FIX-COM-004 D-5: the Commerce system actors', () => {
       'commerce.erasure-held-report': 'consumer',
       // FIX-COM-004 Part 3 (P3-D10): the provider-calling sweep on the payments queue
       'commerce.reconcile-provider-facts': 'job',
+      // G-COM-004-1 step 3: the consumer of WORK_ORDER_CANCELLED and the regular check
+      'commerce.release-hold': 'job',
     };
     const owners: Record<string, string> = { 'commerce.erasure-held-report': 'commerce' };
     expect(Object.keys(COMMERCE_SYSTEM_ACTORS).sort()).toEqual(Object.keys(kinds).sort());

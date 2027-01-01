@@ -17,6 +17,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { FULFILLMENT_POLICY_DEFINITIONS } from './fulfillment-policy-definitions.js';
 import { SERVICE_POLICY_DEFINITIONS } from './service-policy-definitions.js';
+import { cancelledDuringTheVisit } from './test-support/cancelled-visit.js';
 import {
   type DiagnosisActors,
   publishedCase,
@@ -34,6 +35,7 @@ import {
 import { FIXTURE_CODE, type Person, SupplyWorld } from './test-support/supply-world.js';
 import { type WorkerProcess, createWorkerProcess } from './test-support/worker-process.js';
 import { SAMPLE_MINIMUM_PRICE } from './test-support/minimum-price.js';
+import { visitDayHasCome } from './test-support/visit-day.js';
 
 /**
  * FIX-VS-005 Part 1 (plan `docs/implementation/FIX-VS-005-plan.md`): the server-side proof of the
@@ -435,6 +437,9 @@ describe('FIX-VS-005 part 1: service execution end to end (server side)', () => 
     appointmentId: string;
   }
 
+  /** Every request booked so far: one case is booked several times, and each booking names the earlier ones. */
+  const bookedRequests: string[] = [];
+
   /** Book, match, offer, accept, schedule, en route, arrive: every hop through its actor's own route. */
   async function arrivedTechnician(prefix: string, days: number): Promise<Visit> {
     const window = await offeredBlock(days);
@@ -450,10 +455,12 @@ describe('FIX-VS-005 part 1: service execution end to end (server side)', () => 
         trade_code: 'PLUMBING',
         urgency: 'STANDARD',
         availability_windows: [window],
+        known_request_ids: bookedRequests,
       },
     );
     ok(booked, 201);
     const requestId = (booked.data.request as { id: string }).id;
+    bookedRequests.push(requestId);
     for (const [operationId, suffix] of [
       ['startMatching', 'start-matching'],
       ['generateMatchCandidates', 'generate-candidates'],
@@ -502,6 +509,7 @@ describe('FIX-VS-005 part 1: service execution end to end (server side)', () => 
     );
     ok(scheduled, 201);
     const appointmentId = (scheduled.data.appointment as { id: string }).id;
+    await visitDayHasCome(sql, appointmentId);
     for (const [operationId, suffix] of [
       ['markTechnicianEnRoute', 'en-route'],
       ['markTechnicianArrived', 'arrived'],
@@ -1798,10 +1806,23 @@ describe('FIX-VS-005 part 1: service execution end to end (server side)', () => 
         'work_orders',
       );
     expect((await stranded()).some((r) => r.work_order_id === id)).toBe(false);
-    // the forced failure: the homeowner cancels the request during the work
-    ok(
-      await act(
-        'homeowner cancels the request during the work',
+    // the worker reads the start before the cancellation. Were the assignment already ended when it reads
+    // it, the work would be announced as stopped (the G-FUL-002-1 step 3 tests cover that order)
+    await until('the worker to read the start of the work', async () => {
+      const [read] = await sql<{ n: number }>(
+        `SELECT count(*)::int AS n FROM platform.idempotency_records r
+           JOIN platform.outbox_events o ON r.idempotency_key = o.id::text
+          WHERE r.operation = 'event-consumer:service-execution.work-started'
+            AND r.status = 'completed' AND o.aggregate_id = $1`,
+        [id],
+      );
+      return read?.n === 1;
+    });
+    // the forced failure: the assignment ends during the work. The homeowner's cancellation did that
+    // until G-FUL-002-1 refused it; the rows are written as such a cancellation left them
+    await cancelledDuringTheVisit(sql, second.requestId, () =>
+      act(
+        'homeowner asks to cancel the request during the work and is refused',
         homeowner1(),
         'cancelServiceRequest',
         'POST',

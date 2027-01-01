@@ -11,19 +11,26 @@ import {
 } from '@fixora/domain-trust-risk';
 import {
   createClaimSlaMonitorJob,
+  createDeletionSweepJob,
+  createIdentityDeletionRequestedConsumer,
   createTrustRiskWorker,
 } from '@fixora/domain-trust-risk/application';
 import {
   FULFILLMENT_AGGREGATE_OPERATION_RETENTION,
   composeFulfillmentApplication,
   createFulfillmentWorker,
+  createPrivacyExportConsumer as createFulfillmentExportConsumer,
+  openOwnRequestIds,
 } from '@fixora/domain-marketplace-fulfillment/application';
 import {
+  type PrivacyExportSectionDeps,
   SERVICE_AGGREGATE_OPERATION_RETENTION,
   composeServiceApplication,
+  createPrivacyExportConsumer as createServiceExportConsumer,
   createServiceFulfillmentPort,
   createServiceWorker,
 } from '@fixora/domain-service-execution/application';
+import { createServiceExecutionFacade } from '@fixora/domain-service-execution';
 import {
   ENGAGEMENT_AGGREGATE_OPERATION_RETENTION,
   createEngagementWorkflowHealthSampler,
@@ -67,10 +74,18 @@ import {
   type Database,
   createDatabase,
   databaseSection,
+  type Transaction,
 } from '@fixora/platform-database';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import { type FlagDefinition, createFlagCatalog } from '@fixora/platform-feature-flags';
 import { createPostgresFlagSource } from '@fixora/platform-feature-flags/store';
+import {
+  type OutboundTransport,
+  createStandInPartner,
+  createSystemTransport,
+  integrationScriptedPartnerSection,
+  scriptedPartnerSwitchFrom,
+} from '@fixora/platform-integrations';
 import {
   type LogSink,
   type TelemetryExporter,
@@ -107,7 +122,7 @@ import {
   retentionExpirySection,
   retentionExpirySettingsFrom,
 } from '@fixora/platform-retention';
-import { CONSUMER_MARKER_WINDOW } from '@fixora/platform-idempotency';
+import { CONSUMER_MARKER_WINDOW, type EventConsumer } from '@fixora/platform-idempotency';
 import { createScheduler } from '@fixora/platform-scheduler';
 import {
   createPrivacyExportStorage,
@@ -119,12 +134,18 @@ import {
   withObjectBytes,
 } from '@fixora/platform-storage';
 
+import {
+  STRIPE_REPORTED_OPERATIONS,
+  STRIPE_REPORT_RETRY_MS,
+} from '@fixora/platform-payments-stripe';
 import { workerHealthSection, workerHealthSettingsFrom } from './config.js';
+import { createPaymentReportArrivalJob, paymentReportsSection } from './payment-report-arrival.js';
 import {
   PAYMENTS_QUEUE,
   PAYMENTS_RUNNER_SETTINGS,
   createCommerceWorker,
 } from './commerce-worker.js';
+import { createJobEndPorts } from './composition/job-ends.js';
 import { composeWorkerPayments, paymentsSection } from './composition/payments.js';
 import { createConsumerRouter } from './consumers.js';
 import {
@@ -167,6 +188,7 @@ import {
   supplyExpirySection,
   supplyWarningWindowMsFrom,
 } from './supply-config.js';
+import { accountErasureDecisionsFrom, accountErasureSection } from './account-erasure-config.js';
 import {
   FULFILLMENT_JOB_SETTINGS,
   FULFILLMENT_RETRY_SETTINGS,
@@ -199,6 +221,25 @@ import {
   assertWorkerRetention,
   workerRetentionOf,
 } from './retention.js';
+
+/**
+ * The two sections of a person's copy that hold what they booked (FIX-PROD-005 plan section 17).
+ * Service Execution does not know who booked a job, so it asks Marketplace Fulfillment here,
+ * and both ask Customer & Identity which homes the person can open now.
+ */
+export function createBookingExportConsumers(
+  section: Omit<PrivacyExportSectionDeps, 'openOwnRequestIds'>,
+  openHomes: (tx: Transaction, userId: string) => Promise<ReadonlySet<string>>,
+): readonly EventConsumer[] {
+  return [
+    createFulfillmentExportConsumer({ ...section, openHomes }),
+    createServiceExportConsumer({
+      ...section,
+      openOwnRequestIds: async (tx, userId) =>
+        openOwnRequestIds(tx, userId, await openHomes(tx, userId)),
+    }),
+  ];
+}
 
 /**
  * The retention classes this deployable expires, bound to their owner's operation by class id
@@ -286,6 +327,11 @@ export interface WorkerBootstrapOptions {
    * `payments` queue (its producer and its runner) and the clean-up of finished jobs.
    */
   readonly consumerQueuePrefix?: string;
+  /**
+   * Test-only: the transport of the scripted partner (FIX-VS-012 Part 2b); the system transport by
+   * default. `main.ts` never passes it, and it is unused while the switch is off.
+   */
+  readonly integrationTransport?: OutboundTransport;
 }
 
 /** The repository root above this module (`pnpm-workspace.yaml`), or a `TypeError`. */
@@ -363,11 +409,14 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
       privacyExportSection,
       privacyExportJobSection,
       fulfillmentMatchingSection,
+      accountErasureSection,
       emailProviderSection,
       engagementPromotionalSection,
       workerFixturesSection,
       engagementUnsubscribeSection,
       paymentsSection,
+      paymentReportsSection,
+      integrationScriptedPartnerSection,
     ],
   });
   // FIX-ENG-006 D-4: refused here, before anything opens, unless none or switched on and complete
@@ -390,6 +439,12 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
   // FIX-COM-006 Part 2 (P2-D9): the payment provider, refused here before anything opens when
   // PAYMENT_PROVIDER=stripe and the key is missing, malformed or live; `unselected` composes nothing
   const paymentProviders = composeWorkerPayments(config.payments, config.runtime.APP_ENV);
+  // FIX-VS-012 Part 2b (OD-W10-03 A): the scripted partner of the integration lane; off unless set,
+  // and refused here, before anything opens, in production or without the receiver's secret
+  const scriptedPartner = scriptedPartnerSwitchFrom(
+    config.integrationScriptedPartner,
+    config.runtime.APP_ENV,
+  );
   const settings = dispatchSettingsFrom(config.outbox);
   const healthSettings = workerHealthSettingsFrom(config.worker_health);
   const retentionSettings = retentionExpirySettingsFrom(config.retention_expiry);
@@ -427,6 +482,12 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
   // FIX-FUL-009 D-2: automatic matching is a per-environment switch, off unless set; production refuses it
   const matchingMode = fulfillmentMatchingModeFrom(
     config.fulfillment_matching,
+    config.runtime.APP_ENV,
+  );
+  // FIX-PROD-005: Trust & Risk's half of an account erasure (it decides, it erases nothing); off
+  // unless set, and refused in production here, before anything opens
+  const erasureDecisions = accountErasureDecisionsFrom(
+    config.account_erasure,
     config.runtime.APP_ENV,
   );
   // FIX-ID-006 Part C activation: the privacy export runs only when its settings, its job cadence
@@ -697,6 +758,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           lookups: {
             caseOwner: (id: string) => caseOwners.caseOwner(id),
             requestFacts: decisionFulfillment.lookups.requestFacts,
+            homeownerQuestion: decisionFulfillment.lookups.homeownerQuestion,
             workOrderFacts: decisionService.lookups.workOrderFacts,
           },
           ...(emailChannel === undefined ? {} : { emailChannel }),
@@ -727,6 +789,12 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           outbox,
           signal: options.signal,
           ...(paymentProviders === undefined ? {} : { providers: paymentProviders }),
+          // G-COM-004-1 step 3: whether a job ended, read on the decision pool
+          jobEnds: createJobEndPorts({
+            serviceExecution: createServiceExecutionFacade({ database: decisionDatabase }),
+            requestFacts: decisionFulfillment.lookups.requestFacts,
+            assignmentContext: decisionFulfillment.lookups.assignmentContext,
+          }),
           // FIX-COM-002 Part 9: the payout evaluation reads the release rule and the payee's block
           // state of Trust & Risk on the decision pool
           payoutEvaluation: {
@@ -748,15 +816,26 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
               };
         // FIX-ECO-004 (plan D-13, D-18; OD-W10-16 A): the Ecosystem consumers (the held report and the
         // three delivery consumers, which only create deliveries) and the integration lane's six jobs,
-        // over the worker's outbox. No partner adapter is composed on main (OD-W10-03 A): a delivery
-        // or probe is deferred, never attempted. Signing secrets are read by name only, and only the
-        // INTEGRATION_SECRET_* variables are resolvable
+        // over the worker's outbox. Signing secrets are read by name only, and only the
+        // INTEGRATION_SECRET_* variables are resolvable. Without a partner, a delivery or probe is
+        // deferred, never attempted; one is composed only while FIX-VS-012's switch is on (OD-W10-03 A)
         const ecosystem = createEcosystemWorker({
           database,
           outbox,
           logger,
           telemetry,
           secrets: options.source,
+          ...(scriptedPartner.on
+            ? {
+                adapters: [
+                  createStandInPartner({
+                    environment: config.runtime.APP_ENV,
+                    mode: scriptedPartner.mode,
+                    transport: options.integrationTransport ?? createSystemTransport(),
+                  }),
+                ],
+              }
+            : {}),
         });
         // FIX-GROW-004 Part A (D-5, D-7, D-10, D-13): the Growth consumers (suppression on a
         // person's marketing consent or preference event; the ADR-0017 erasure participant) and its
@@ -783,8 +862,16 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
                 createDiagnosisPrivacyExportConsumer(exportSection),
                 // FIX-ENG-004 D-11 (OD-ENG-001-02 A): Identity now expects the engagement section
                 engagement.privacyExportConsumer(exportSection),
+                // FIX-PROD-005 plan section 17: what the person booked, and only the homes
+                // they can open now; each fact is asked of its owner in the writer's own transaction
+                ...createBookingExportConsumers(exportSection, customerIdentity.openHomes),
               ]),
           ...trustRisk.consumers,
+          // FIX-PROD-005: the hold check and the veto window of ACCOUNT_ERASURE_REQUESTED (ADR-0017).
+          // In this one list it gets its event route, the redispatch and the redelivery together
+          ...(erasureDecisions
+            ? [createIdentityDeletionRequestedConsumer({ outbox, logger, telemetry })]
+            : []),
           ...supply.consumers,
           ...fulfillment.consumers,
           ...serviceExecution.consumers,
@@ -908,6 +995,11 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           // FIX-RISK-009 D-12: ClaimSLAMonitor reports the claims waiting in each state; no target,
           // writes nothing (OD-W6-16)
           createClaimSlaMonitorJob({ database, logger }),
+          // FIX-PROD-005: the late hold check and the re-open. No erasure pass is scheduled with it:
+          // the four passes go in together, after OD-ENG-004-02 (docs/runbooks/account-erasure.md)
+          ...(erasureDecisions
+            ? [createDeletionSweepJob({ database, outbox, logger, telemetry })]
+            : []),
           customerIdentity.accountDeletionJob,
           ...(customerIdentity.organizationInvitationExpiryJob === undefined
             ? []
@@ -945,6 +1037,19 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           intelligence.rebuildProjectionJob,
           // FIX-COM-004 D-7: ReconcilePayments part 1 (record-only; never calls a provider)
           commerce.reconcilePaymentsJob,
+          // G-PROD-006-5: monitoring of incoming payment reports, only with a provider
+          ...(paymentProviders === undefined
+            ? []
+            : [
+                createPaymentReportArrivalJob({
+                  database,
+                  logger,
+                  provider: paymentProviders.provider,
+                  operations: STRIPE_REPORTED_OPERATIONS,
+                  retryMs: STRIPE_REPORT_RETRY_MS,
+                  waitMinutes: config.payment_reports.PAYMENT_REPORT_WAIT_MINUTES,
+                }),
+              ]),
           // FIX-COM-004 Part 3 (P3-D11): one `payments` queue job per slot for the provider sweep
           commerce.reconcileProviderFactsTrigger(async (name, jobId) => {
             await paymentsQueue.add(name, {}, { jobId });
@@ -980,6 +1085,11 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
             fixture_regions: fixtureMode.audience.size,
           });
         }
+        if (scriptedPartner.on) {
+          logger.warn('fixora-worker started with the SCRIPTED PARTNER (not the product)', {
+            scripted_partner: scriptedPartner.mode,
+          });
+        }
         logger.info('fixora-worker started: outbox dispatcher running', {
           poll_interval_ms: settings.pollIntervalMs,
           batch_size: settings.batchSize,
@@ -991,6 +1101,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           declared_flags: flagCatalog.flags.length, // FIX-PLAT-010 D-5
           flag_source: flagSource.name, // FIX-PLAT-010 D-4
           fulfillment_matching: matchingMode.wired, // FIX-FUL-009 D-2: the switch, at every start
+          account_erasure_decisions: erasureDecisions, // FIX-PROD-005: the switch, at every start
           promotional_delivery: promotionalDelivery, // FIX-ENG-007 D-12
           fixture_composition: fixtureMode.on, // FIX-PLAT-011: the switch, at every start
         });

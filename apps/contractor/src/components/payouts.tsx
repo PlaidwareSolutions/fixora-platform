@@ -1,6 +1,7 @@
 'use client';
 
 import { classifyFailure, createCorrelation } from '@fixora/api-client';
+import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
@@ -9,11 +10,14 @@ import { useOrganization } from '../lib/organization';
 import {
   PAYOUT_REPORT_EXPORTED,
   PAYOUT_REPORT_VIEWED,
+  PAY_WAITING_WORDS,
   type PayoutReport,
   type PayoutsDisplay,
   type PayoutsRead,
   type StaleReason,
+  UNFINISHED_JOB_WORDS,
   UNKNOWN_STATUS_WORDS,
+  moneyInWords,
   payoutsCsv,
   payoutsDisplay,
   payoutsFileName,
@@ -25,6 +29,7 @@ import { type Tone, shortId } from '../lib/technician-status';
 import { codeWords } from '../lib/words';
 import { OrganizationView } from './organization-view';
 import { PageHead, WithWayBack } from './page';
+import { PaymentSetupPanel } from './payment-setup';
 import { StateView } from './state-view';
 
 /**
@@ -42,6 +47,9 @@ export const SCOPE_NOTE = 'Payouts to your company, newest first, with the amoun
 export const NONE_YET = 'No payout recorded yet.';
 export const MORE_NOTE =
   'Showing the newest 100 payouts. Older payouts are not listed here or in the export.';
+
+/** Beside the export when the page has other lists too: they are in the file, and have no amount. */
+export const EXPORT_NOTE = 'The export holds every row on this page. Only payouts have an amount.';
 
 const STALE_WORDS: Readonly<Record<StaleReason, string>> = Object.freeze({
   offline: 'You are offline, so this report may be out of date.',
@@ -105,7 +113,7 @@ export function PayoutTable({ report }: { readonly report: PayoutReport }) {
                 </span>
               </td>
               <td role="cell" className="amount" data-testid="payout-amount">
-                {row.amount} {row.currency}
+                {moneyInWords(row.amount, row.currency)}
               </td>
               <td role="cell" data-label="Recorded">
                 <time dateTime={row.recordedAt}>{row.recordedText}</time>
@@ -126,6 +134,78 @@ export function PayoutTable({ report }: { readonly report: PayoutReport }) {
         </tbody>
       </table>
     </div>
+  );
+}
+
+export const UNFINISHED_NOTE =
+  'Jobs that ended after the work was started and before it was completed, and what was decided about the payment. This list is not a payout and shows no amounts. If your company is paid for one of these jobs, the payout is listed above with its amount.';
+
+export const PAY_WAITING_NOTE =
+  'The card payment for these jobs was not as usual, and a person at Fixora is handling it. Your company’s pay for them waits until that is settled. No date is set.';
+
+/** G-COM-005-16: jobs whose pay waits for a person at Fixora. Nothing without one. */
+export function PayWaiting({ report }: { readonly report: PayoutReport }) {
+  if (report.payWaiting.length === 0) return null;
+  return (
+    <section aria-labelledby="pay-waiting-heading" data-testid="pay-waiting">
+      <h2 id="pay-waiting-heading">Pay on hold</h2>
+      <p>{PAY_WAITING_NOTE}</p>
+      <ul className="rows">
+        {report.payWaiting.map((job) => (
+          <li key={job.workOrderId} data-testid="pay-waiting-job">
+            <span className="row-text">
+              <span className="row-title">{PAY_WAITING_WORDS}</span>
+              <span>
+                Since <time dateTime={job.since}>{job.sinceText}</time>
+              </span>
+              <details className="more reference">
+                <summary>
+                  Work order <code>{shortId(job.workOrderId)}</code>
+                </summary>
+                <code>{job.workOrderId}</code>
+              </details>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** FIX-COM-005 box 4: the company sees each decision about its unfinished jobs. Nothing without one. */
+export function UnfinishedJobs({ report }: { readonly report: PayoutReport }) {
+  if (report.unfinishedJobs.length === 0) return null;
+  return (
+    <section aria-labelledby="unfinished-jobs-heading" data-testid="unfinished-jobs">
+      <h2 id="unfinished-jobs-heading">Jobs that ended unfinished</h2>
+      <p>{UNFINISHED_NOTE}</p>
+      <p className="help">
+        If you expected pay for one of these jobs,{' '}
+        <Link href={ROUTES.support}>contact Fixora support</Link> and give the work order.
+      </p>
+      <ul className="rows">
+        {report.unfinishedJobs.map((job) => (
+          <li
+            key={`${job.workOrderId}-${job.decidedAt}`}
+            data-testid="unfinished-job"
+            data-outcome={job.outcome}
+          >
+            <span className="row-text">
+              <span className="row-title">{UNFINISHED_JOB_WORDS[job.outcome]}</span>
+              <span>
+                Decided <time dateTime={job.decidedAt}>{job.decidedText}</time>
+              </span>
+              <details className="more reference">
+                <summary>
+                  Work order <code>{shortId(job.workOrderId)}</code>
+                </summary>
+                <code>{job.workOrderId}</code>
+              </details>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -188,6 +268,8 @@ export function PayoutsBody({
     case 'current':
     case 'stale': {
       const { report } = display;
+      const otherRows = report.payWaiting.length + report.unfinishedJobs.length;
+      const offersExport = display.kind === 'current' && report.rows.length + otherRows > 0;
       return (
         <>
           {display.kind === 'stale' ? (
@@ -209,7 +291,7 @@ export function PayoutsBody({
               >
                 Refresh
               </button>
-              {display.kind === 'current' && report.rows.length > 0 ? (
+              {offersExport ? (
                 <button
                   type="button"
                   data-testid="payouts-export"
@@ -222,12 +304,19 @@ export function PayoutsBody({
               ) : null}
             </div>
           </div>
+          {offersExport && otherRows > 0 ? (
+            <p className="help" data-testid="payouts-export-note">
+              {EXPORT_NOTE}
+            </p>
+          ) : null}
           <PayoutTable report={report} />
           {report.hasMore ? (
             <p className="help" data-testid="payouts-more">
               {MORE_NOTE}
             </p>
           ) : null}
+          <PayWaiting report={report} />
+          <UnfinishedJobs report={report} />
         </>
       );
     }
@@ -263,7 +352,7 @@ function PayoutsPanel({ contractorId }: { readonly contractorId: string }) {
     const { correlationId } = createCorrelation();
     void session
       .withRenewal(
-        () => api.call('listContractorPayouts', { params: { contractorId }, correlationId }),
+        () => api.call('listContractorPayoutsV2', { params: { contractorId }, correlationId }),
         (answer) => !answer.ok && classifyFailure(answer.failure) === 'session_expired',
       )
       .then((answer) => {
@@ -370,6 +459,8 @@ export function PayoutsFrame({
   return (
     <>
       <PageHead title="Payouts" lead={SCOPE_NOTE} />
+      {/* FIX-CON-013: whether the company can be paid at all comes before what it was paid */}
+      <PaymentSetupPanel contractorId={view.organizationId} />
       {/* review m3: a new company mounts a new panel, so nothing of another company's report is kept */}
       <PayoutsPanel key={view.organizationId} contractorId={view.organizationId} />
     </>

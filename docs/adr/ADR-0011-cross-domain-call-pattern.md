@@ -128,6 +128,7 @@ A new edge that would close a cycle uses route composition instead (S4).
 | Consumer | Provider | Port and what it decides |
 | --- | --- | --- |
 | Diagnosis & AI | Marketplace Supply | `TradeCatalog` over `listTradeCodes` (`ListTrades`): whether the bookable trade a reviewer names on a result is one Supply holds (Diagnosis amendment A-52); unknown is `DIAGNOSIS_TRADE_UNKNOWN`, a failed read `DIAGNOSIS_TRADE_CATALOG_UNAVAILABLE` |
+| Diagnosis & AI | Customer & Identity | `PropertyAccess` over `GetPropertyAccess` (added 2026-12-28, amendment A-57, no decision changes): the ids of the homes a reviewer may access, so that a reviewer is independent of the case; a failed or malformed answer is the retryable `AUTH_AUTHORIZER_UNAVAILABLE`, never a pass; only the safety close goes on without it, and its audit row says so. Customer & Identity declares no port to Diagnosis, so the edge closes no cycle |
 
 ### Wave 4 port, second (FIX-TECH-020; recorded by engineering, no decision changes)
 
@@ -136,6 +137,24 @@ A new edge that would close a cycle uses route composition instead (S4).
 | Caller | Provider | Operations |
 | --- | --- | --- |
 | Marketplace Fulfillment | Home Intelligence | `ListMarkets`, through `RegionTimeZonePort` (the technician's display and the booking rule, FIX-FUL-006; on the decision pool; a failed read is an unknown zone, and a refused booking) |
+
+### Wave 4 ports, the staff ending of a visit (G-FUL-002-1 step 1; recorded by engineering, no decision changes)
+
+*Amendment, 2026-12-28.* Marketplace Fulfillment declares `JobPartiesPort` under `src/application/ports/` (S2): who has a tie to a job, and which technicians are active. `apps/api/src/composition/end-visit.ts` implements it over the facades on the decision pool (P1), each read at depth 1 (P2). It is composed by `fixora-api` only; the worker ends no visit for staff. An unreadable fact is never "no tie" (S6): the command refuses with the retryable `FULFILLMENT_PORT_UNAVAILABLE`, or, only for the next step `REPLACE` with the reason `SAFETY_CONCERN`, goes on and records what was not checked. `CLOSE` never goes on without a check. Whether the work has started is Service Execution's fact. Service Execution already reads Fulfillment, so Fulfillment declares no port to it: the API route reads `createServiceExecutionVisitWork` on the decision pool and hands the read over (S4); the command asks twice, at the start and as its last step. The graph stays acyclic: Customer & Identity declares no port to Fulfillment or Supply, and Supply none to Fulfillment.
+
+| Consumer | Port | Provider | Operation | What it decides |
+| --- | --- | --- | --- | --- |
+| Marketplace Fulfillment | `JobPartyTechnicians` | Marketplace Supply | `GetTechnician` | the company and user of the technician, whether a user has a row there, which rows are `ACTIVE` |
+| Marketplace Fulfillment | `JobPartyHomes` | Customer & Identity | `GetPropertyAccess` | the homes of the staff member |
+| Marketplace Fulfillment | `JobPartyCompanies` | Customer & Identity | `GetOrganizationMemberships` | the companies of the staff member |
+
+### Wave 4 port, the address of a job (OD-W4-09; recorded by engineering, no decision changes)
+
+*Amendment, 2026-12-28.* Marketplace Fulfillment declares `ServiceAddressPort` under `src/application/ports/` (S2) and in its manifest. `apps/api/src/composition/customer-disclosure.ts` implements it over Home Intelligence's own query on the decision pool (P1), at depth 1 (P2), and only where the switch `TECHNICIAN_CUSTOMER_DISCLOSURE` is on; off, the port does not exist. A failed read fails closed (S6): no address, and the visit says that it is unavailable now. The edge Fulfillment -> Home Intelligence exists already, so it closes no cycle.
+
+| Consumer | Port | Provider | Operation | What crosses |
+| --- | --- | --- | --- | --- |
+| Marketplace Fulfillment | `ServiceAddress` | Home Intelligence | `GetServiceAddressForTechnician` | the address of the home as one line, or none |
 
 ### Wave 4 port graph (FIX-FUL-002, FIX-FUL-009; recorded by engineering, no decision changes)
 
@@ -156,9 +175,11 @@ A new edge that would close a cycle uses route composition instead (S4).
 | Marketplace Fulfillment | `TechnicianAffiliation` | Marketplace Supply | `GetTechnician` | query | the user a technician row belongs to (`technicianAffiliation`) |
 | Marketplace Fulfillment | `RegionTimeZone` | Home Intelligence | `ListMarkets` | query | the zone of a service region, display only (FIX-TECH-020, the note above; composed by `fixora-api` only, with that note's recorded P1 deviation) |
 
-**No cycle** (re-checked with FIX-DIAG-010's and FIX-TECH-020's edges merged: twelve Fulfillment edges, Diagnosis -> Supply). Each provider was checked for a port back to Fulfillment: Trust & Risk declares no port at all (S4); Home Intelligence's only port is `WaitlistConsent` to Customer & Identity; Marketplace Supply's ports (the Wave 3 graph above: Customer & Identity, Trust & Risk, Home Intelligence) name no Fulfillment operation, and Supply imports nothing from Fulfillment. Service Execution reads Fulfillment through its own port and Fulfillment calls no Service Execution operation. Supply now provides to both Diagnosis (`TradeCatalog`) and Fulfillment and reads neither; Home Intelligence provides to Fulfillment (`ServiceRegion`, `RegionTimeZone`) and reads neither; no domain reaches Diagnosis or Fulfillment by a port that one of them also reaches. `ARCH_DOMAIN_CYCLE` passes over the declared graph.
+*Amendment, 2026-12-28 (recorded by engineering, no decision changes).* One more edge, in the same composition module, on the decision pool: `PropertyAccess` (Customer & Identity, `GetPropertyAccess`, query), the ids of the homes a technician's user may access, the read Service Execution already makes for the same rule. The user of the technician row comes with `TechnicianMatchingFacts`, so no read is added for it. An unreadable answer rejects in every mode (S6): it is never a pass and never "not eligible". The graph stays acyclic: Customer & Identity declares no port to Fulfillment or Supply.
 
-**What Fulfillment mirrors of Supply, and what holds it equal.** Supply's coverage rule (which zones cover an area for a trade) and its eligibility rule stay in Supply and are answered through the facade (`coverageOfArea`, `evaluateEligibility`); Fulfillment reads the answers, never re-states the rules. Fulfillment holds exactly one table of Supply's vocabulary, the mapping of Supply's eligibility reason codes onto its six blocks of invariant 4 (`ELIGIBILITY_REASON_BLOCKS`): a test in `@fixora/api` (which depends on both domains, so it runs again when either changes) holds the table's keys equal to Supply's `ELIGIBILITY_REASONS`, and a reason not in the table is a `POLICY` refusal, never a pass. The coverage answer is a closed word (`POSTAL_CODE`, `SERVICE_REGION`, `NONE`); anything else is unknown. A `SERVICE_REGION` answer is confirmed with Home Intelligence by Fulfillment's assembly at depth 1, because Supply reads no other domain for it (P2).
+**No cycle** (re-checked with FIX-DIAG-010's and FIX-TECH-020's edges merged: thirteen Fulfillment edges with `PropertyAccess` of 2026-12-28, Diagnosis -> Supply). Each provider was checked for a port back to Fulfillment: Trust & Risk declares no port at all (S4); Customer & Identity declares none to Fulfillment or Supply; Home Intelligence's only port is `WaitlistConsent` to Customer & Identity; Marketplace Supply's ports (the Wave 3 graph above: Customer & Identity, Trust & Risk, Home Intelligence) name no Fulfillment operation, and Supply imports nothing from Fulfillment. Service Execution reads Fulfillment through its own port and Fulfillment calls no Service Execution operation. Supply now provides to both Diagnosis (`TradeCatalog`) and Fulfillment and reads neither; Home Intelligence provides to Fulfillment (`ServiceRegion`, `RegionTimeZone`) and reads neither; no domain reaches Diagnosis or Fulfillment by a port that one of them also reaches. `ARCH_DOMAIN_CYCLE` passes over the declared graph.
+
+**What Fulfillment mirrors of Supply, and what holds it equal.** Supply's coverage rule (which zones cover an area for a trade) and its eligibility rule stay in Supply and are answered through the facade (`coverageOfArea`, `evaluateEligibility`); Fulfillment reads the answers, never re-states the rules. Fulfillment holds exactly one table of Supply's vocabulary, the mapping of Supply's eligibility reason codes onto its blocks of invariant 4 (`ELIGIBILITY_REASON_BLOCKS`; there are seven, and no Supply reason maps to the one added on 2026-12-28, `OWN_HOUSEHOLD`): a test in `@fixora/api` (which depends on both domains, so it runs again when either changes) holds the table's keys equal to Supply's `ELIGIBILITY_REASONS`, and a reason not in the table is a `POLICY` refusal, never a pass. The coverage answer is a closed word (`POSTAL_CODE`, `SERVICE_REGION`, `NONE`); anything else is unknown. A `SERVICE_REGION` answer is confirmed with Home Intelligence by Fulfillment's assembly at depth 1, because Supply reads no other domain for it (P2).
 
 ### R2 reading: a consumer that gates an aggregate write on a projection (FIX-SVC-008; recorded by engineering, no decision changes)
 

@@ -169,6 +169,9 @@ export function createProviderBook(send: (report: ProviderReport) => void): Prov
       }),
     authorize: (input) =>
       move('authorize', input.operationId, input.amount, input.customerReference, () => name('pi')),
+    // it raises a hold, so no new one is ever needed in the run (ADR-0023 RH-11)
+    raisesHolds: true,
+    replaceAuthorization: () => Promise.reject(new Error('the load provider replaces no hold')),
     // as at a real provider, the raise and the charge are of the hold itself and carry its name
     adjustAuthorization: (input) =>
       move(
@@ -197,10 +200,14 @@ export function createProviderBook(send: (report: ProviderReport) => void): Prov
     },
     // no payment of the run is disputed, and an empty list would claim what this double cannot know
     listDisputes: () => Promise.reject(new Error('the load provider keeps no disputes')),
+    // the same: nobody asks for a second refund of a payment in the run
+    listRefunds: () => Promise.reject(new Error('the load provider lists no refunds')),
+    listHolds: () => Promise.reject(new Error('the load provider lists no holds')),
     findCustomerReferences: () => searchesNothing(),
   } satisfies PaymentGateway);
   const payouts: MarketplacePayoutProvider = Object.freeze({
     provider: SCRIPTED_PROVIDER,
+    onboardsPayees: false,
     onboardPayee: () =>
       Promise.reject(new Error('the load provider onboards nobody: the payee is a fixture')),
     createOnboardingAddress: () =>
@@ -209,6 +216,8 @@ export function createProviderBook(send: (report: ProviderReport) => void): Prov
     createPayout: (input) =>
       move('createPayout', input.operationId, input.amount, input.payeeReference, () => name('po')),
     getPayoutStatus: (input) => Promise.resolve(recorded(input, ['createPayout'])),
+    // as for refunds: the run asks nobody to settle a payout from the whole list
+    listPayouts: () => Promise.reject(new Error('the load provider lists no payouts')),
     findPayees: () => searchesNothing(),
   } satisfies MarketplacePayoutProvider);
 

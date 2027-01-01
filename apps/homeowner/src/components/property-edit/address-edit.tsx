@@ -23,7 +23,7 @@ import { ROUTES } from '../../lib/routes';
 import { ADDRESS_LABELS, AddressFormView } from '../onboarding/address-form';
 import { StateView } from '../state-view';
 import { ChangedMeanwhile, ClashChoice } from './changed-meanwhile';
-import { EditGate } from './edit-gate';
+import { EditGate, ReadingAgain } from './edit-gate';
 import { OpenVisitNotice } from './open-visit-notice';
 
 const HEADING = 'Change the address';
@@ -52,13 +52,13 @@ export function AddressSaved({ property }: { readonly property: PropertyResponse
 
 function AddressEdit({
   property,
-  recheck,
+  reread,
 }: {
   readonly property: PropertyResponse;
-  readonly recheck: () => void;
+  readonly reread: () => Promise<void>;
 }) {
   const { api } = useServices();
-  const commands = useCommandBook(recheck);
+  const commands = useCommandBook(reread);
   const alive = useAlive();
   // what the person types stays through a re-read; the version sent is that of the record the form
   // was last compared with
@@ -154,14 +154,13 @@ function AddressEdit({
             Nothing has changed yet.
           </p>
         ) : null}
+        <ReadingAgain on={commands.rereading !== undefined} />
         <ChangedMeanwhile draft={draft} labels={ADDRESS_LABELS} />
         {failure === undefined || (changed && failure.state === 'conflict') ? null : (
           <>
-            {failure.state === 'forbidden' ? (
-              <p role="alert">Your account cannot change this home.</p>
-            ) : null}
             <StateView
               state={failure.state}
+              change
               reference={failure.failure.correlationId}
               retryAfterMs={failure.retryAfterMs}
               alwaysRetry
@@ -180,8 +179,8 @@ function AddressEdit({
 export function AddressEditPage() {
   return (
     <EditGate heading={HEADING}>
-      {({ property }, recheck) => (
-        <AddressEdit key={property.property_id} property={property} recheck={recheck} />
+      {({ property }, reread) => (
+        <AddressEdit key={property.property_id} property={property} reread={reread} />
       )}
     </EditGate>
   );

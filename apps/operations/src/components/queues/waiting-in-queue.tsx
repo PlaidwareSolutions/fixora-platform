@@ -31,7 +31,7 @@ export function QueueWaiting({
   readonly state: Loaded<readonly OpsQueue[], QueueRefusal>;
 }) {
   if (state.phase === 'loading') return <Loading>Reading what is waiting.</Loading>;
-  if (state.phase === 'failed') return <QueueNotice refusal={state.refusal} />;
+  if (state.phase === 'failed') return <QueueNotice refusal={state.refusal} reads="unsaid" />;
   const queue = state.data.find((each) => each.queue_key === queueKey);
   if (queue === undefined) {
     return (
@@ -44,7 +44,7 @@ export function QueueWaiting({
   const open = queue.open_case_count;
   return (
     <>
-      {state.stale === undefined ? null : <QueueNotice refusal={state.stale} />}
+      {state.stale === undefined ? null : <QueueNotice refusal={state.stale} reads="unsaid" />}
       <section className="card waiting" aria-labelledby="waiting-title" data-section="waiting">
         <div>
           <h2 id="waiting-title">Cases in the {queueLabel(queueKey)} queue</h2>
@@ -75,5 +75,7 @@ export function useWaitingQueue(route: string) {
   const { permissions = [] } = useShell();
   const allowed = holdsAny(permissions, OPS_QUEUE_PERMISSION);
   const report = useMemo(() => ({ name: 'queue_list_load_failed', route }), [route]);
-  return { ...useQueues(allowed, report), allowed };
+  const queues = useQueues(allowed, report);
+  // a count that is never asked for is not being read: it must not hold the page's Refresh
+  return { ...queues, busy: allowed && queues.busy, allowed };
 }

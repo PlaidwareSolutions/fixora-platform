@@ -31,6 +31,8 @@ const identity = (constant: string, version = 1): CommerceEventIdentity =>
 export const PAYMENT_CREATED = identity('PAYMENT_CREATED');
 export const PAYMENT_AUTHORIZED = identity('PAYMENT_AUTHORIZED');
 export const PAYMENT_AUTHORIZATION_FAILED = identity('PAYMENT_AUTHORIZATION_FAILED');
+// G-COM-004-1 step 3 (ADR-0023): the whole hold of an ended job is gone; nothing was charged
+export const PAYMENT_AUTHORIZATION_VOIDED = identity('PAYMENT_AUTHORIZATION_VOIDED');
 export const PAYMENT_CAPTURED = identity('PAYMENT_CAPTURED');
 export const PAYMENT_CAPTURE_FAILED = identity('PAYMENT_CAPTURE_FAILED');
 export const REFUND_REQUESTED = identity('REFUND_REQUESTED');
@@ -48,12 +50,15 @@ export const PAYOUT_PAID = identity('PAYOUT_PAID');
 // FIX-COM-002 Part 12 (plan P12-D4): produced when a verified provider report opens or closes a dispute
 export const DISPUTE_OPENED = identity('DISPUTE_OPENED');
 export const DISPUTE_RESOLVED = identity('DISPUTE_RESOLVED');
+// FIX-CON-013 Part 3: somebody asked for the payment setup of a company, or for a new address of it
+export const PAYEE_SETUP_REQUESTED = identity('PAYEE_SETUP_REQUESTED');
 
 /** The events Part 1 publishes, in specification section 9 order. */
 export const COMMERCE_PUBLISHED_EVENTS: readonly CommerceEventIdentity[] = Object.freeze([
   PAYMENT_CREATED,
   PAYMENT_AUTHORIZED,
   PAYMENT_AUTHORIZATION_FAILED,
+  PAYMENT_AUTHORIZATION_VOIDED,
   PAYMENT_CAPTURED,
   PAYMENT_CAPTURE_FAILED,
   REFUND_REQUESTED,
@@ -66,6 +71,7 @@ export const COMMERCE_PUBLISHED_EVENTS: readonly CommerceEventIdentity[] = Objec
   PAYOUT_FAILED,
   PAYOUT_PAID,
   RECONCILIATION_EXCEPTION_CREATED,
+  PAYEE_SETUP_REQUESTED,
 ]);
 
 /** Versions no longer published; still registered, so an event already delivered validates. */
@@ -98,6 +104,14 @@ export interface PaymentAuthorizationFailedPayloadV1 {
   readonly payment_id: string;
   readonly work_order_id: string;
   readonly payment_state: 'AUTH_FAILED';
+}
+
+export interface PaymentAuthorizationVoidedPayloadV1 {
+  readonly payment_id: string;
+  readonly work_order_id: string;
+  /** What the card held, raises included. No fee is taken from it. */
+  readonly amount: WireAmount;
+  readonly payment_state: 'VOIDED';
 }
 
 export interface PaymentCapturedPayloadV1 {
@@ -149,7 +163,7 @@ export interface DisputeResolvedPayloadV1 {
 
 export interface ReconciliationExceptionCreatedPayloadV2 {
   readonly reconciliation_item_id: string;
-  /** Null when the provider's report matches no payment (every `UNMATCHED_*` kind). */
+  /** Null when the provider's report matches no payment (every `UNMATCHED_*` kind) and for `UNREADABLE_PROVIDER_EVENT`. */
   readonly payment_id: string | null;
   readonly kind: string;
   /** Signed: provider-reported minus Fixora-recorded; zero when the mismatch is not an amount. */
@@ -173,6 +187,15 @@ export type PayoutReleasedPayloadV1 = PayoutEventPayloadV1<'RELEASED'>;
 export type PayoutFailedPayloadV1 = PayoutEventPayloadV1<'FAILED'>;
 export type PayoutPaidPayloadV1 = PayoutEventPayloadV1<'PAID'>;
 
+/**
+ * `PAYEE_SETUP_REQUESTED` v1 (FIX-CON-013 Part 3): the company and the instant. Never a name, an
+ * address, a provider reference or a reason.
+ */
+export interface PayeeSetupRequestedPayloadV1 {
+  readonly payee_organization_id: string;
+  readonly requested_at: string;
+}
+
 /** The consumed event types (specification section 10), as `fixora.<owner>.<constant>`. */
 export const COMMERCE_CONSUMED_EVENT_TYPES = Object.freeze({
   SCOPE_CONFIRMED: 'fixora.service_execution.scope_confirmed',
@@ -182,6 +205,8 @@ export const COMMERCE_CONSUMED_EVENT_TYPES = Object.freeze({
   CLAIM_OPENED: 'fixora.trust_risk.claim_opened',
   CLAIM_CLOSED: 'fixora.trust_risk.claim_closed',
   ELIGIBILITY_BLOCK_CREATED: 'fixora.trust_risk.eligibility_block_created',
+  /** G-COM-004-1 step 3 (ADR-0023 RH-3): the hold of the cancelled job is freed. */
+  WORK_ORDER_CANCELLED: 'fixora.service_execution.work_order_cancelled',
   /** G-COM-DEL-1 (reporting half): the held report of the ADR-0017 account-deletion run. */
   ACCOUNT_ERASURE_REQUESTED: 'fixora.customer_identity.account_erasure_requested',
 } as const);

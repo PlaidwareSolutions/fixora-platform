@@ -28,6 +28,13 @@ export interface ApprovedScopeView {
    * unreadable value refuses (fail closed). Never written or compared to a payment state.
    */
   readonly workOrderState: string;
+  /**
+   * Whether work had started, also after the work order was cancelled (G-FUL-002-1 step 2), as the
+   * facade answers it. Whoever frees or gives up money must treat every value except `NOT_STARTED` as
+   * started, an unknown one included. `NOT_STARTED` means only that nobody pressed "start" in Fixora. It
+   * is no proof that no work was done and no material was bought. The release of a hold reads it (`jobEndOf`).
+   */
+  readonly workStart: string;
   readonly current: {
     readonly scopeVersionId: string;
     /** `null` for a version recorded without a price (OD-SVC-006-02 option B). */
@@ -54,6 +61,8 @@ export interface PaymentParties {
   readonly payeeOrganizationId: string | null;
   /** How the work order's own assignment stands: no new money is asked for a job taken back (G-COM-002-22). */
   readonly assignmentStanding: AssignmentStanding;
+  /** When that assignment ended; `null` while it is live, or when its end is not known. */
+  readonly assignmentEndedAt: Date | null;
 }
 
 export interface PaymentPartiesPort {
@@ -68,6 +77,15 @@ export interface PaymentPartiesPort {
 /** Customer & Identity's `GetOrganizationMemberships`: the organizations a user acts for. */
 export interface OrganizationMembershipPort {
   organizationsOf(userId: string): Promise<readonly string[]>;
+}
+
+/**
+ * FIX-COM-005 box 4: whether a colleague may still settle alerts about money, asked before another person confirms
+ * what that colleague stated. Customer & Identity answers in the caller's transaction and holds the grant until it
+ * ends, so a role that is taken away meanwhile is seen (as for a flag or a role change, FIX-PLAT-010 D-16).
+ */
+export interface StaffStandingPort {
+  maySettleAlerts(tx: Transaction, userId: string): Promise<boolean>;
 }
 
 /**
@@ -92,6 +110,27 @@ export type WorkOrderClaimState = 'NONE' | 'OPEN' | 'UNKNOWN';
 
 export interface WorkOrderClaimsPort {
   openClaimState(workOrderId: string): Promise<WorkOrderClaimState>;
+}
+
+/**
+ * FIX-COM-005 box 4: the records of one job that show that work was done or material was used, for the staff
+ * member who proposes to charge a kept hold: photos and parts (Service Execution) and the visits of its
+ * assignment (Fulfillment). Commerce keeps the kind and the id only. Read on the decision pool, each in a
+ * transaction of its own (ADR-0011 T2, P1); a rejection is unavailable, never "no records".
+ */
+export interface WorkRecord {
+  readonly kind: 'PHOTO' | 'MATERIAL' | 'VISIT';
+  readonly id: string;
+  readonly recordedAt: Date;
+  /** What staff read beside it, such as the name of a part; `null` when there is nothing to say. */
+  readonly label: string | null;
+}
+
+export interface WorkRecordsPort {
+  recordsOf(job: {
+    readonly workOrderId: string;
+    readonly assignmentId: string;
+  }): Promise<readonly WorkRecord[]>;
 }
 
 /**
@@ -201,6 +240,12 @@ export type CommerceFact =
   // FIX-COM-002 Part 12 (plan P12-D4): a dispute the provider reported, opened or closed
   | { readonly kind: 'DISPUTE_OPENED'; readonly paymentId: string; readonly disputeId: string }
   | { readonly kind: 'DISPUTE_RESOLVED'; readonly paymentId: string; readonly disputeId: string }
+  // FIX-CON-013 Part 3: the one fact without a row of its own; it holds everything the event says
+  | {
+      readonly kind: 'PAYEE_SETUP_REQUESTED';
+      readonly payeeOrganizationId: string;
+      readonly requestedAt: Date;
+    }
   | { readonly kind: 'RECONCILIATION_ITEM_OPENED'; readonly reconciliationItemId: string };
 
 export interface TransitionContext {

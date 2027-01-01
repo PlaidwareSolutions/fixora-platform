@@ -145,13 +145,13 @@ test.describe.serial('FIX-HO-011 Current scope review on the real server', () =>
     await page.goto(requestPage(v));
     await expect(page.getByTestId('appointment')).toBeVisible();
     await expect(page.getByTestId('service-work-title')).toHaveText(
-      'The scope of work is not confirmed',
+      'Your technician has not confirmed the work yet',
     );
     await page.getByTestId('service-work-scope-link').click();
     await expect(page).toHaveURL(scopePage(v));
     expect(await homeownerScope(v)).toMatchObject({ work_order_state: 'CREATED', current: null });
     await expect(page.getByTestId('scope-none')).toHaveText(
-      'No scope of work is confirmed for this visit.',
+      'The work is shown here once your technician confirms it.',
     );
     await checkAccessibility();
 
@@ -165,7 +165,7 @@ test.describe.serial('FIX-HO-011 Current scope review on the real server', () =>
     await page.goto(requestPage(v));
     await expect(page.getByTestId('appointment')).toHaveAttribute('data-outcome', 'arrived');
     await expect(page.getByTestId('service-work-title')).toHaveText(
-      'The scope of work is not confirmed',
+      'Your technician has not confirmed the work yet',
     );
 
     // the technician accepts and confirms the scope through the real routes
@@ -199,7 +199,7 @@ test.describe.serial('FIX-HO-011 Current scope review on the real server', () =>
     // OD-W5-10 A: work has not started, so the arrived card stays beside the confirmed status
     await page.goto(requestPage(v));
     await expect(page.getByTestId('service-work-title')).toHaveText(
-      'The scope of work is confirmed',
+      'Your technician confirmed the work',
     );
     await expect(page.getByTestId('appointment')).toHaveAttribute('data-outcome', 'arrived');
     await checkAccessibility();
@@ -212,7 +212,7 @@ test.describe.serial('FIX-HO-011 Current scope review on the real server', () =>
       'separate from the preliminary result of your diagnosis',
     );
     expect((await homeownerHistory(v)).versions.map((x) => x.work_description)).toEqual([words]);
-    await expect(page.getByTestId('scope-version-label')).toHaveText(['Current scope']);
+    await expect(page.getByTestId('scope-version-label')).toHaveText(['Current version']);
     await expect(page.locator('main')).not.toContainText(/price|amount|\$|USD/i);
     await checkAccessibility();
 
@@ -259,7 +259,7 @@ test.describe.serial('FIX-HO-011 Current scope review on the real server', () =>
     );
     await expect(page.getByTestId('scope-current-text')).toHaveText(words);
     await expect(page.getByTestId('scope-version-label')).toHaveText([
-      'Current scope',
+      'Current version',
       'Proposed change, not approved',
     ]);
     await expect(page.getByTestId('scope-version-text')).toHaveText([words, proposal]);

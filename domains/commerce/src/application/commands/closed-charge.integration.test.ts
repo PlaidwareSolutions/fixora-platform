@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import type { Money } from '@fixora/money';
+import { type Money, applyRate, basisPoints } from '@fixora/money';
 import {
   PROVIDER_OUTCOME_UNKNOWN,
   PROVIDER_REJECTED,
@@ -28,7 +28,6 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
 import type {
-  CommerceApplication,
   CommerceOutbox,
   CommerceOutboxEventInput,
   FollowUp,
@@ -38,6 +37,7 @@ import {
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import {
+  closeAlert,
   type Job,
   type World,
   OTHER_STAFF,
@@ -46,11 +46,15 @@ import {
   composeFor,
   followUpOf,
   newWorld,
+  openCustomerItem,
   person,
+  runtimeFor,
   seedJob,
   seedProfile,
   usd,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
+import { chargedFeeRule } from './provider-record.js';
 
 /**
  * G-COM-005-12: a charge the provider made although Fixora's attempt reads declined or unknown
@@ -186,7 +190,11 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
   const shows = (
     of: Asked,
     status: 'SUCCEEDED' | 'DECLINED' | 'PENDING' = 'SUCCEEDED',
-    over: { readonly reference?: string; readonly amount?: Money | null } = {},
+    over: {
+      readonly reference?: string;
+      readonly amount?: Money | null;
+      readonly platformFee?: Money;
+    } = {},
   ) =>
     succeed({
       found: true,
@@ -195,6 +203,7 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
       providerReference: over.reference ?? of.hold,
       amount: over.amount === undefined ? of.job.price : over.amount,
       occurredAt: REPORTED,
+      ...(over.platformFee === undefined ? {} : { platformFee: over.platformFee }),
     });
   const showsNothing = succeed({ found: false as const });
 
@@ -203,7 +212,7 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
     readonly readId?: string;
     readonly version?: number;
   }
-  async function reconcile(of: Asked, action: 'READ' | 'CONFIRM', over: Over = {}) {
+  async function reconcile(of: Asked, action: 'READ' | 'SEND_AGAIN' | 'CONFIRM', over: Over = {}) {
     const version = over.version ?? (await versionOf(of.paymentId));
     return inTx((tx) =>
       app.commands.reconcilePayment(tx, {
@@ -218,14 +227,17 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
     );
   }
   /** A staff READ, run as the route runs it: the command, then the read after its commit. */
-  async function look(of: Asked, actor = STAFF) {
-    const result = await reconcile(of, 'READ', { actor });
+  async function look(of: Asked, actor = STAFF, action: 'READ' | 'SEND_AGAIN' = 'READ') {
+    const result = await reconcile(of, action, { actor });
     return app.providerCalls.advance(followUpOf(result), { resolverUserId: actor });
   }
-  async function seenCharged(of: Asked): Promise<string> {
+  async function seenCharged(of: Asked, platformFee?: Money): Promise<string> {
     // an open request is first asked about by its own id, where a charge leaves nothing to find
     const open = (await intentOf(of))?.resolution === null;
-    fake.scripts.getPaymentStatus.script(...(open ? [showsNothing] : []), shows(of));
+    fake.scripts.getPaymentStatus.script(
+      ...(open ? [showsNothing] : []),
+      shows(of, 'SUCCEEDED', platformFee === undefined ? {} : { platformFee }),
+    );
     await look(of);
     const read = await readOf(of);
     expect(read?.found).toBe('SUCCEEDED');
@@ -255,7 +267,7 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
     outcome: 'CONFIRMED' | 'DECLINED',
     over: {
       readonly reference?: string;
-      readonly amount?: Money;
+      readonly amount?: Money | null;
       readonly from?: string;
       readonly settles?: boolean;
     } = {},
@@ -266,7 +278,7 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
         subject: 'CAPTURE',
         outcome,
         providerReference: over.reference ?? of.hold,
-        amount: over.amount ?? of.job.price,
+        amount: over.amount === undefined ? of.job.price : over.amount,
         occurredAt: REPORTED,
         operationId: over.from ?? of.ask.operationId,
       }),
@@ -283,7 +295,7 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
     for (const item of (await paymentOf(of.paymentId)).reconciliation_items) {
       if (item.status !== 'OPEN' || item.kind !== 'PROVIDER_ANSWER_CONFLICT') continue;
       await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(actor),
           paymentId: of.paymentId,
           reconciliationItemId: item.id,
@@ -318,7 +330,7 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
         async () => {
           const of = await sent(() => scriptedFailure(PROVIDER_UNAVAILABLE, 'capture'));
           fake.scripts.capture.script(answer('DECLINED', of.hold, null));
-          await look(of);
+          await look(of, STAFF, 'SEND_AGAIN');
           return of;
         },
         'PROVIDER_NOT_APPLIED',
@@ -404,9 +416,107 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
         return of;
       };
 
-      test('nobody can record it: the split would be a guess, and the alert stays open', async () => {
+      /** The charge is on the books once, with no fee, so the company's pay waits; the card was not asked again. */
+      const chargedWithoutFee = async (of: Asked, calls: number) => {
+        const { amountMinor } = of.job.price;
+        const payer = { kind: 'payer' as const, userId: of.job.payerUserId };
+        const payment = await paymentOf(of.paymentId);
+        expect(payment).toMatchObject({
+          state: 'CAPTURED',
+          capture: { amount: { amount_minor: Number(amountMinor) } },
+          fee_splits: [],
+          recorded_charge: true,
+          charge_difference: {
+            reason: 'APPROVED_PRICE',
+            authorized: { amount_minor: Number(amountMinor) },
+            owed_back: { amount_minor: 0 },
+          },
+        });
+        expect(await capturesOf(of)).toBe(1);
+        expect(charged()).toHaveLength(1);
+        expect(fake.scripts.capture.callCount).toBe(calls);
+        expect((await kindsOf(of)).filter((kind) => kind.endsWith(':OPEN'))).toEqual([]);
+        // the payer is charged what they authorized, and nothing about an unfinished job is said
+        expect(await app.queries.getPayment(payer, of.paymentId)).toMatchObject({
+          state: 'CAPTURED',
+          unfinished_work_charge: null,
+        });
+        await app.jobs.createCapturePayouts({ now: new Date(Date.now() + 86_400_000) });
+        const company = await app.queries.getContractorPayouts(of.job.payeeOrganizationId);
+        expect(company.payouts).toEqual([]);
+        expect(company.pay_waiting.map((row) => row.work_order_id)).toEqual([of.job.workOrderId]);
+      };
+
+      test.each([
+        ['names no fee after tries with different ones', 2_000, undefined],
+        ['names a fee that no try asked for', 2_000, usd(1n)],
+        ['names another fee than the one that every try asked for', TEST_FEE_BPS, usd(1n)],
+      ] as const)(
+        'G-COM-005-21: the provider %s: never by one person; two people record the charge without a fee, and no payout follows',
+        async (_name, bps, taken) => {
+          const of = await twoTries(bps);
+          const calls = fake.scripts.capture.callCount;
+          const readId = await seenCharged(of, taken);
+          expect((await paymentOf(of.paymentId)).reported_charge).toMatchObject({
+            operation_id: of.ask.operationId,
+            read_by_user_id: STAFF,
+            shown: 'CHARGED',
+          });
+          expect(await refused(of, () => confirm(of, readId))).toEqual(
+            notApplicable('SECOND_PERSON_NEEDED'),
+          );
+          expect(await kindsOf(of)).toContain('CONFIRMATION_REQUIRED:OPEN');
+          expect(await confirm(of, readId, { actor: OTHER_STAFF })).toMatchObject({
+            outcome: 'changed',
+            data: { result: 'APPLIED', payment: { state: 'CAPTURED' } },
+          });
+          await chargedWithoutFee(of, calls);
+          expect(await appRejection(confirm(of, readId, { actor: OTHER_STAFF }))).toMatchObject(
+            notApplicable('RESOLVED'),
+          );
+        },
+      );
+
+      test('two confirmations at once record that charge once', async () => {
+        const of = await twoTries(2_000);
+        const calls = fake.scripts.capture.callCount;
+        const readId = await seenCharged(of);
+        const both = await Promise.allSettled(
+          [1, 2].map(() => confirm(of, readId, { actor: OTHER_STAFF })),
+        );
+        expect(both.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
+        await chargedWithoutFee(of, calls);
+      });
+
+      test('a report since the read that says something else stops it', async () => {
         const of = await twoTries(2_000);
         const readId = await seenCharged(of);
+        await report(of, 'CONFIRMED', { amount: usd(of.job.price.amountMinor - 1n) });
+        expect(await refused(of, () => confirm(of, readId, { actor: OTHER_STAFF }))).toEqual(
+          notApplicable('REPORT_DISAGREES'),
+        );
+      });
+
+      test('whoever closed an alert about conflicting answers does not record it either; somebody else does', async () => {
+        const of = await twoTries(2_000);
+        const calls = fake.scripts.capture.callCount;
+        await report(of, 'CONFIRMED');
+        await closeConflict(of, OTHER_STAFF);
+        const readId = await seenCharged(of);
+        for (const actor of [STAFF, OTHER_STAFF]) {
+          expect(await refused(of, () => confirm(of, readId, { actor }))).toEqual(
+            notApplicable('SECOND_PERSON_NEEDED'),
+          );
+        }
+        await confirm(of, readId, { actor: randomUUID() });
+        await chargedWithoutFee(of, calls);
+      });
+
+      test('a read that no person asked for is recorded by nobody', async () => {
+        const of = await twoTries(2_000);
+        fake.scripts.getPaymentStatus.script(shows(of));
+        await app.providerCalls.advance(followUpOf(await reconcile(of, 'READ')));
+        const readId = String((await readOf(of))?.id);
         for (const actor of [STAFF, OTHER_STAFF]) {
           expect(await refused(of, () => confirm(of, readId, { actor }))).toEqual(
             notApplicable('FEES_DIFFER'),
@@ -414,6 +524,50 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
         }
         expect((await paymentOf(of.paymentId)).fee_splits).toEqual([]);
         expect(await kindsOf(of)).toContain('CONFIRMATION_REQUIRED:OPEN');
+      });
+
+      test.each([
+        ['the first', TEST_FEE_BPS, 1],
+        ['the second', 2_000, 2],
+      ] as const)(
+        'G-COM-005-21: the provider names the fee it took, that of %s try: the charge is split by exactly that rule',
+        async (_name, bps, policyVersion) => {
+          const of = await twoTries(2_000);
+          const calls = fake.scripts.capture.callCount;
+          const taken = applyRate(of.job.price, basisPoints(bps), 'down');
+          await confirm(of, await seenCharged(of, taken));
+          await chargedOnce(of, calls);
+          const [split] = (await paymentOf(of.paymentId)).fee_splits;
+          expect(split).toMatchObject({
+            platform_fee: { amount_minor: Number(taken.amountMinor) },
+            payee_amount: { amount_minor: Number(of.job.price.amountMinor - taken.amountMinor) },
+            policy_version: policyVersion,
+          });
+        },
+      );
+
+      test('the same number in another currency is not the fee of any try', async () => {
+        const of = await twoTries(2_000);
+        const runtime = runtimeFor(db(), world, fake.providers);
+        const ruleFor = (currency: Money['currency']) =>
+          inTx(async (tx) => {
+            const { amountMinor } = applyRate(of.job.price, basisPoints(2_000), 'down');
+            const intents = await runtime.intents.listIntentsForPayment(tx, of.paymentId);
+            const intent = intents.find((one) => one.operationId === of.ask.operationId);
+            if (intent === undefined) throw new Error('no request');
+            return chargedFeeRule(runtime, tx, intent, { amountMinor, currency });
+          });
+        expect(await ruleFor(of.job.price.currency)).toMatchObject({ rate: { bps: 2_000n } });
+        expect(await ruleFor('CAD' as never)).toBeUndefined();
+      });
+
+      test('a later read that names no fee takes the answer back', async () => {
+        const of = await twoTries(2_000);
+        await seenCharged(of, applyRate(of.job.price, basisPoints(2_000), 'down'));
+        const readId = await seenCharged(of);
+        expect(await refused(of, () => confirm(of, readId))).toEqual(
+          notApplicable('SECOND_PERSON_NEEDED'),
+        );
       });
 
       test('a newer version of the rule with the same fee stops nothing', async () => {
@@ -464,11 +618,12 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
 
   describe('what does not count', () => {
     test.each([
-      ['less than the hold', { amount: usd(12_549n) }],
-      ['more than the hold', { amount: usd(12_551n) }],
-      ['no amount', { amount: null }],
-      ['another hold', { reference: 'pi_not_this_one' }],
-    ] as const)('charged with %s', async (_name, over) => {
+      // G-COM-005-16: a fact that two people record ("every payment that waits"), never one alone
+      ['less than the hold', { amount: usd(12_549n) }, 'SECOND_PERSON_NEEDED'],
+      ['more than the hold', { amount: usd(12_551n) }, 'SECOND_PERSON_NEEDED'],
+      ['no amount', { amount: null }, 'NOTHING_TO_CONFIRM'],
+      ['another hold', { reference: 'pi_not_this_one' }, 'NOTHING_TO_CONFIRM'],
+    ] as const)('charged with %s', async (_name, over, reason) => {
       for (const attempt of [declined, unknown]) {
         const of = await attempt();
         const open = (await intentOf(of))?.resolution === null;
@@ -480,15 +635,14 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
         const read = await readOf(of);
         expect(read?.found).toBe('NOTHING');
         expect(await refused(of, () => confirm(of, String(read?.id)))).toEqual(
-          notApplicable('NOTHING_TO_CONFIRM'),
+          notApplicable(reason),
         );
       }
     });
 
-    test('a cancelled hold, one still held, a charge in progress, or a read without an answer', async () => {
+    test('a hold that is still held, a charge in progress, or a read without an answer', async () => {
       const of = await declined();
       for (const [shown, found] of [
-        [shows(of, 'DECLINED', { amount: null }), 'DECLINED'],
         [showsNothing, 'NOTHING'],
         [shows(of, 'PENDING', { amount: null }), 'NOTHING'],
         [scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'), 'NOTHING'],
@@ -565,21 +719,43 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
       await chargedOnce(of, 1);
     });
 
+    /** What the provider shows is what was asked, and something said otherwise: two people, never one. */
+    async function chargedByTwo(of: Asked) {
+      const readId = await seenCharged(of);
+      expect(await refused(of, () => confirm(of, readId))).toEqual(
+        notApplicable('SECOND_PERSON_NEEDED'),
+      );
+      const { callCount } = fake.scripts.capture;
+      await confirm(of, readId, { actor: OTHER_STAFF });
+      // nothing is sent again
+      await chargedOnce(of, callCount);
+    }
+    async function neverCharged(of: Asked) {
+      const readId = await seenCharged(of);
+      for (const actor of [STAFF, OTHER_STAFF]) {
+        expect(await refused(of, () => confirm(of, readId, { actor }))).toEqual(
+          notApplicable('REPORT_DISAGREES'),
+        );
+      }
+    }
+
     test.each([
-      ['another amount', { amount: usd(4_000n) }],
-      ['another hold', { reference: 'pi_another_one' }],
+      ['another amount was charged needs a second person', { amount: usd(4_000n) }, chargedByTwo],
+      ['another hold was charged stops it for good', { reference: 'pi_another_one' }, neverCharged],
+      [
+        'another hold was charged stops it for good, without an amount too',
+        { reference: 'pi_another_one', amount: null },
+        neverCharged,
+      ],
     ] as const)(
-      'a report that %s was charged stops it for good, also when it names the replaced attempt',
-      async (_name, over) => {
+      'a report that %s, also when it names the replaced attempt',
+      async (_name, over, then) => {
         const first = await declined();
         const of = await retryAsked(first);
         fake.scripts.capture.script(answer('DECLINED', of.hold, null));
         await app.providerCalls.advance(of.ask);
         await report(of, 'CONFIRMED', { ...over, from: first.ask.operationId });
-        const readId = await seenCharged(of);
-        expect(await refused(of, () => confirm(of, readId))).toEqual(
-          notApplicable('REPORT_DISAGREES'),
-        );
+        await then(of);
       },
     );
 
@@ -623,11 +799,17 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
           expect(await kindsOf(of)).toEqual(['PROVIDER_FACT_REFUSED:OPEN']);
           return of;
         },
+        chargedByTwo,
       ],
-      ['after a report', () => answeredLate((of) => answer('SUCCEEDED', of.hold, FORTY))],
+      [
+        'after a report',
+        () => answeredLate((of) => answer('SUCCEEDED', of.hold, FORTY)),
+        chargedByTwo,
+      ],
       [
         'after a report that settled the call',
         () => answeredLate((of) => answer('SUCCEEDED', of.hold, FORTY), { settles: true }),
+        chargedByTwo,
       ],
       [
         'after a report, for another hold',
@@ -635,31 +817,23 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
           answeredLate((of) => answer('SUCCEEDED', 'pi_another_one', of.job.price), {
             settles: true,
           }),
+        neverCharged,
       ],
     ] as const)(
-      "the charge's own answer for another amount or hold stops it, whoever asks: %s",
-      async (_name, attempt) => {
-        const of = await attempt();
-        const readId = await seenCharged(of);
-        for (const actor of [STAFF, OTHER_STAFF]) {
-          expect(await refused(of, () => confirm(of, readId, { actor }))).toEqual(
-            notApplicable('REPORT_DISAGREES'),
-          );
-        }
+      "the charge's own answer for another amount needs a second person, one for another hold stops it: %s",
+      async (_name, attempt, then) => {
+        await then(await attempt());
       },
     );
 
     test.each([false, true])(
-      'its own answer saved before its amount was kept stops it too (a report had settled the call: %s)',
+      'its own answer saved before its amount was kept needs a second person too (a report had settled the call: %s)',
       async (settles) => {
         const of = await answeredLate((asked) => answer('SUCCEEDED', asked.hold, FORTY), {
           settles,
         });
         await inTx((tx) => forgetAnswerAmounts(tx, of.ask.operationId));
-        const readId = await seenCharged(of);
-        expect(await refused(of, () => confirm(of, readId, { actor: OTHER_STAFF }))).toEqual(
-          notApplicable('REPORT_DISAGREES'),
-        );
+        await chargedByTwo(of);
       },
     );
 
@@ -747,6 +921,27 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
     });
   });
 
+  test('a charge of another amount: whoever closed the alert about conflicting answers does not record it; somebody else does', async () => {
+    const of = await declined();
+    const amount = usd(of.job.price.amountMinor - 1n);
+    await report(of, 'CONFIRMED', { amount });
+    expect(await kindsOf(of)).toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
+    await closeConflict(of, OTHER_STAFF);
+    expect(await kindsOf(of)).toContain('PROVIDER_ANSWER_CONFLICT:RESOLVED');
+    fake.scripts.getPaymentStatus.script(shows(of, 'SUCCEEDED', { amount }));
+    await look(of);
+    const readId = String((await readOf(of))?.id);
+    expect(await refused(of, () => confirm(of, readId, { actor: OTHER_STAFF }))).toEqual(
+      notApplicable('SECOND_PERSON_NEEDED'),
+    );
+    await confirm(of, readId, { actor: randomUUID() });
+    expect(await paymentOf(of.paymentId)).toMatchObject({
+      state: 'CAPTURED',
+      capture: { amount: { amount_minor: Number(amount.amountMinor) } },
+      fee_splits: [],
+    });
+  });
+
   describe('the card is not asked again', () => {
     test('once the record showed the charge, no second try is asked or sent, whatever a later read says', async () => {
       const pressed = await declined();
@@ -797,7 +992,7 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
         );
         if (item === undefined) throw new Error(`no ${kind} item`);
         return inTx((tx) =>
-          app.commands.resolveReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(OTHER_STAFF),
             paymentId: of.paymentId,
             reconciliationItemId: item.id,
@@ -821,6 +1016,46 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
       await confirm(of, readId);
       appended.length = 0;
     }
+  });
+
+  test('an open item about the customer record: the charge gets its own item, and confirming it leaves that one open', async () => {
+    const of = await declined();
+    const spare = await inTx((tx) => openCustomerItem(tx, of, fake.providers.provider));
+    const readId = await seenCharged(of);
+    const statusOfSpare = async () =>
+      (await paymentOf(of.paymentId)).reconciliation_items.find((item) => item.id === spare)
+        ?.status;
+    expect(
+      (await kindsOf(of)).filter((kind) => kind === 'CONFIRMATION_REQUIRED:OPEN'),
+    ).toHaveLength(2);
+    await confirm(of, readId);
+    expect((await paymentOf(of.paymentId)).state).toBe('CAPTURED');
+    expect(await statusOfSpare()).toBe('OPEN');
+    expect((await kindsOf(of)).filter((kind) => kind.endsWith(':OPEN'))).toEqual([
+      'CONFIRMATION_REQUIRED:OPEN',
+    ]);
+  });
+
+  test('nor can it when a newer check shows a charge of another amount', async () => {
+    const of = await declined();
+    await seenCharged(of);
+    fake.scripts.getPaymentStatus.script(shows(of, 'SUCCEEDED', { amount: usd(4_000n) }));
+    await look(of);
+    expect(await kindsOf(of)).toContain('CONFIRMATION_REQUIRED:OPEN');
+    const item = (await paymentOf(of.paymentId)).reconciliation_items.find(
+      (i) => i.kind === 'CONFIRMATION_REQUIRED',
+    );
+    const close = () =>
+      inTx((tx) =>
+        closeAlert(app, tx, {
+          actor: person(OTHER_STAFF),
+          paymentId: of.paymentId,
+          reconciliationItemId: item?.id,
+          reason: 'looked at it',
+          expectedVersion: item?.version,
+        }),
+      );
+    expect(await refused(of, close)).toEqual(notApplicable('CONFIRMATION_WAITING'));
   });
 
   describe('news after the confirmation', () => {

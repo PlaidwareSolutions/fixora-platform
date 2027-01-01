@@ -7,6 +7,7 @@ import { statusLabel } from '../../lib/onboarding-property/status';
 import { WAITLIST_COPY } from '../../lib/onboarding-property/waitlist-copy';
 import { ROUTES } from '../../lib/routes';
 import { Placeholder } from '../placeholder';
+import { TryAgain } from '../try-again';
 
 /** The out-of-area outcome (FIX-HO-002 D6): the waitlist offer with its own consent, or save the address. */
 export function OutOfAreaView({
@@ -82,7 +83,10 @@ export function OutOfAreaView({
         {consentOnRecord ? (
           <p role="status" data-testid="consent-on-record">
             Your consent is on record but you are not on the waitlist. You can withdraw it on{' '}
-            <Link href={ROUTES.waitlist}>your waitlist page</Link>.
+            <Link className="in-text" href={ROUTES.waitlist}>
+              your waitlist page
+            </Link>
+            .
           </p>
         ) : null}
         <button type="button" disabled={busy || !consentChecked} onClick={onJoin}>
@@ -130,11 +134,11 @@ export function CreatedView({
         <dd data-testid="property-status">{statusLabel(property.status)}</dd>
         {served ? (
           <>
-            <dt>Market</dt>
+            <dt>Area</dt>
             <dd data-testid="market-name">{geography.market_name}</dd>
             {geography.service_region_name === null ? null : (
               <>
-                <dt>Service region</dt>
+                <dt>Service area</dt>
                 <dd data-testid="region-name">{geography.service_region_name}</dd>
               </>
             )}
@@ -158,9 +162,7 @@ export function CreatedView({
       {access === 'pending' ? (
         <section role="status" data-testid="access-pending">
           <p>Your home is saved. We are still finishing setting up access.</p>
-          <button className="secondary" type="button" onClick={onRecheck}>
-            Check again
-          </button>
+          <TryAgain inRegion onRetry={onRecheck} label="Check again" />
         </section>
       ) : null}
       {children}
@@ -174,9 +176,7 @@ export function CreatedView({
           </Link>
         </p>
       ) : (
-        <p>
-          <span aria-disabled="true">Add equipment details</span> and finishing wait for access.
-        </p>
+        <p>You can add equipment details, or finish, as soon as this is done.</p>
       )}
     </section>
   );

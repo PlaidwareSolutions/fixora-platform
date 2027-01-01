@@ -52,6 +52,8 @@ export interface StubReview {
   reviewer: string | null;
   escalation: boolean;
   returns: number;
+  /** G-HO-004-1: what the answers to the safety questions ask for. */
+  attention?: 'YES' | 'UNCLEAR' | null;
 }
 
 export interface StubHeld {
@@ -61,6 +63,8 @@ export interface StubHeld {
   usable: number;
   arriving: number;
   updated_at: string;
+  status?: string;
+  attention?: StubReview['attention'];
 }
 
 export interface Recorded {
@@ -70,6 +74,28 @@ export interface Recorded {
   readonly body: unknown;
   readonly authorization: string | undefined;
 }
+
+export interface StubAnswer {
+  question_key: string;
+  prompt: string | null;
+  kind: 'question' | 'statement' | 'unknown';
+  answer: 'yes' | 'no' | 'unanswered' | 'unreadable';
+  earlier_answers: StubAnswer['answer'][];
+  attention: 'YES' | 'UNCLEAR' | null;
+  answered_at: string | null;
+  answered_under: { question_set_id: string; question_set_version: number } | null;
+}
+export const stubAnswer = (change: Partial<StubAnswer> = {}): StubAnswer => ({
+  question_key: 'understood_one',
+  prompt: 'Have you read and understood this?',
+  kind: 'statement',
+  answer: 'yes',
+  earlier_answers: [],
+  attention: null,
+  answered_at: '2026-11-01T09:00:00.000Z',
+  answered_under: { question_set_id: 'set-one', question_set_version: 2 },
+  ...change,
+});
 
 const uuid = (n: number): string => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
 export const reviewId = (n: number): string => uuid(100 + n);
@@ -120,6 +146,20 @@ export class ReviewStub {
   reviews: StubReview[] = [];
   held: StubHeld[] = [];
   evidence = new Map<string, { asset_id: string; content_type: string }[]>();
+  /** The safety answers the server states for any case under review. */
+  answers: StubAnswer[] = [stubAnswer()];
+  /** The cases with a yes no reviewer has taken, as the server counts them. */
+  waiting: { waiting_count: number; not_ready_count: number; newest_submitted_at: string | null } =
+    {
+      waiting_count: 0,
+      not_ready_count: 0,
+      newest_submitted_at: null,
+    };
+  /**
+   * The case leaves the review at the moment its evidence is asked for. Emptying `reviews` in a test
+   * before the press instead races the page's own reads: a late one takes the button away.
+   */
+  leavesAtEvidence = false;
   /** How long an evidence link lives. */
   evidenceLifeMs = 120_000;
   readonly requests: Recorded[] = [];
@@ -130,6 +170,8 @@ export class ReviewStub {
   approvedGuidance: string[] = ['GUIDE_ONE'];
   /** A production composition refuses scope content. */
   release = false;
+  /** The reviewer another review names asked for the case or belongs to its household (Diagnosis A-57). */
+  namedReviewerMayNotReview = false;
   returnLimit = 2;
   /** Supply's trades; `null`: this reviewer may not read them. */
   trades: { code: string; retired?: boolean }[] | null = [
@@ -205,6 +247,8 @@ export class ReviewStub {
     }
     const evidence = /^\/api\/v1\/manage\/diagnostics\/([0-9a-f-]{36})\/evidence$/.exec(path);
     if (method === 'GET' && evidence !== null) return this.readEvidence(evidence[1] ?? '');
+    const answered = /^\/api\/v1\/manage\/diagnostics\/([0-9a-f-]{36})\/safety-answers$/.exec(path);
+    if (method === 'GET' && answered !== null) return this.readAnswers(answered[1] ?? '');
     const routed = /^\/api\/v1\/manage\/diagnostics\/([0-9a-f-]{36})\/route-to-review$/.exec(path);
     if (method === 'POST' && routed !== null) {
       return this.command('route', request, key, () =>
@@ -244,7 +288,9 @@ export class ReviewStub {
         reviewer_user_id: r.reviewer,
         safety_escalation_recorded: r.escalation,
         evidence_returns_used: r.returns,
+        safety_answer_attention: r.attention ?? null,
       })),
+      safety_answers: this.waiting,
     };
   }
 
@@ -253,8 +299,9 @@ export class ReviewStub {
       cases: this.held.map((h) => ({
         diagnostic_case_id: h.diagnostic_case_id,
         version: h.version,
-        status: 'MEDIA_PROCESSING',
+        status: h.status ?? 'MEDIA_PROCESSING',
         hold_reasons: h.hold_reasons,
+        safety_answer_attention: h.attention ?? null,
         usable_media_count: h.usable,
         uploads_in_progress_count: h.arriving,
         updated_at: h.updated_at,
@@ -262,7 +309,20 @@ export class ReviewStub {
     };
   }
 
+  private readAnswers(id: string): ApiAnswer {
+    if (!this.reviews.some((r) => r.diagnostic_case_id === id)) {
+      return err(409, 'DIAGNOSIS_CASE_NOT_UNDER_REVIEW');
+    }
+    return ok({
+      diagnostic_case_id: id,
+      question_set_id: 'set-one',
+      question_set_version: 2,
+      answers: this.answers,
+    });
+  }
+
   private readEvidence(id: string): ApiAnswer {
+    if (this.leavesAtEvidence) this.reviews = [];
     const open = this.reviews.some((r) => r.diagnostic_case_id === id);
     if (!open) return err(409, 'DIAGNOSIS_CASE_NOT_UNDER_REVIEW');
     const items = this.evidence.get(id) ?? [];
@@ -368,7 +428,11 @@ export class ReviewStub {
       });
     };
     if (name === 'start') {
-      if (found.status !== 'REQUESTED') return err(409, 'DIAGNOSIS_INVALID_STATE_TRANSITION');
+      // under way: only a reviewer who may not review the case is replaced (Diagnosis A-57)
+      const takeOver = found.status === 'IN_PROGRESS' && this.namedReviewerMayNotReview;
+      if (found.status !== 'REQUESTED' && !takeOver) {
+        return err(409, 'DIAGNOSIS_INVALID_STATE_TRANSITION');
+      }
       found.status = 'IN_PROGRESS';
       found.reviewer = ME_ID;
       found.case_version += 1;

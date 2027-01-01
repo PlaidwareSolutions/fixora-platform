@@ -6,6 +6,13 @@ import { type SyntheticEvent, useEffect, useState } from 'react';
 
 import { useServices, useSessionStatus } from '../../lib/app-context';
 import { ROUTES } from '../../lib/routes';
+import {
+  EMAIL_WORDS,
+  FieldProblem,
+  PASSWORD_WORDS,
+  problemProps,
+  useFormCheck,
+} from '../form-check';
 import { Front } from '../front';
 import { PasswordField } from '../password-field';
 import { StepsBar } from '../steps-bar';
@@ -37,6 +44,10 @@ export function SignUpFlow() {
   const [password, setPassword] = useState('');
   const [stage, setStage] = useState<Stage>('email');
   const ask = useStep();
+  const fields = useFormCheck({
+    'sign-up-email': EMAIL_WORDS,
+    'sign-up-password': PASSWORD_WORDS,
+  });
   const status = useSessionStatus();
 
   // A signed-in person has no sign-up to do. Without this, the address typed here would be confirmed
@@ -50,6 +61,7 @@ export function SignUpFlow() {
 
   const submitEmail = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!fields.check(event.currentTarget)) return;
     reporter.report({ kind: 'funnel', name: 'sign_up_started', route: ROUTES.signUp });
     void ask
       .run(() => session.signIn({ method: 'password', step: 'sign_up', email }))
@@ -62,6 +74,10 @@ export function SignUpFlow() {
   };
   const submitPassword = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!fields.check(event.currentTarget)) {
+      choose.clearRefusedPassword(); // one message for the field: what is missing now
+      return;
+    }
     void choose
       .run(() => session.signIn({ method: 'password', step: 'set_password', password }))
       .then((outcome) => {
@@ -135,7 +151,7 @@ export function SignUpFlow() {
               ) : null
             }
           />
-          <form onSubmit={submitPassword}>
+          <form {...fields.form} onSubmit={submitPassword}>
             <label htmlFor="sign-up-password">Password</label>
             <PasswordField
               id="sign-up-password"
@@ -143,14 +159,17 @@ export function SignUpFlow() {
               autoComplete="new-password"
               value={password}
               aria-invalid={choose.failure?.reason === 'weak_password' ? true : undefined}
-              aria-describedby={
-                choose.failure?.reason === 'weak_password' ? 'sign-up-password-error' : undefined
-              }
+              {...problemProps(
+                fields.problems,
+                'sign-up-password',
+                choose.failure?.reason === 'weak_password' ? 'sign-up-password-error' : undefined,
+              )}
               onChange={(e) => {
                 setPassword(e.target.value);
               }}
               required
             />
+            <FieldProblem id="sign-up-password" problems={fields.problems} />
             <PasswordProblem id="sign-up-password-error" failure={choose.failure} />
             <button type="submit" disabled={choose.busy}>
               Create account
@@ -165,7 +184,7 @@ export function SignUpFlow() {
       <Step now={1} />
       <h1>Create an account</h1>
       <FailureNotice failure={ask.failure} onRetry={ask.clear} />
-      <form onSubmit={submitEmail}>
+      <form {...fields.form} onSubmit={submitEmail}>
         <label htmlFor="sign-up-email">Email</label>
         <input
           id="sign-up-email"
@@ -176,14 +195,19 @@ export function SignUpFlow() {
           onChange={(e) => {
             setEmail(e.target.value);
           }}
+          {...problemProps(fields.problems, 'sign-up-email')}
           required
         />
+        <FieldProblem id="sign-up-email" problems={fields.problems} />
         <button type="submit" disabled={ask.busy}>
           Email me a code
         </button>
       </form>
       <p className="front-foot">
-        Already have an account? <Link href={ROUTES.signIn}>Sign in</Link>
+        Already have an account?{' '}
+        <Link className="in-text" href={ROUTES.signIn}>
+          Sign in
+        </Link>
       </p>
     </Front>
   );

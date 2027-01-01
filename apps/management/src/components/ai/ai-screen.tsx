@@ -1,7 +1,7 @@
 'use client';
 
 import type { AiRolloutResponse } from '@fixora/api-client';
-import { StateView } from '@fixora/staff-shell';
+import { StateView, When } from '@fixora/staff-shell';
 import { useEffect, useState } from 'react';
 
 import { holds } from '../../lib/access';
@@ -24,7 +24,6 @@ import { useServices } from '../../lib/app-context';
 import { useCommandDeps } from '../../lib/commands/use-command-deps';
 import { useReadWhenActionsReturn, useScreenRead } from '../../lib/commands/use-screen-read';
 import { useShell } from '../../lib/shell-context';
-import { whenText } from '../../lib/when';
 import type { Outcome } from '../common/command';
 import { RefusalNotice } from '../common/refusal-notice';
 import { Changes, Empty, Reading, ScreenHead, TableWrap } from '../common/screen';
@@ -51,9 +50,6 @@ import {
  */
 
 const REPORT = Object.freeze({ name: 'ai_load_failed', route: '/manage/ai' });
-
-/** A time as the server sent it, in UTC. */
-const at = (value: string | null): string => whenText(value, 'not yet');
 
 const STATUS_WORDS: Readonly<Record<AiRolloutResponse['status'], string>> = Object.freeze({
   PROPOSED: 'waiting for a second person',
@@ -92,7 +88,7 @@ function Pending({
         <div>
           <dt>Proposed by</dt>
           <dd>
-            {who(rollout.proposed_by, me)} on {at(rollout.proposed_at)}
+            {who(rollout.proposed_by, me)} on <When iso={rollout.proposed_at} none="not yet" />
           </dd>
         </div>
         <div>
@@ -176,7 +172,9 @@ function History({ view, me }: { readonly view: AiView; readonly me: string | un
                 const named = nameSet(rollout, view.versions);
                 return (
                   <tr key={rollout.ai_rollout_id} data-status={rollout.status}>
-                    <td data-label="Proposed">{at(rollout.proposed_at)}</td>
+                    <td data-label="Proposed">
+                      <When iso={rollout.proposed_at} none="not yet" />
+                    </td>
                     <td data-label="Kind">
                       {rollout.kind === 'ROLLBACK' ? 'Rollback' : 'Rollout'}
                     </td>
@@ -198,7 +196,8 @@ function History({ view, me }: { readonly view: AiView; readonly me: string | un
                         'not yet'
                       ) : (
                         <>
-                          {at(rollout.decided_at)} by {who(rollout.decided_by, me)}
+                          <When iso={rollout.decided_at} none="not yet" /> by{' '}
+                          {who(rollout.decided_by, me)}
                         </>
                       )}
                     </td>
@@ -312,7 +311,12 @@ export function AiScreen() {
           </>
         }
       />
-      {outcome === undefined ? null : <AiOutcomeView outcome={outcome} />}
+      {outcome === undefined ? null : (
+        <AiOutcomeView
+          outcome={outcome}
+          reads={{ failed: readRefusal !== undefined, running: reading }}
+        />
+      )}
       {state.phase === 'loading' ? <Reading>Reading the versions.</Reading> : null}
       {state.phase === 'failed' ? (
         <RefusalNotice
@@ -362,7 +366,7 @@ export function AiScreen() {
                   />
                 )}
                 <p className="help" data-testid="active-since">
-                  Since {at(active.decided_at)}, approved by{' '}
+                  Since <When iso={active.decided_at} none="not yet" />, approved by{' '}
                   {active.decided_by === null ? 'nobody' : who(active.decided_by, shell.userId)}.
                   Evidence reference: {active.evidence_reference}.
                 </p>

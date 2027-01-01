@@ -3,7 +3,7 @@
 import type { PropertyResponse, PropertyTwinResponse } from '@fixora/api-client';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useId } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
@@ -21,18 +21,17 @@ import { ServicesNotRead } from '../services/not-read';
 import { ServiceRows } from '../services/service-rows';
 import { type Part, StaleParts, isStale } from '../stale-parts';
 import { EnrollCard, FixingHero, HomeAddress, PassportCard, TradeTiles } from './home-views';
+import { TryAgain } from '../try-again';
 
 /** How many open services the home page shows before it points to the full list. */
 const SHOWN = 3;
 
 /** A part of the page that could not be read, said in its place; the rest of the page stays. */
 function PartFailed({ text, onRetry }: { readonly text: string; readonly onRetry: () => void }) {
+  const about = useId();
   return (
     <p role="status" className="part-failed">
-      {text}{' '}
-      <button type="button" className="secondary" onClick={onRetry}>
-        Try again
-      </button>
+      <span id={about}>{text}</span> <TryAgain inRegion onRetry={onRetry} about={about} />
     </p>
   );
 }
@@ -73,7 +72,7 @@ export function OpenServices({
       )}
       {mayHaveOlder && open.length <= SHOWN ? (
         <p data-testid="services-older">
-          Only the newest cases of each home are shown here. Older ones may be missing.
+          Only the newest problems of each home are shown here. Older ones may be missing.
         </p>
       ) : null}
     </>

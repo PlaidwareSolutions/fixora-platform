@@ -41,8 +41,14 @@ export default defineConfig({
         /con-009-.*-live\.spec\.ts$/,
         // FIX-SVC-008 Part B: the technician's "Fitted to" on the parts screen
         /svc-008-.*\.spec\.ts$/,
+        // FIX-VS-007: one job and its money in the four apps (its visits need them)
+        /vs-007-.*\.spec\.ts$/,
         // FIX-VS-009: the refused manual action on the Operations screen (its visit needs them)
         /vs-009-.*\.spec\.ts$/,
+        // FIX-VS-012: a partner outage beside a visit (its visit needs them)
+        /vs-012-.*\.spec\.ts$/,
+        // FIX-OPSW-015: the Operations journeys (their jobs need them)
+        /opsw-015-.*\.spec\.ts$/,
       ],
       use: {
         ...devices['Desktop Chrome'],
@@ -79,8 +85,14 @@ export default defineConfig({
         /con-009-.*-live\.spec\.ts$/,
         // FIX-SVC-008 Part B: the parts screen's "Fitted to" (unmocked journey and mocked states)
         /svc-008-.*\.spec\.ts$/,
+        // FIX-VS-007: one job and its money in the four apps
+        /vs-007-.*\.spec\.ts$/,
         // FIX-VS-009: the refused manual action on the real Operations screen
         /vs-009-.*\.spec\.ts$/,
+        // FIX-VS-012: the partner page of the real Management app, and an outage beside a visit
+        /vs-012-.*\.spec\.ts$/,
+        // FIX-OPSW-015: the Operations journeys (their jobs need them)
+        /opsw-015-.*\.spec\.ts$/,
       ],
       // FIX-TECH-015: the worker specs run in technician-pwa (below)
       testIgnore: /tech-015-.*-pwa\.spec\.ts$/,

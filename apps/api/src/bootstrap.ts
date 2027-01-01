@@ -12,10 +12,11 @@ import {
   createEligibilityBlockStateReader,
   createOpenClaimStateReader,
   createTrustRiskFacade,
+  relaxesProductionRules,
 } from '@fixora/domain-trust-risk';
 import { stytchSection } from '@fixora/platform-auth-stytch';
 import {
-  type ObjectStore,
+  type ListableObjectStore,
   createPrivacyExportStorage,
   createR2ObjectStore,
   optionalStorageSection,
@@ -45,6 +46,11 @@ import {
   createTelemetry,
 } from '@fixora/platform-observability';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
+import {
+  createStandInPartner,
+  integrationScriptedPartnerSection,
+  scriptedPartnerSwitchFrom,
+} from '@fixora/platform-integrations';
 import { CONSUMER_MARKER_WINDOW } from '@fixora/platform-idempotency';
 import { createOutbox } from '@fixora/platform-outbox';
 
@@ -73,6 +79,8 @@ import {
 import {
   createServiceExecutionFacade,
   createServiceExecutionCompletedWork,
+  createServiceExecutionJobRecords,
+  createServiceExecutionVisitWork,
   createServiceExecutionWorkOrderCounts,
 } from '@fixora/domain-service-execution';
 
@@ -85,9 +93,13 @@ import {
   createRegionTimeZoneAdapter,
   createServiceRegionCheck,
 } from './composition/fulfillment.js';
+import { composeCustomerDisclosure } from './composition/customer-disclosure.js';
+import { createAreaTechniciansAdapter } from './composition/area-technicians.js';
+import { createJobPartiesAdapter } from './composition/end-visit.js';
 import { composeWorkOrderLabels } from './composition/label-reading.js';
 import { composeOrganizationConfirmation } from './composition/organization.js';
 import { composeContractorJobReport } from './composition/contractor-job-report.js';
+import { composeBusinessSettingRoutes } from './composition/business-settings.js';
 import {
   composeFeatureFlagRoutes,
   composeFlagCatalog,
@@ -106,9 +118,11 @@ import {
   createCommercePolicyAdapter,
   createOrganizationMembershipAdapter,
   createPaymentPartiesAdapter,
+  createStaffStandingAdapter,
   createPayeeCompanyAdapter,
   createPayoutRiskAdapter,
   createWorkOrderClaimsAdapter,
+  createWorkRecordsAdapter,
   createTechnicianWorkAdapter,
 } from './composition/commerce.js';
 import {
@@ -119,12 +133,14 @@ import {
   createServicePolicyAdapter,
   createServicePropertyAccessAdapter,
   createServiceTechnicianAdapter,
+  createServiceTradeAdapter,
   acceptPlaceholderValues,
   minimumPriceAlert,
   interimSignoffStatementVersion,
 } from './composition/service-execution.js';
 import {
   composeEngagementApplication,
+  deliveryDrillFrom,
   createEngagementContactFactsAdapter,
 } from './composition/engagement.js';
 import { composeEcosystem } from './composition/ecosystem.js';
@@ -134,10 +150,13 @@ import {
   engagementUnsubscribeSection,
 } from './composition/engagement-unsubscribe.js';
 import { composePayments, paymentsSection } from './composition/payments.js';
+import { watchRefusedReports } from './composition/refused-reports.js';
+import { watchProviderReads } from './composition/provider-read-alert.js';
 import {
   composeDiagnosis,
   createMediaConsentAdapter,
   createDiagnosisBookingReader,
+  createDiagnosisPropertyAccessAdapter,
   createTradeCatalogAdapter,
   createRetentionHoldAdapter,
   createSafetyPolicyAdapter,
@@ -174,6 +193,7 @@ import { SUPPLY_POLICY_DEFINITIONS } from './supply-policy-definitions.js';
 import { createBookingAreaReader } from './composition/booking-area.js';
 import { readBookingCase } from './composition/diagnosis-booking.js';
 import { apiRoutes } from './routes/index.js';
+import { testReceiverComposition } from './routes/integrations-webhook.js';
 
 export interface ApiBootstrapOptions {
   /** The environment the process reads its configuration from; `process.env` in production. */
@@ -277,6 +297,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       engagementUnsubscribeSection,
       paymentsSection,
       labelReadingSection,
+      integrationScriptedPartnerSection,
     ],
   });
   const settings = apiSettingsFrom(config.api, config.runtime.APP_ENV);
@@ -294,11 +315,23 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     environment: config.runtime.APP_ENV,
     ...(options.labelReaderFetch === undefined ? {} : { fetch: options.labelReaderFetch }),
   });
+  // FIX-VS-012 Part 2b (OD-W10-03 A): the scripted partner and its test receiver; off unless set, and
+  // refused here, before anything opens, in production or without its secret
+  const scriptedPartner = scriptedPartnerSwitchFrom(
+    config.integrationScriptedPartner,
+    config.runtime.APP_ENV,
+  );
+  // FIX-VS-010 plan section 12: the delivery failure drill; off unless its one test customer is named,
+  // and refused here, before anything opens, in any environment but Development and Staging
+  const deliveryDrill = deliveryDrillFrom(
+    config.api.ENGAGEMENT_DELIVERY_DRILL_RECIPIENT,
+    config.runtime.APP_ENV,
+  );
   // FIX-VS-002 Part 2: the private object store of this environment, only when all five storage keys
   // are set (a partial set is refused here, by key); absent, Diagnosis keeps its
   // DIAGNOSIS_STORAGE_UNAVAILABLE refusal
   const storageSettings = optionalStorageSettingsFrom(config.storage);
-  const objectStore: ObjectStore | undefined =
+  const objectStore: ListableObjectStore | undefined =
     storageSettings === undefined
       ? undefined
       : (options.createObjectStore ?? createR2ObjectStore)({ settings: storageSettings });
@@ -482,6 +515,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       tradeCatalog: createTradeCatalogAdapter(
         createMarketplaceSupplyFacade({ database: decisionDatabase }),
       ),
+      propertyAccess: createDiagnosisPropertyAccessAdapter(identityFacade),
       environment: config.runtime.APP_ENV,
       // FIX-DIAG-011 review M-1: the rollout approval re-reads both staff grants in its transaction
       staffGrants: customerIdentity.application.staffGrants,
@@ -489,7 +523,11 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       ...(objectStore === undefined ? {} : { objectStore }),
       // FIX-VS-002 F-1 (OD-W2-02): the decided limits; null while the keys are unset (fail closed)
       mediaLimits: settings.mediaLimits,
-      ...(labelReading === undefined ? {} : { labelReading: labelReading.composition }),
+      ...(labelReading === undefined || labelReads === undefined
+        ? {}
+        : {
+            labelReading: { ...labelReading.composition, dayAllowance: labelReads.dayAllowance },
+          }),
     });
     // FIX-SUP-002 D1, D2 (ADR-0011 S2, P1): the Marketplace Supply application; its ports run over the
     // Customer & Identity, Trust & Risk and Home Intelligence facades on the decision pool. No object
@@ -538,6 +576,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     const fulfillmentSupply = createMarketplaceSupplyFacade({ database: decisionDatabase });
     const fulfillment = composeFulfillmentApplication({
       database,
+      // a refused new visit is told to dispatch staff in a transaction of its own (ADR-0011 P1)
+      refusalDatabase: decisionDatabase,
       logger,
       telemetry,
       outbox, // FIX-FUL-004 D-17: the events of every command, in its own transaction
@@ -545,6 +585,18 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       // the decision pool; displayed to technicians and read by the booking rule (the blocks' wall
       // clock). API-only wiring, not a port of the shared spread
       regionTimeZones: createRegionTimeZoneAdapter(homeOnDecisionPool.queries),
+      // OD-W4-09 (open with counsel): the address of a job for its assigned technician, on the decision
+      // pool. Without the switch the port does not exist, so no address is read. API-only wiring
+      ...composeCustomerDisclosure(
+        settings.technicianCustomerDisclosure,
+        homeOnDecisionPool.queries,
+      ),
+      // G-FUL-002-1: who has a tie to a job, for the staff command that ends a visit. API-only wiring
+      jobParties: createJobPartiesAdapter(fulfillmentSupply, identityFacade),
+      // who works in the trade and area of a request, for the staff list. API-only wiring
+      areaTechnicians: createAreaTechniciansAdapter(fulfillmentSupply),
+      // G-FUL-002-1, Q7a: a sample rule for an unreached homeowner acts outside production only
+      acceptPlaceholderValues: acceptPlaceholderValues(config.runtime.APP_ENV),
       // FIX-FUL-009 review M1: the whole port wiring (providers and the pool each reads) is the shared
       // composition module's, the same call the worker makes
       ...composeFulfillmentPorts({
@@ -588,8 +640,10 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       outbox,
       fulfillment: createServiceFulfillmentAdapter(fulfillmentForService.lookups),
       technicians: createServiceTechnicianAdapter(fulfillmentSupply),
-      // OD-SVC-003-04 option D: the staff close refuses the request's household (Customer &
-      // Identity's property access, on the decision pool)
+      // C-10: the trade of a job, for a minimum price of one trade (Supply, on the decision pool)
+      trades: createServiceTradeAdapter(fulfillmentSupply),
+      // OD-SVC-003-04 option D: who has a tie to the job by home or company (Customer &
+      // Identity, on the decision pool)
       propertyAccess: createServicePropertyAccessAdapter(identityFacade),
       // OD-SVC-003-03 option D (founder round 25): the provisional closed list of close reasons
       closeReasons: PROVISIONAL_CLOSE_REASONS,
@@ -623,6 +677,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
         supply: fulfillmentSupply,
       }),
       memberships: createOrganizationMembershipAdapter(identityFacade),
+      staffStanding: createStaffStandingAdapter(customerIdentity.application.staffGrants),
       policy: createCommercePolicyAdapter(trustRiskFacade),
       // FIX-COM-002 Part 3 (OD-W6-07 A): the payee's risk hold, Trust & Risk's block read
       riskHolds: createPayoutRiskAdapter(
@@ -639,11 +694,20 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
         supply: fulfillmentSupply,
         completedWork: createServiceExecutionCompletedWork({ database: decisionDatabase }),
       }),
+      // FIX-COM-005 box 4: the records a staff charge of a kept hold may name
+      workRecords: createWorkRecordsAdapter({
+        jobRecords: createServiceExecutionJobRecords({ database: decisionDatabase }),
+        arrivedVisits: (id) => fulfillmentForService.lookups.arrivedVisitsOfAssignment(id),
+      }),
       // FIX-COM-006 Part 2: the Stripe ports, only when PAYMENT_PROVIDER=stripe
       // FIX-HO-013 Part 2 (P2-1): the public browser key the card-entry answer carries
       ...(payments === undefined
         ? {}
-        : { providers: payments.providers, entryClientKey: payments.publishableKey }),
+        : {
+            // G-COM-002-5: a failed read is counted, and a refused key shows on the failed jobs list
+            providers: watchProviderReads(payments.providers, { database, logger, telemetry }),
+            entryClientKey: payments.publishableKey,
+          }),
     });
     // FIX-ENG-002 (ADR-0011 S2, P1; plan D-5, D-8, D-14): the Engagement application. Its
     // ContactFacts port reads Customer & Identity's facade on the decision pool, so every send reads
@@ -658,17 +722,30 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       contactFacts: createEngagementContactFactsAdapter(identityFacade),
       // FIX-ENG-007 D-10: the keyring that verifies an unsubscribe link; absent, every link is refused
       ...(unsubscribeLinks === undefined ? {} : { unsubscribeLinks }),
+      ...(deliveryDrill === undefined ? {} : { deliveryDrill }),
     });
-    // FIX-ECO-002 (plan D-9, D-10, D-17): the Ecosystem staff application on the request pool. No
-    // partner adapter is composed (OD-W10-03 A); the credential variables are read by name only from
-    // the process environment's INTEGRATION_SECRET_* variables; the destination guard resolves
-    // through the operating system's resolver. Since FIX-ECO-004 its events go through the outbox
+    // FIX-ECO-002 (plan D-9, D-10, D-17): the Ecosystem staff application on the request pool. The
+    // credential variables are read by name only from the process environment's INTEGRATION_SECRET_*
+    // variables; the destination guard resolves through the operating system's resolver. Since
+    // FIX-ECO-004 its events go through the outbox. A partner is composed only while FIX-VS-012's
+    // switch is on (OD-W10-03 A)
     const ecosystem = composeEcosystem({
       database,
       outbox,
       logger,
       telemetry,
       source: options.source,
+      // the API tests a connection and reads a catalogue; it delivers nothing, so it has no transport
+      ...(scriptedPartner.on
+        ? {
+            adapters: [
+              createStandInPartner({
+                environment: config.runtime.APP_ENV,
+                mode: scriptedPartner.mode,
+              }),
+            ],
+          }
+        : {}),
     });
     // FIX-ENG-006 D-4, D-8: the email delivery webhook, only when the channel is switched on
     const emailWebhook = composeEmailWebhook(config.emailProvider, engagement);
@@ -711,6 +788,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
           trustRisk: {
             application: trustRisk,
             geography: (id) => homeGeography.getGeographyPath(id),
+            activeTrade: (id) => fulfillmentSupply.activeTradeExists(id),
             // FIX-RISK-005 D4 (ADR-0011 P1): the sole-holder fact is read from the Customer & Identity
             // facade on the decision pool; advisory, and the route fails closed when it cannot answer
             isSoleActivePlatformHolder: (userId, permissionKey) =>
@@ -730,23 +808,41 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
           engagement: { application: engagement },
           ecosystem: { application: ecosystem },
           ...(emailWebhook === undefined ? {} : { emailWebhook }),
+          // FIX-VS-012 Part 2b (FIX-ECO-006 D-17): the test receiver, only while the switch is on;
+          // without it there is no route under `/webhooks/integrations/`
+          ...(scriptedPartner.on
+            ? {
+                integrations: [
+                  testReceiverComposition({
+                    keyring: scriptedPartner.receiverKeyring,
+                    now: () => new Date(),
+                  }),
+                ],
+              }
+            : {}),
+          // G-PROD-006-5: a refused report is counted, and staff are told where that is certain
           // FIX-COM-006 Part 2 (P2-D10, P2-D11): `/webhooks/payments/stripe`, only with the provider;
           // the signature is verified before any statement (ADR-0019 PC-8), then Commerce records it
           ...(payments === undefined
             ? {}
             : {
-                payments: payments.webhook(
-                  commerce.providerWebhooks.recorder,
-                  database,
-                  // G-COM-006-3: an event acknowledged and not applied, by its type and id only
-                  (event) => {
-                    logger.info('payment webhook acknowledged, not applied', {
-                      provider: event.provider,
-                      event_type: event.eventType,
-                      event_id: event.eventId,
-                      reason: event.reason,
-                    });
-                  },
+                payments: watchRefusedReports(
+                  payments.webhook(
+                    commerce.providerWebhooks.recorder,
+                    database,
+                    // G-COM-002-7: an account the provider reports as changed is asked about again
+                    commerce.payeeStatus.askAfterReport,
+                    // G-COM-006-3: an event acknowledged and not applied, by its type and id only
+                    (event) => {
+                      logger.info('payment webhook acknowledged, not applied', {
+                        provider: event.provider,
+                        event_type: event.eventType,
+                        event_id: event.eventId,
+                        reason: event.reason,
+                      });
+                    },
+                  ),
+                  { database, logger, telemetry },
                 ),
               }),
           // FIX-COM-002: the Commerce payment routes (a provider only with PAYMENT_PROVIDER=stripe)
@@ -754,6 +850,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             application: commerce,
             // FIX-TECH-013 (plan D-3): the company the earnings path names, confirmed through Supply
             contractorExists: (contractorId) => fulfillmentSupply.contractorExists(contractorId),
+            // FIX-COM-005 box 4: the existing two-person rule and its exception outside Production
+            onePersonMayDecide: relaxesProductionRules(config.runtime.APP_ENV),
           },
           // FIX-PLAT-009: the staff reads of audit events and job failures, on the request pool
           // (no cross-domain call, ADR-0011 P1); each read writes its own audit row (OD-W8-08 A)
@@ -764,6 +862,12 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             database,
             catalog: flagCatalog,
             staffGrants: customerIdentity.application.staffGrants,
+          }),
+          // FIX-MGMT-008 Part 2 (ADR-0024): the business settings and the public support contact
+          businessSettings: composeBusinessSettingRoutes({
+            database,
+            staffGrants: customerIdentity.application.staffGrants,
+            environment: config.runtime.APP_ENV,
           }),
           // G-PLAT-EVT-REDELIVER-1: the operator's event redelivery requests (the worker delivers)
           eventRedeliveries: {
@@ -870,6 +974,9 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
               (await fulfillmentSupply.techniciansOfUser(userId)).map((row) => row.contractorId),
             // FIX-TECH-006 M1: the brief refuses a technician whose Supply row is not ACTIVE
             activeTechnicianIdsOfUser: activeTechnicianIdsOf(fulfillmentSupply),
+            // G-FUL-002-1 (S4, P1): how far the work is, Service Execution's own read
+            workOfRequests: createServiceExecutionVisitWork({ database: decisionDatabase })
+              .workOfRequests,
             // FIX-TECH-006 (R1, S4): the technician brief, composed over Diagnosis and Home Intelligence
             technicianBrief: composeTechnicianBrief({ diagnosis, home: homeIntelligence }),
             // S4: the case a booking is made from; `undefined` when unknown
@@ -966,6 +1073,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
         log_level: settings.logLevel,
         auth_provider: config.stytch.AUTH_PROVIDER,
         label_reading: config.labelReading.LABEL_READING_PROVIDER,
+        label_reading_placeholder_limits: labelReading?.placeholderLimits ?? false, // FIX-DIAG-013 D-47
         authorizer: customerIdentity.authorizer.name,
         routes: router.routes.length,
         cors_allowed_origins: settings.cors.origins.size, // the count only, never an origin (D8)
@@ -973,6 +1081,11 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
         declared_flags: flagCatalog.flags.length, // FIX-PLAT-010 D-5
         flag_source: flagSource.name, // FIX-PLAT-010 D-4
       });
+      if (scriptedPartner.on) {
+        logger.warn('fixora-api started with the SCRIPTED PARTNER (not the product)', {
+          scripted_partner: scriptedPartner.mode,
+        });
+      }
       if (config.stytch.AUTH_PROVIDER === 'unselected') {
         logger.warn(
           'no identity provider is selected: every credentialed request is refused as AUTH_PROVIDER_UNAVAILABLE until one is composed',
@@ -1079,6 +1192,9 @@ function adapter(run: (call: ManualActionCall) => Promise<unknown>): ManualActio
 }
 
 const actorOf = (call: ManualActionCall) => ({ type: 'user' as const, userId: call.actorUserId });
+/** G-FUL-002-2, G-OPS-006-4: the owning domain asks about whoever proposed and authorized the action too. */
+const decidedBy = (call: ManualActionCall): readonly string[] =>
+  [call.proposedByUserId, call.authorizedByUserId].filter((id) => id !== null);
 
 /**
  * Founder round 34 item 4: the reason codes each manual-action kind's owning command accepts, read
@@ -1112,6 +1228,7 @@ export function createManualActionPorts(owners: ManualActionOwners): ManualActio
           requestId: call.targetId,
           expectedVersion: current.version,
           reasonCode: call.reasonCode,
+          alsoDecidedBy: decidedBy(call),
         }),
       );
     }),
@@ -1122,6 +1239,7 @@ export function createManualActionPorts(owners: ManualActionOwners): ManualActio
           actor: actorOf(call),
           operationId: call.idempotencyKey,
           workOrderId: call.targetId,
+          alsoDecidedBy: decidedBy(call),
         }),
       ),
     ),
@@ -1134,12 +1252,13 @@ export function createManualActionPorts(owners: ManualActionOwners): ManualActio
           operationId: call.idempotencyKey,
           workOrderId: call.targetId,
           reasonCode: call.reasonCode,
+          alsoDecidedBy: decidedBy(call),
         }),
       ),
     ),
     // FIX-OPS-006 D-3: the technician is the one the proposal recorded and the authorizer saw.
-    // Fulfillment decides the rest: MANUAL_DISPATCH only, eligibility checked again, never the
-    // executor's own technician row. The request is read first for one reason only: a request
+    // Fulfillment decides the rest: MANUAL_DISPATCH only, eligibility checked again, and nobody
+    // behind the action with a tie to the job or the technician. The request is read first for one reason only: a request
     // Fulfillment does not hold is its NOT_FOUND, a refusal, and never an unknown answer that
     // leaves the action EXECUTING (the command records its operation against the request before
     // it loads it). Nothing of the read is sent on
@@ -1151,6 +1270,7 @@ export function createManualActionPorts(owners: ManualActionOwners): ManualActio
           operationId: call.idempotencyKey,
           requestId: call.targetId,
           assigneeTechnicianId: recordedText(call, 'assignee_technician_id'),
+          alsoDecidedBy: decidedBy(call),
         }),
       );
     }),
@@ -1163,6 +1283,7 @@ export function createManualActionPorts(owners: ManualActionOwners): ManualActio
           operationId: call.idempotencyKey,
           credentialId: call.targetId,
           body: { expected_version: recordedNumber(call, 'credential_version') },
+          alsoDecidedBy: decidedBy(call),
         }),
       ),
     ),
@@ -1176,6 +1297,7 @@ export function createManualActionPorts(owners: ManualActionOwners): ManualActio
             expected_version: recordedNumber(call, 'credential_version'),
             reason_code: call.reasonCode,
           },
+          alsoDecidedBy: decidedBy(call),
         }),
       ),
     ),

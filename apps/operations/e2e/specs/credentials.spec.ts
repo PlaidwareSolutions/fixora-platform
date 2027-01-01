@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { type Locator, type Page, expect } from '@playwright/test';
 
+import { expectLargeTextFits } from '../baseline-checks';
 import { DISCONNECTED, expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
 import { STORAGE_ORIGIN } from '../playwright.config';
 import {
@@ -94,8 +95,11 @@ test('queue: what the server listed, paged, with the navigation entry, rule R-1 
   await enter(page, cs, '/ops/credentials');
   await expect(page.getByRole('heading', { name: 'Credential review', exact: true })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Main' })).toContainText('Credential review');
-  await expect(page.getByTestId('r1-notice')).toContainText('do not use this with real data');
+  // the test version is said at the sign-in and under "About this app", not on the page itself
+  await expect(page.getByTestId('r1-notice')).toBeHidden();
   const rows = page.locator('[data-section="credential-queue"] tbody tr');
+  await expect(rows.first()).toBeVisible();
+  await expectLargeTextFits(page);
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText('Identity check pending');
   await expect(rows.nth(0)).toContainText('1 of 1');
@@ -156,7 +160,8 @@ test('onboarding (AC-1): every review leg of the staff script from the screen, w
   await expect(page.getByTestId('technician-status')).toHaveText('Identity check pending');
   await expect(page.getByTestId('eligibility')).toContainText('Not eligible.');
   // rule R-1 on the workbench (review round item 4)
-  await expect(page.getByTestId('r1-notice')).toContainText('do not use this with real data');
+  // the test version is said at the sign-in and under "About this app", not on the page itself
+  await expect(page.getByTestId('r1-notice')).toBeHidden();
   await axe(page);
 
   // verify each record: start, then verify, for the technician's and the company's credential
@@ -260,7 +265,7 @@ test('a reviewer of the technician’s own company (AC-2): the server’s refusa
   await axe(page);
 
   const clear = panel(page, `clear-${blockId(1)}`);
-  await clear.getByLabel('Clear reason').selectOption('MANUAL_STAFF_CLEAR');
+  await clear.getByLabel('Reason for clearing').selectOption('MANUAL_STAFF_CLEAR');
   await clear.getByLabel(/Your reason/).fill('checked with the company');
   await confirm(page, `clear-${blockId(1)}`);
   await expect(refusal(page)).toHaveAttribute('data-refusal', 'override_company_person');
@@ -338,6 +343,31 @@ test('a credential with no confirmed document: no typed detail, verify refused b
   noViolations(cs);
 });
 
+test('a version conflict whose new read fails: the page does not say that it was read again', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const cs = new CredentialStub();
+  cs.technicians = [technician(1, { status: 'REVIEW', version: 3 })];
+  await enter(page, cs, workbench(1));
+  await expect(panel(page, 'approve')).toBeVisible();
+  const record = cs.find(technicianId(1));
+  if (record !== undefined) record.version = 4;
+  cs.failNext = {
+    match: /^\/api\/v1\/technicians\/[0-9a-f-]{36}$/,
+    answer: {
+      status: 503,
+      body: { error: { code: 'DATABASE_UNAVAILABLE', message: 'x', retryable: true, details: {} } },
+    },
+  };
+  await confirm(page, 'approve');
+  const said = page.locator('[data-refusal="conflict"]');
+  await expect(said).toContainText('could not be read again just now');
+  await expect(said).not.toContainText('was read again');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(said).toContainText('was read again');
+});
+
 test('a version conflict reads the record again; the next confirmation sends the new version and nothing is overwritten', async ({
   page,
 }) => {
@@ -371,7 +401,7 @@ test('clearing a block: without a fresh sign-in the screen asks for one, keeps t
   await enter(page, cs, workbench(1));
   await expect(page.getByTestId('eligibility-reasons')).toContainText('FIXTURE_BLOCKED');
   const clear = panel(page, `clear-${blockId(1)}`);
-  await clear.getByLabel('Clear reason').selectOption('MANUAL_STAFF_CLEAR');
+  await clear.getByLabel('Reason for clearing').selectOption('MANUAL_STAFF_CLEAR');
   await clear.getByLabel(/Your reason/).fill('issued for the wrong technician');
   await confirm(page, `clear-${blockId(1)}`);
   // the gate shows the sign-in form in place with the notice of the power action
@@ -384,7 +414,7 @@ test('clearing a block: without a fresh sign-in the screen asks for one, keeps t
   const again = panel(page, `clear-${blockId(1)}`);
   // what was typed is kept above the gate (amendment A-43)
   await expect(again.getByLabel(/Your reason/)).toHaveValue('issued for the wrong technician');
-  await expect(again.getByLabel('Clear reason')).toHaveValue('MANUAL_STAFF_CLEAR');
+  await expect(again.getByLabel('Reason for clearing')).toHaveValue('MANUAL_STAFF_CLEAR');
   await confirm(page, `clear-${blockId(1)}`);
   await decided(page, 'is cleared');
   await expect(page.getByTestId('history-technician')).toContainText('Block cleared');
@@ -411,7 +441,7 @@ test('the server’s policy refusals: the clear-reason mismatch, the step gate w
   cs.blocks = [staffBlock(1)];
   await enter(page, cs, workbench(1));
   const clear = panel(page, `clear-${blockId(1)}`);
-  await clear.getByLabel('Clear reason').selectOption('CREDENTIAL_RENEWED');
+  await clear.getByLabel('Reason for clearing').selectOption('CREDENTIAL_RENEWED');
   await clear.getByLabel(/Your reason/).fill('renewed');
   await confirm(page, `clear-${blockId(1)}`);
   await expect(refusal(page)).toHaveAttribute('data-refusal', 'clear_reason_mismatch');

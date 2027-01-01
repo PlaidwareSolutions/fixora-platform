@@ -1,7 +1,8 @@
 /**
  * @fixora/domain-marketplace-fulfillment - domain event contract (`contracts/events.ts`, the "./events" entry).
  *
- * The fourteen canonical events Marketplace Fulfillment publishes (FIX-FUL-004, decisions D-1 to D-6):
+ * The canonical events Marketplace Fulfillment publishes (fourteen by FIX-FUL-004, decisions D-1 to D-6,
+ * `REQUEST_CLOSED_BEFORE_WORK` by G-FUL-002-1, Q7a, and `HOMEOWNER_QUESTION_ASKED` by G-ID-009-4):
  * their identities, producer and aggregate types, and the TypeScript shapes of their registered
  * payloads, which live in `@fixora/event-types` and are re-exported here so both paths agree. The
  * machine-readable contracts are `contracts/events/marketplace-fulfillment/*.v1.schema.json`,
@@ -22,6 +23,7 @@ export type {
   AppointmentCancelledPayloadV1,
   AppointmentRescheduledPayloadV1,
   AppointmentScheduledPayloadV1,
+  HomeownerQuestionAskedPayloadV1,
   JobAcceptedPayloadV1,
   JobDeclinedPayloadV1,
   JobOfferExpiredPayloadV1,
@@ -29,6 +31,7 @@ export type {
   ManualDispatchRequiredPayloadV1,
   MatchCandidatesGeneratedPayloadV1,
   MatchingStartedPayloadV1,
+  ServiceRequestClosedBeforeWorkPayloadV1,
   ServiceRequestedPayloadV1,
   TechnicianArrivedPayloadV1,
   TechnicianAssignedPayloadV1,
@@ -63,6 +66,8 @@ export const APPOINTMENT_CANCELLED = identity('APPOINTMENT_CANCELLED');
 export const TECHNICIAN_EN_ROUTE = identity('TECHNICIAN_EN_ROUTE');
 export const TECHNICIAN_ARRIVED = identity('TECHNICIAN_ARRIVED');
 export const MANUAL_DISPATCH_REQUIRED = identity('MANUAL_DISPATCH_REQUIRED');
+export const REQUEST_CLOSED_BEFORE_WORK = identity('REQUEST_CLOSED_BEFORE_WORK');
+export const HOMEOWNER_QUESTION_ASKED = identity('HOMEOWNER_QUESTION_ASKED');
 
 /** The events of specification section 9, in its order. */
 export const FULFILLMENT_EVENTS: readonly FulfillmentEventIdentity[] = Object.freeze([
@@ -80,6 +85,8 @@ export const FULFILLMENT_EVENTS: readonly FulfillmentEventIdentity[] = Object.fr
   TECHNICIAN_EN_ROUTE,
   TECHNICIAN_ARRIVED,
   MANUAL_DISPATCH_REQUIRED,
+  REQUEST_CLOSED_BEFORE_WORK,
+  HOMEOWNER_QUESTION_ASKED,
 ]);
 
 /** The `producer` and registry owner of every Fulfillment event. */

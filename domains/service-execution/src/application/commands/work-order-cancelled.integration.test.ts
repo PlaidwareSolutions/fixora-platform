@@ -12,8 +12,12 @@ import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
 import type { ServiceApplication } from '../../contracts/application.js';
-import { WORK_ORDER_TRANSITIONS } from '../../domain/state-machines/transitions.js';
+import {
+  SUPERSEDABLE_STATES,
+  WORK_ORDER_TRANSITIONS,
+} from '../../domain/state-machines/transitions.js';
 import type { WorkOrderState } from '../../domain/value-objects/vocabulary.js';
+import { createServiceExecutionFacade } from '../queries/facade.js';
 import { useTestDatabase } from '../../infrastructure/repositories/service.test-support.js';
 import { workOrderRepository } from '../../infrastructure/repositories/work-order-repository.js';
 import {
@@ -159,6 +163,14 @@ describe('G-COM-004-1 step 1: a cancelled work order is announced once, on every
       await inTx((tx) => run(tx));
       const saved = await load(s.workOrderId);
       expect(saved.state).toBe('CANCELLED');
+      // G-FUL-002-1 step 2: whether work had started is still known, and the facade answers it
+      const start = SUPERSEDABLE_STATES.some((state) => state === from) ? 'NOT_STARTED' : 'STARTED';
+      expect(saved.workStart).toBe(start);
+      expect(
+        await createServiceExecutionFacade({ database: db() }).getApprovedScopeVersion(
+          s.workOrderId,
+        ),
+      ).toMatchObject({ workOrderState: 'CANCELLED', workStart: start });
       const events = await cancelledEvents(s.workOrderId);
       expect(events).toHaveLength(1);
       expect(events[0]).toMatchObject({

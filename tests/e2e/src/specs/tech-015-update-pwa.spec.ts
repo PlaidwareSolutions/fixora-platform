@@ -7,6 +7,7 @@ import {
   STORAGE_ORIGIN,
   TECHNICIAN_WEB_ORIGIN,
   activateFulfillmentPolicies,
+  activateSchedulingFixture,
   api,
   createHouseholdFor,
   createPropertyFor,
@@ -14,6 +15,7 @@ import {
   expect,
   mintPlatformAdmin,
   mintPrincipal,
+  retireSchedulingFixture,
   seedOffers,
   test,
 } from '../harness/index.js';
@@ -105,6 +107,11 @@ async function storedSends(person: TestPrincipal): Promise<[string, string][]> {
 
 test.beforeAll(async () => {
   await activateFulfillmentPolicies();
+  await activateSchedulingFixture();
+});
+
+test.afterAll(async () => {
+  await retireSchedulingFixture();
 });
 
 /** An accepted offer and its accepted work order (the tech-016 seeding). */

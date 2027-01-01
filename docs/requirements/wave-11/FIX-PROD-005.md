@@ -1,6 +1,6 @@
 # FIX-PROD-005 - Privacy export/deletion operational test
 
-**Status:** IN PROGRESS (Part 1, the local and CI drill, on branch `req/FIX-PROD-005-privacy-drill`; plan `docs/implementation/FIX-PROD-005-plan.md`)
+**Status:** IN PROGRESS (Part 1, the local and CI drill, and Part 2, the copy, the logs and the restore; the decision half of an erasure in the worker, switched off; each criterion's state in `docs/implementation/FIX-PROD-005-plan.md`, section 14)
 **Wave:** 11 - Production Hardening / Controlled Paid Pilot
 **Sequence:** 08 of 9 (approved, founder round 28 (2026-11-28); see `docs/execution/wave-11/execution-sequence.md`). After FIX-PROD-001, so the after-restore case can be tested.
 **Priority:** P0

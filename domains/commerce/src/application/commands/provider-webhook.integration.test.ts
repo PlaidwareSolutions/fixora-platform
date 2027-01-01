@@ -32,20 +32,18 @@ import {
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import type {
-  CommerceApplication,
-  CommerceOutbox,
-  CommerceOutboxEventInput,
-} from '../../contracts/application.js';
+import type { CommerceOutbox, CommerceOutboxEventInput } from '../../contracts/application.js';
 import {
   appRejection,
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import { intentRepository } from '../../infrastructure/repositories/intent-repository.js';
+import { reconciliationRepository } from '../../infrastructure/repositories/records-repositories.js';
 import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
 import { answerOnResolvedIntent } from './advance.js';
 import { reconcilePaymentCommand } from './reconcile.js';
 import {
+  closeAlert,
   type Job,
   type World,
   OTHER_STAFF,
@@ -65,6 +63,7 @@ import {
   failingReads,
   pausedAfterAnswer,
   sweepLater,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
 
 /**
@@ -757,7 +756,7 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
     const compared = (operationId: string) => inTx((tx) => keptCallAnswers(tx, operationId));
     const close = (paymentId: string, itemId: string) =>
       inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(STAFF),
           paymentId,
           reconciliationItemId: itemId,
@@ -1204,9 +1203,9 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
   test('re-review MINOR-2: a raise declined, another intent raising the same scope and price, then a late decline webhook of the first: no item', async () => {
     const job = seedJob(world);
     const first = await declinedRaise(job);
-    // intent B raises the same approved scope version to the same price, and is confirmed
+    // intent B asks for the same approved price again: a new hold, because the raise was declined (ADR-0023 RH-11)
     const before = await app.queries.getPaymentAsStaff(first.paymentId);
-    fake.scripts.adjustAuthorization.script(answer('SUCCEEDED', 'pi_1', 15_000n));
+    fake.scripts.replaceAuthorization.script(answer('SUCCEEDED', 'pi_2', 15_000n));
     const second = await inTx((tx) =>
       app.commands.adjustAuthorization(tx, {
         actor: person(job.payerUserId),
@@ -1320,7 +1319,7 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
 
   const resolve = (actor: string, paymentId: string, itemId: string, expectedVersion = 1) =>
     inTx((tx) =>
-      app.commands.resolveReconciliationItem(tx, {
+      closeAlert(app, tx, {
         actor: person(actor),
         paymentId,
         reconciliationItemId: itemId,
@@ -1515,7 +1514,19 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
     expect(await intentOf(operationId)).toMatchObject({ resolution: 'RECONCILIATION' });
     const [declined] = await itemsOf(paymentId);
     if (declined === undefined) throw new Error('setup: no item');
-    await resolve(STAFF, paymentId, declined.id);
+    // FIX-COM-005 box 4: only a report said declined, so its last alert cannot be closed any more
+    expect((await appRejection(resolve(STAFF, paymentId, declined.id))).details).toEqual({
+      reason: 'REQUEST_STUCK',
+    });
+    // one that a person closed before that rule
+    await inTx((tx) =>
+      reconciliationRepository.resolveReconciliationItem(tx, {
+        id: declined.id,
+        version: 1,
+        resolvedByUserId: STAFF,
+        resolvedAt: world.now,
+      }),
+    );
     const lateId = `evt_late_${randomUUID().slice(0, 8)}`;
     const { outcome } = await deliver(lateId, {
       subject: 'CAPTURE',

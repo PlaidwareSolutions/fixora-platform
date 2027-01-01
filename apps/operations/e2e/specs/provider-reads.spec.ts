@@ -113,7 +113,7 @@ for (const [kind, found, shown, effect, after, state] of [
     'showed that the hold is gone',
     'ends this payment',
     'The payment has ended',
-    'The card could not be held',
+    'No hold on the card, no charge recorded',
   ],
 ] as const) {
   test(`a ${kind}: checked, then confirmed by naming exactly that read`, async ({ page }) => {
@@ -212,7 +212,7 @@ test('a charge tried with different fees: said before the click, refused in word
   await review(page, 'charge-check');
   await askAndRefresh(page, 'charge-check');
   await expect(await review(page, 'charge-confirm')).toContainText(
-    'more than once with different Fixora fees, nobody can record it here yet',
+    'more than once with different Fixora fees, the one that the provider shows is recorded',
   );
   await press(page, 'charge-confirm');
   await expect(refusal(page)).toContainText('Fixora cannot tell which fee was taken');
@@ -270,6 +270,35 @@ test('an older finding is not the new answer: it is named as older, and nobody c
   expect(ps.violations).toEqual([]);
 });
 
+test('a charge whose hold is gone: a person confirms it, and the payment ends without a charge', async ({
+  page,
+}) => {
+  const ps = waiting('charge');
+  ps.requestRead = 'DECLINED';
+  await open(page, ps);
+  await review(page, 'charge-check');
+  await askAndRefresh(page, 'charge-check');
+  // nothing is recorded as charged, and the card is not charged again beside it
+  await expect(panel(page, 'charge-confirm')).toHaveCount(0);
+  await expect(page.locator('[data-action="payment-charge-again"]')).toHaveCount(0);
+  const statement = await review(page, 'charge-hold-confirm');
+  await expect(statement).toContainText('ends this payment without a charge');
+  await expect(statement).toContainText('sign-in from the last 15 minutes');
+  await axe(page);
+  const read = ps.payment(1).intents[0]?.provider_read?.id;
+  await press(page, 'charge-hold-confirm');
+  await expect(page.getByTestId('done')).toContainText('The payment has ended without a charge');
+  await expect(page.getByTestId('payment-state')).toContainText(
+    'No hold on the card, no charge recorded',
+  );
+  expect(posts(ps).at(-1)).toEqual([
+    RECONCILE,
+    { ...BODY, action: 'CONFIRM', provider_read_id: read },
+  ]);
+  expect(ps.payment(1)).toMatchObject({ state: 'AUTH_FAILED', capture: null });
+  expect(ps.violations).toEqual([]);
+});
+
 test('a wrong hold that was charged: refused in words, and the payment stays', async ({ page }) => {
   expectConsoleErrors(REFUSED_STATUS);
   const ps = waiting('hold');
@@ -321,7 +350,7 @@ test('a charge still open, asked again: the older finding is named as older and 
   expect(ps.violations).toEqual([]);
 });
 
-test('a charge the provider did not take: the page says that asking sends it again', async ({
+test('a charge the provider did not take: it is sent again by an action of its own', async ({
   page,
 }) => {
   const ps = waiting('charge');
@@ -339,6 +368,9 @@ test('a charge the provider did not take: the page says that asking sends it aga
   await expect(statement).not.toContainText('nothing is sent again');
   await expect(statement).not.toContainText('This moves no money');
   await axe(page);
+  await press(page, 'ask');
+  await expect(page.getByTestId('done')).toBeVisible();
+  expect(ps.payment(1).intents.map((i) => i.provider_answer.status)).toEqual(['IN_PROGRESS']);
   expect(ps.violations).toEqual([]);
 });
 
@@ -408,5 +440,55 @@ test('an old sign-in: sign in again in place, then the same request once', async
   const sent = ps.requestsTo(/\/reconcile$/);
   expect(sent).toHaveLength(2);
   expect(new Set(sent.map((r) => r.key)).size).toBe(1);
+  expect(ps.violations).toEqual([]);
+});
+
+test('the hold of an ended job that the provider refused to free: checked, then confirmed as gone', async ({
+  page,
+}) => {
+  const ps = new PaymentStub();
+  const { operation_id, amount, asked_at } = stubIntent(1);
+  ps.requestRead = 'DECLINED';
+  ps.payments = [
+    stubPayment(1, {
+      state: 'AUTHORIZED',
+      version: 6,
+      intents: [],
+      hold_release: 'PENDING',
+      hold_release_request: {
+        operation_id,
+        amount,
+        asked_at,
+        resolution: 'RECONCILIATION',
+        resolved_at: '2026-12-21T09:01:00.000Z',
+        reconciliation_item_id: itemId(1),
+        provider_read: null,
+        provider_answer: { status: 'NOT_APPLIED', amount: null, needs_confirmation: false },
+      },
+      reconciliation_items: [stubItem(1, { kind: 'PROVIDER_NOT_APPLIED' })],
+    }),
+  ];
+  await open(page, ps);
+  await expect(panel(page, 'release-check')).toContainText('No staff member has asked');
+  await expect(panel(page, 'release-confirm')).toHaveCount(0);
+  await expect(page.locator('[data-action="payment-capture"]')).toHaveCount(0);
+  await expect(await review(page, 'release-check')).toContainText('nothing is sent again');
+  await askAndRefresh(page, 'release-check');
+  const statement = await review(page, 'release-confirm');
+  await expect(statement).toContainText('the hold of $300.00 is gone');
+  await expect(statement).toContainText('Nothing can be charged on this payment any more');
+  await axe(page);
+  const read = ps.payment(1).hold_release_request?.provider_read?.id;
+  expect(read).toBeDefined();
+  await press(page, 'release-confirm');
+  await expect(page.getByTestId('done')).toContainText('The hold is recorded as freed');
+  await expect(page.getByTestId('payment-state')).toHaveText(
+    'The hold was freed, nothing was charged',
+  );
+  await expect(page.locator('[data-status="OPEN"]')).toHaveCount(0);
+  expect(posts(ps)).toEqual([
+    [RECONCILE, { ...BODY, action: 'READ' }],
+    [RECONCILE, { ...BODY, action: 'CONFIRM', provider_read_id: read }],
+  ]);
   expect(ps.violations).toEqual([]);
 });

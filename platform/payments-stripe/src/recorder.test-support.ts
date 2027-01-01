@@ -17,7 +17,7 @@ export const OBJECTS = JSON.parse(readFileSync(new URL('objects.json', here), 'u
 >;
 export const ERRORS = JSON.parse(readFileSync(new URL('errors.json', here), 'utf8')) as Record<
   string,
-  { readonly status: number; readonly body: unknown }
+  { readonly status: number; readonly body: unknown; readonly requestId?: null }
 >;
 
 /** A fixture object with fields replaced (the copy is deep enough for the shapes used here). */
@@ -36,6 +36,8 @@ export interface SentRequest {
   readonly stripeVersion: string | null;
   readonly authorization: string | null;
   readonly form: Readonly<Record<string, string>>;
+  /** The body of a v2 request, which is JSON (`null` for a v1 request, which is a form). */
+  readonly json: unknown;
 }
 
 export type Reply =
@@ -53,7 +55,7 @@ export const ok = (body: unknown, date?: string): Reply =>
 export const error = (name: string): Reply => {
   const found = ERRORS[name];
   if (found === undefined) throw new Error(`no error fixture ${name}`);
-  return { status: found.status, body: found.body };
+  return found;
 };
 
 function headerOf(headers: unknown, name: string): string | null {
@@ -84,6 +86,7 @@ export function recorder(...replies: Reply[]): {
   const fetchFn = (url: string, init: RequestInit): Promise<Response> => {
     const parsed = new URL(url);
     const body = typeof init.body === 'string' ? init.body : '';
+    const v2 = parsed.pathname.startsWith('/v2/');
     sent.push({
       method: init.method ?? 'GET',
       path: parsed.pathname,
@@ -92,7 +95,8 @@ export function recorder(...replies: Reply[]): {
       idempotencyKey: headerOf(init.headers, 'Idempotency-Key'),
       stripeVersion: headerOf(init.headers, 'Stripe-Version'),
       authorization: headerOf(init.headers, 'Authorization'),
-      form: Object.fromEntries(new URLSearchParams(body).entries()),
+      form: v2 ? {} : Object.fromEntries(new URLSearchParams(body).entries()),
+      json: v2 && body !== '' ? (JSON.parse(body) as unknown) : null,
     });
     const reply = queue.shift();
     if (reply === undefined) return Promise.reject(new Error('recorder: no reply left'));

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { WORKER_ACTOR } from '../diagnosis-actors.js';
 import { ADDRESS } from '../home-api.js';
+import { visitDayHasCome } from '../visit-day.js';
 import type { LoadRecorder } from './measure.js';
 import { type LoadWorld, REPORTS_JOURNEY } from './world.js';
 
@@ -79,14 +80,18 @@ async function submittedCase(
     `${D}/${caseId}/intake-questions`,
     w.owner,
   );
-  for (const { question_key } of questions.data.questions as { question_key: string }[]) {
+  for (const { question_key, section } of questions.data.questions as {
+    question_key: string;
+    section: string;
+  }[]) {
     const answered = await w.step(
       journey,
       'recordIntakeAnswer',
       'POST',
       `${D}/${caseId}/intake-answers`,
       w.owner,
-      { expected_version: version, question_key, answer: 'no' },
+      // the safety statements are confirmed, as in the app; without that a person has to look first
+      { expected_version: version, question_key, answer: section === 'safety' ? true : 'no' },
     );
     version = Number(answered.data.version);
   }
@@ -236,7 +241,9 @@ async function bookAndMatch(
       ends_at: new Date(Date.parse(window.starts_at) + 2 * HOUR).toISOString(),
     },
   );
-  const visit = `/technician/appointments/${(scheduled.data.appointment as { id: string }).id}`;
+  const appointmentId = (scheduled.data.appointment as { id: string }).id;
+  const visit = `/technician/appointments/${appointmentId}`;
+  await visitDayHasCome(w.sql, appointmentId);
   await w.step(j, 'markTechnicianEnRoute', 'POST', `${visit}/en-route`, t);
   await w.step(j, 'markTechnicianArrived', 'POST', `${visit}/arrived`, t);
   const order = await w.until(j, 'the work order of the assignment', async () => {
@@ -410,8 +417,9 @@ async function holdPrice(w: LoadWorld, visit: Visit): Promise<string> {
     undefined,
     'COMMERCE_PAYMENT_ENTRY_UNAVAILABLE',
   );
-  await w.step(j, 'authorizePayment', 'POST', `/payments/${id}/authorize`, w.owner, {
+  await w.step(j, 'authorizePaymentV2', 'POST', `/payments/${id}/authorize/v2`, w.owner, {
     expected_version: version,
+    scope_version_id: await scopeSeen(w, j, visit.workOrderId),
     payment_method_reference: 'pm_load_fixture',
   });
   await reaches(w, j, 'AUTHORIZED', () => true, {
@@ -422,13 +430,25 @@ async function holdPrice(w: LoadWorld, visit: Visit): Promise<string> {
   return id;
 }
 
+/** The approved scope the homeowner reads beside the price before a hold is asked for (G-COM-005-33). */
+async function scopeSeen(
+  w: LoadWorld,
+  journey: Parameters<LoadWorld['step']>[0],
+  workOrderId: string,
+): Promise<string> {
+  const path = `/work-orders/${workOrderId}/scope`;
+  const read = await w.step(journey, 'getCurrentScope', 'GET', path, w.owner);
+  return (read.data.current as { id: string }).id;
+}
+
 /** After the approved scope change the homeowner raises the hold to the new price. */
 async function raiseHold(w: LoadWorld, paymentId: string): Promise<void> {
   const j = JOURNEYS.payment;
   const path = `/payments/${paymentId}`;
   const read = await w.step(j, 'getPayment', 'GET', path, w.owner);
-  await w.step(j, 'adjustAuthorization', 'POST', `${path}/adjust-authorization`, w.owner, {
+  await w.step(j, 'adjustAuthorizationV2', 'POST', `${path}/adjust-authorization/v2`, w.owner, {
     expected_version: read.data.version,
+    scope_version_id: await scopeSeen(w, j, String(read.data.work_order_id)),
   });
   await reaches(
     w,

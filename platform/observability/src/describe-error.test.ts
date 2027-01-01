@@ -55,6 +55,27 @@ describe('describeError (S-10 as amended)', () => {
     expectTypeOf(described).toEqualTypeOf<DescribedError>();
   });
 
+  test('names the refused fields the contract knows and only counts the names a caller made up', () => {
+    const described = (fields: readonly string[], unknownFields: readonly string[]) =>
+      describeError(
+        new AppError(SCOPE_VERSION_CONFLICT, {
+          details: { fields: [...fields], problem: 'P' },
+          unknownFields,
+        }),
+      ).error.details;
+    expect(described(['email', 'made up', 'zip'], ['made up'])).toEqual({
+      fields: ['email', 'zip'],
+      unknown_fields: 1,
+      problem: 'P',
+    });
+    expect(described(['made up', 'other'], ['made up', 'other'])).toEqual({
+      fields: [],
+      unknown_fields: 2,
+      problem: 'P',
+    });
+    expect(described(['email'], [])).toEqual({ fields: ['email'], problem: 'P' });
+  });
+
   test('reports the declared category, never one inferred from the code text', () => {
     expect(describeError(new AppError(PAYMENT_PROVIDER_DOWN)).error.category).toBe('PROVIDER');
     expect(describeError(new AppError(PAYMENT_PROVIDER_DOWN)).error).not.toHaveProperty('details');

@@ -147,7 +147,14 @@ describe('FIX-CON-010: GetContractorPayouts', () => {
     const company = randomUUID();
     await seedPayout(company, 'RELEASED');
     const answer = await app.queries.getContractorPayouts(company);
-    expect(Object.keys(answer).sort()).toEqual(['as_of', 'contractor_id', 'has_more', 'payouts']);
+    expect(Object.keys(answer).sort()).toEqual([
+      'as_of',
+      'contractor_id',
+      'has_more',
+      'pay_waiting',
+      'payouts',
+      'unfinished_jobs',
+    ]);
     expect(Object.keys(answer.payouts[0] ?? {}).sort()).toEqual([
       'amount',
       'payout_id',

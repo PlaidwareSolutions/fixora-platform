@@ -82,6 +82,8 @@ const AUDIT_ACTIONS = Object.freeze([
   'engagement.referral.created',
   'engagement.referral.shared',
   'engagement.referral.attributed',
+  // FIX-VS-010 plan section 12
+  'engagement.notification.delivery-drill',
 ]);
 // the unsubscribe token's purpose claim shares the dotted shape; it is a claim, not an action
 const NOT_ACTIONS = new Set<string>([UNSUBSCRIBE_PURPOSE]);
@@ -107,7 +109,7 @@ describe('FIX-ENG-005: the Engagement audit inventory and the forbidden-content 
   const uow = <T>(work: (tx: Transaction) => Promise<T>) => inContext(() => inTx(work));
   const app = () => world().app;
 
-  test('the inventory: the audit actions the sources write are exactly the 31 this suite proves', () => {
+  test('the inventory: the audit actions the sources write are exactly the 32 this suite proves', () => {
     const found = new Set<string>();
     // G-ENG-005-3: the workflow health gauges share the dotted shape; they are metrics, not actions
     const metrics = new Set(ENGAGEMENT_WORKFLOW_HEALTH_INSTRUMENTS.map(({ name }) => name));
@@ -140,6 +142,9 @@ describe('FIX-ENG-005: the Engagement audit inventory and the forbidden-content 
       'APPOINTMENT_SCHEDULED',
       'SCOPE_CHANGE_REQUESTED',
       'WORK_COMPLETED',
+      'REQUEST_CLOSED_BEFORE_WORK',
+      'HOMEOWNER_QUESTION_ASKED',
+      'PAYEE_SETUP_REQUESTED',
       'PRIVACY_EXPORT_READY',
     ]) {
       const version = await uow(
@@ -419,6 +424,43 @@ describe('FIX-ENG-005: the Engagement audit inventory and the forbidden-content 
       }),
     );
     expect(attribution).toEqual({ outcome: 'ATTRIBUTED' });
+
+    // FIX-VS-010 plan section 12: a staff member makes the test customer's notice fail; that customer
+    // is in `people`, so the scan below proves the drill's three rows and its log line never name them
+    const drilled = person();
+    const drillWorld = newWorld(db, {
+      extra: { deliveryDrill: { environment: 'staging', recipientUserId: drilled } },
+    });
+    const drillRecord = newId();
+    const waiting = await uow((tx) =>
+      drillWorld.app.commands.createNotification(tx, {
+        actor: SENDER,
+        recipientUserId: drilled,
+        notificationType: 'WORK_COMPLETED',
+        channel: 'IN_APP',
+        relatedRecordId: drillRecord,
+        sourceEventId: newId(),
+      }),
+    );
+    await uow((tx) =>
+      drillWorld.app.commands.queueNotification(tx, {
+        actor: SENDER,
+        operationId: newId(),
+        notificationId: waiting.aggregateId,
+      }),
+    );
+    await uow((tx) =>
+      drillWorld.app.commands.failNotificationForDrill(tx, {
+        actor: STAFF,
+        recipientUserId: drilled,
+        notificationType: 'WORK_COMPLETED',
+        relatedRecordId: drillRecord,
+        reasonCode: 'STAGING_RUN_1',
+      }),
+    );
+    const drillLog = JSON.stringify(drillWorld.logs.records);
+    expect(drillLog).toContain('FailNotificationForDrill');
+    expect(drillLog).not.toContain(drilled);
 
     // every row of every actor that may write one
     const rows: AuditEventRow[] = [];

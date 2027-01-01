@@ -25,7 +25,7 @@ describe('the availability views (FIX-CON-008)', () => {
 
   it('says calmly that no windows are set', () => {
     const markup = renderToStaticMarkup(<WindowList windows={[]} />);
-    expect(markup).toContain('No availability windows set.');
+    expect(markup).toContain('No times set yet.');
     expect(markup).not.toContain('role="alert"');
   });
 
@@ -33,7 +33,7 @@ describe('the availability views (FIX-CON-008)', () => {
     const markup = renderToStaticMarkup(
       <WindowList windows={[{ starts_at: 'junk', ends_at: 'junk' }]} />,
     );
-    expect(markup).toContain('Window unreadable');
+    expect(markup).toContain('This time could not be read');
     expect(markup).not.toContain('>junk<');
   });
 

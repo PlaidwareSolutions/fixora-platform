@@ -36,9 +36,9 @@ export const PREFERENCE_WORDS = Object.freeze({
   none: 'Fixora offers you no notification choices now.',
   unreadable: 'Fixora sent your choices in a form this app could not read, so none are shown.',
   stale: 'Fixora could not be reached just now, so these choices may be out of date.',
-  tryAgain: 'Try again',
   inbox: 'Your notifications',
   privacy: 'Privacy and consents',
+  toConsent: 'Go to the Privacy page',
 });
 
 /** The confirm state's heading and explanation (D-20). */
@@ -62,12 +62,11 @@ export function confirmWords(
 export const CHANGE_COPY = Object.freeze({
   recorded: (answer: { readonly topic: string; readonly enabled: boolean }) =>
     `Fixora recorded ${topicName(answer.topic)} as ${answer.enabled ? 'on' : 'off'}.`,
-  conflict: 'Nothing was changed. This page now shows what Fixora holds.',
-  refused:
-    'Fixora did not switch this on, so nothing was changed. This page now shows what Fixora holds.',
-  unreadable:
-    'Fixora answered in a way this app could not read. This page now shows what Fixora holds.',
-  unconfirmed: 'This app could not confirm your change. This page now shows what Fixora holds.',
+  // each is followed by what the page shows since (`withNewest`)
+  conflict: 'Nothing was changed.',
+  refused: 'Fixora did not switch this on, so nothing was changed.',
+  unreadable: 'Fixora answered in a way this app could not read.',
+  unconfirmed: 'This app could not confirm your change.',
   confirmClosed:
     'This choice changed before you confirmed, so nothing was sent. Check it again before you change it.',
 });

@@ -116,6 +116,160 @@ test('an address no area covers is saved and said to be not served; a home chang
   await expect(page.getByTestId('address-not-served')).toBeVisible();
 });
 
+for (const form of ['address', 'numbers'] as const) {
+  test(`${form}: while a home that changed elsewhere is read again, the form says so`, async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    const owner = await signInAs('homeowner');
+    const propertyId = await createPropertyFor(owner, await createHouseholdFor(owner));
+    const item = await furnace(owner, propertyId);
+    await page.goto(
+      form === 'address'
+        ? `/property/address?property=${propertyId}`
+        : `/property/equipment/${item}/edit?property=${propertyId}`,
+    );
+    const field = form === 'address' ? street(page) : page.getByLabel('Model number');
+    await field.fill('2 Corrected Lane');
+    data(
+      await api(owner, 'POST', `/properties/${propertyId}/systems`, {
+        expected_version: (await homeOf(owner, propertyId)).version,
+        category_key: 'plumbing',
+      }),
+      201,
+      'addPropertySystem',
+    );
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(/\/properties\/[^/]+\/twin$/, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.locator('main form button[type="submit"]').click();
+    const why = page.getByRole('status').filter({ hasText: 'Your home changed in the meantime.' });
+    await expect(why).toHaveText('Your home changed in the meantime. Reading it again.');
+    await expect(page.locator('main form button[type="submit"]')).toBeDisabled();
+    await expect(page.getByTestId('reading-again')).toHaveCount(0);
+    await checkAccessibility();
+    release();
+    await expect(page.locator('main [data-state="conflict"]')).toBeVisible();
+    await expect(why).toHaveCount(0);
+    await expect(field).toHaveValue('2 Corrected Lane');
+  });
+}
+
+test('a number saved later is said by the heading that takes the focus, also when the form is gone', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  const owner = await signInAs('homeowner');
+  const householdId = await createHouseholdFor(owner);
+  const propertyId = await createPropertyFor(owner, householdId);
+  const item = await furnace(owner, propertyId);
+  await page.goto(`/property/equipment/${item}?property=${propertyId}`);
+  const form = page.getByTestId('identify-equipment');
+  const said = page.getByTestId('just-saved');
+  const back = page.getByRole('link', { name: 'Back to the equipment list' });
+  // one that fails says nothing of a success
+  const url = /\/equipment\/[^/]+\/identification$/;
+  await page.route(url, (route) => route.abort('failed'));
+  await form.getByLabel('Model number').fill('FX-99');
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(form.locator('section.state')).toBeVisible();
+  await expect(said).toHaveCount(0);
+  await page.unroute(url);
+  // with Enter in the field: the focus is there until it is saved
+  await form.getByLabel('Model number').press('Enter');
+  await expect(said).toHaveText('Model number saved');
+  await expect(said).toBeFocused();
+  await checkAccessibility();
+  // the last one: the form goes away, and the focus stays
+  await form.getByLabel('Serial number').fill('SN-1');
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(said).toHaveText('Serial number saved');
+  await expect(form).toHaveCount(0);
+  await expect(said).toBeFocused();
+
+  // both at once, and somebody who has gone on meanwhile is not called back
+  const second = await createPropertyFor(owner, householdId);
+  const other = await furnace(owner, second);
+  await page.goto(`/property/equipment/${other}?property=${second}`);
+  let release = (): void => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(url, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await form.getByLabel('Model number').fill('FX-1');
+  await form.getByLabel('Serial number').fill('SN-2');
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+  await back.focus();
+  release();
+  await expect(said).toHaveText('Model number and serial number saved');
+  await expect(form).toHaveCount(0);
+  await expect(back).toBeFocused();
+});
+
+test('an item without a number: refused as out of date it can be saved again only with the new version', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  const owner = await signInAs('homeowner');
+  const propertyId = await createPropertyFor(owner, await createHouseholdFor(owner));
+  const item = await furnace(owner, propertyId);
+  await page.goto(`/property/equipment/${item}?property=${propertyId}`);
+  const form = page.getByTestId('identify-equipment');
+  await form.getByLabel('Model number').fill('FX-99');
+  const { version } = await homeOf(owner, propertyId);
+  data(
+    await api(owner, 'POST', `/properties/${propertyId}/systems`, {
+      expected_version: version,
+      category_key: 'plumbing',
+    }),
+    201,
+    'addPropertySystem',
+  );
+  let release = (): void => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(/\/properties\/[^/]+$/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const sent: number[] = [];
+  await page.route(/\/equipment\/[^/]+\/identification$/, (route) => {
+    if (route.request().method() === 'POST')
+      sent.push((route.request().postDataJSON() as { expected_version: number }).expected_version);
+    return route.continue();
+  });
+  const save = form.getByRole('button', { name: 'Save', exact: true });
+  await save.click();
+  await expect(form.getByTestId('changed-reading')).toHaveText(
+    'Your home changed in the meantime. Reading it again.',
+  );
+  await save.evaluate((element: HTMLButtonElement) => {
+    element.click();
+  });
+  await expect(save).toBeDisabled();
+  await checkAccessibility();
+  expect(sent).toEqual([version]);
+  release();
+  await expect(form.locator('[data-state="conflict"]')).toBeVisible();
+  await expect(form.getByTestId('changed-reading')).toHaveText('');
+  await expect(save).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(form.getByLabel('Model number')).toHaveCount(0);
+  expect(sent).toEqual([version, version + 1]);
+});
+
 test('equipment: only what fits the chosen system is offered, and what is chosen first is accepted', async ({
   page,
   signInAs,
@@ -218,11 +372,24 @@ test('equipment: another item from the list, then its numbers are corrected one 
 
   await page.goto(`/property/equipment/${equipmentId}?property=${propertyId}`);
   const edit = page.getByRole('link', { name: 'Correct model and serial number' });
+  // nothing is recorded yet, so there is nothing to correct: the item's own page adds the first number
+  const missing = page.getByTestId('identify-equipment');
+  await expect(missing).toBeVisible();
+  await expect(edit).toHaveCount(0);
+  await missing.getByLabel('Model number').fill('FX-99');
+  await missing.getByRole('button', { name: 'Save', exact: true }).click();
   await edit.click();
   const model = page.getByLabel('Model number');
   const serial = page.getByLabel('Serial number');
   const save = page.getByRole('button', { name: 'Save', exact: true });
-  await expect(model).toHaveValue('');
+  // the item's own page has fields for missing numbers too (FIX-HO-023): the correction page must be open
+  const correction = page.getByRole('heading', {
+    level: 1,
+    name: 'Correct model and serial number',
+  });
+  await expect(correction).toBeVisible();
+  await expect(model).toHaveValue('FX-99');
+  await expect(serial).toHaveValue('');
   await checkAccessibility();
   await save.click();
   await expect(page.getByText('Nothing has changed yet.')).toBeVisible();
@@ -235,6 +402,7 @@ test('equipment: another item from the list, then its numbers are corrected one 
 
   // one number is corrected: one request, for that number only
   await edit.click();
+  await expect(correction).toBeVisible();
   await expect(model).toHaveValue('FX-100');
   await serial.fill('');
   await save.click();
@@ -287,7 +455,7 @@ test('a confirmed number, a person without the right and an archived home are sa
   await page.goto(`/property/address?property=${propertyId}`);
   await street(page).fill('3 Other Lane');
   await page.getByRole('button', { name: 'Save the address' }).click();
-  await expect(page.getByText('Your account cannot change this home.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'You cannot make this change' })).toBeVisible();
   await page.unrouteAll();
 
   data(
@@ -306,6 +474,11 @@ test('a confirmed number, a person without the right and an archived home are sa
     await expect(page.getByRole('heading', { name: 'This home is archived' }), path).toBeVisible();
     await expect(page.locator('main form'), path).toHaveCount(0);
   }
+  // the item stays readable, with nothing that would change it: no missing number, photo or correction
+  await page.goto(`/property/equipment/${equipmentId}?property=${propertyId}`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Equipment details' })).toBeVisible();
+  await expect(page.locator('main form')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Correct model and serial number' })).toHaveCount(0);
   await page.goto(`/property?property=${propertyId}`);
   await expect(page.getByRole('heading', { level: 1, name: 'Your home' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Change the address' })).toHaveCount(0);

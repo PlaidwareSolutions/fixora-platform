@@ -32,10 +32,15 @@ import {
   completeRefund,
   confirmAuthorization,
   confirmAuthorizationAdjustment,
+  confirmAuthorizationReplacement,
   confirmCapture,
+  confirmReplacedHoldRelease,
+  isHoldLapsed,
+  isHoldReplaced,
   latestHold,
   openDispute,
   prepareAuthorizationAdjustment,
+  prepareAuthorizationReplacement,
   preparePayment,
   prepareRefund,
   requestAuthorization,
@@ -264,6 +269,156 @@ describe('D-7: the hold rises when extra work is approved (OD-W6-03)', () => {
         ),
       ),
     ).toEqual({ code: 'TypeError' });
+  });
+});
+
+describe('ADR-0023 RH-11, RH-12: a new hold takes the place of the one that is held', () => {
+  const HELD_1 = { ...authorization(1), providerReference: 'pi_TEST_1' };
+  const HELD_2 = { ...authorization(2, PRICE_2), providerReference: 'pi_TEST_2' };
+  const soon = new Date(HELD_1.authorizedAt.getTime() + 60_000);
+  const lapsed = new Date(HELD_1.authorizedAt.getTime() + HOLD_VALIDITY_MS);
+  const ask = (overrides: Record<string, unknown> = {}) =>
+    prepareAuthorizationReplacement(payment('AUTHORIZED'), {
+      actor: PAYER,
+      authorizations: [HELD_1],
+      approvedPrice: PRICE_2,
+      now: soon,
+      ...overrides,
+    });
+  const confirm = (fact: Record<string, unknown> = {}, overrides: Record<string, unknown> = {}) =>
+    confirmAuthorizationReplacement(payment('AUTHORIZED'), {
+      askedUnder: OPERATION_ID,
+      appliedAt: APPLIED_AT,
+      authorizations: [HELD_1],
+      approvedPrice: PRICE_2,
+      replacedAuthorizationId: AUTH_1,
+      fact: confirmed({
+        subject: 'AUTHORIZATION_REPLACEMENT',
+        amount: PRICE_2.amount,
+        providerReference: 'pi_TEST_2',
+        ...fact,
+      }),
+      ...overrides,
+    });
+  const free = (fact: Record<string, unknown> = {}, overrides: Record<string, unknown> = {}) => {
+    confirmReplacedHoldRelease(payment('AUTHORIZED'), {
+      askedUnder: OPERATION_ID,
+      authorizations: [HELD_1, HELD_2],
+      replacedAuthorizationId: AUTH_1,
+      chargedReference: null,
+      fact: confirmed({
+        subject: 'AUTHORIZATION_RELEASE',
+        amount: PRICE_1.amount,
+        providerReference: 'pi_TEST_1',
+        ...fact,
+      }),
+      ...overrides,
+    });
+  };
+
+  test('the higher approved price is asked for; the payment stays on the hold it has', () => {
+    const asked = ask();
+    expect(asked).toMatchObject({ hold: PRICE_2, replaced: { id: AUTH_1 }, transitions: [] });
+    expect(asked.change).toMatchObject({ from: 'AUTHORIZED', state: 'AUTHORIZED' });
+  });
+
+  test('the same price only once the provider keeps the earlier hold no longer', () => {
+    const same = { approvedPrice: PRICE_1 };
+    const held = { precondition: 'SCOPE_VERSION_ALREADY_HELD' };
+    expect(refusal(() => ask(same))).toMatchObject({ details: held });
+    expect(refusal(() => ask({ ...same, now: new Date(lapsed.getTime() - 1) }))).toMatchObject({
+      details: held,
+    });
+    expect(ask({ ...same, now: lapsed }).hold).toEqual(PRICE_1);
+  });
+
+  test('a lower price is never asked for, also when the hold ran out (OD-COM-003-02)', () => {
+    for (const now of [soon, lapsed]) {
+      expect(
+        refusal(() => ask({ now, approvedPrice: { scopeVersionId: V3, amount: usd(9_999n) } })),
+      ).toMatchObject({ details: { rule: 'HOLD_NOT_RAISED' } });
+    }
+  });
+
+  test('only the payer asks', () => {
+    expect(refusal(() => ask({ actor: STAFF }))).toEqual({ code: 'COMMERCE_ACTOR_NOT_PERMITTED' });
+  });
+
+  test('confirmed: the next hold row, and the hold that is freed for it', () => {
+    expect(applied(confirm())).toMatchObject({
+      authorization: { ...PRICE_2, providerReference: 'pi_TEST_2' },
+      replaced: { id: AUTH_1 },
+      transitions: [],
+      change: { state: 'AUTHORIZED' },
+    });
+    expect(confirm({}, { authorizations: [HELD_1, HELD_2] })).toEqual({
+      outcome: 'ALREADY_APPLIED',
+    });
+  });
+
+  test('the new hold is another object at the provider, or nothing is recorded', () => {
+    expect(refusal(() => confirm({ providerReference: 'pi_TEST_1' }))).toMatchObject({
+      details: { precondition: 'PROVIDER_REFERENCE_MISMATCH' },
+    });
+  });
+
+  test('a fact about a raise, or of another amount, does not confirm it', () => {
+    expect(refusal(() => confirm({ subject: 'AUTHORIZATION_ADJUSTMENT' }))).toMatchObject({
+      code: 'COMMERCE_PROVIDER_FACT_REQUIRED',
+    });
+    expect(refusal(() => confirm({ amount: PRICE_1.amount }))).not.toBeUndefined();
+  });
+
+  test('the hold that was to be replaced must still be the latest one', () => {
+    expect(refusal(() => confirm({}, { replacedAuthorizationId: AUTH_2 }))).toMatchObject({
+      details: { precondition: 'HOLD_NOT_CURRENT' },
+    });
+  });
+
+  test.each([
+    ['nothing was charged: the newest one counts', null, [true, false]],
+    ['the earlier one was charged: the newest one is freed', 'pi_TEST_1', [false, true]],
+    ['the newest one was charged: the earlier one is freed', 'pi_TEST_2', [true, false]],
+  ] as const)('RH-14: which of two holds is freed: %s', (_name, charged, freed) => {
+    const both = [HELD_1, HELD_2];
+    expect([AUTH_1, AUTH_2].map((id) => isHoldReplaced(both, id, charged))).toEqual(freed);
+    // a hold that Fixora does not know is never freed
+    expect(isHoldReplaced([HELD_1], AUTH_2, charged)).toBe(false);
+  });
+
+  test('freed: the replaced hold, whole, and never the one that counts', () => {
+    expect(() => {
+      free();
+    }).not.toThrow();
+    expect(
+      refusal(() => {
+        free({ amount: usd(1n) });
+      }),
+    ).not.toBeUndefined();
+    expect(
+      refusal(() => {
+        free({ providerReference: 'pi_TEST_2' });
+      }),
+    ).toMatchObject({
+      details: { precondition: 'PROVIDER_REFERENCE_MISMATCH' },
+    });
+    expect(
+      refusal(() => {
+        free(
+          { amount: PRICE_2.amount, providerReference: 'pi_TEST_2' },
+          { replacedAuthorizationId: AUTH_2 },
+        );
+      }),
+    ).toMatchObject({ details: { precondition: 'HOLD_NOT_CURRENT' } });
+  });
+
+  test('the new hold starts its own time; a raise does not', () => {
+    const later = new Date(lapsed.getTime() - 60_000);
+    const second = { ...HELD_2, authorizedAt: later };
+    expect(isHoldLapsed([HELD_1, second], lapsed)).toBe(false);
+    expect(isHoldLapsed([HELD_1, { ...second, providerReference: 'pi_TEST_1' }], lapsed)).toBe(
+      true,
+    );
   });
 });
 
@@ -553,19 +708,102 @@ describe('D-10: disputes from the provider, only on a captured payment', () => {
     });
   });
 
-  test('a dispute on a partially refunded payment has no arrow', () => {
-    expect(
-      refusal(() =>
-        openDispute(payment('PARTIALLY_REFUNDED'), {
-          appliedAt: APPLIED_AT,
-          disputes: [],
-          captures: [capture()],
-          amount: usd(1_000n),
-          providerReference: 'dp_TEST_1',
-          fact: confirmed({ subject: 'DISPUTE', amount: usd(1_000n) }),
+  test('a dispute on a partially refunded payment: only for a charge that two people took into the record', () => {
+    const open = (recordedCharge?: boolean) =>
+      openDispute(payment('PARTIALLY_REFUNDED'), {
+        appliedAt: APPLIED_AT,
+        disputes: [],
+        captures: [capture()],
+        amount: usd(1_000n),
+        providerReference: 'dp_TEST_1',
+        fact: confirmed({ subject: 'DISPUTE', amount: usd(1_000n) }),
+        ...(recordedCharge === undefined ? {} : { recordedCharge }),
+      });
+    for (const ordinary of [undefined, false]) {
+      expect(refusal(() => open(ordinary)).code).toBe('COMMERCE_INVALID_STATE_TRANSITION');
+    }
+    expect(applied(open(true)).change).toMatchObject({
+      from: 'PARTIALLY_REFUNDED',
+      state: 'DISPUTED',
+    });
+  });
+
+  test('G-COM-005-16: a refund leaves a disputed payment only with what its ended disputes gave back, and never more than is left', () => {
+    const ask = (
+      amount: bigint,
+      returned?: bigint,
+      asked: readonly ReturnType<typeof refund>[] = [],
+    ) =>
+      prepareRefund(payment('DISPUTED'), {
+        actor: STAFF,
+        captures: [capture()],
+        refunds: asked,
+        amount: usd(amount),
+        requestedAt: NOW,
+        ...(returned === undefined ? {} : { returned: usd(returned) }),
+      });
+    expect(refusal(() => ask(1n)).code).toBe('COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE');
+    expect(ask(10_000n, 0n).refund.amount).toEqual(usd(10_000n));
+    expect(ask(4_000n, 6_000n).refund.amount).toEqual(usd(4_000n));
+    const tooMuch = {
+      code: 'COMMERCE_AMOUNT_NOT_ALLOWED',
+      details: { rule: 'REFUND_EXCEEDS_REFUNDABLE' },
+    };
+    expect(refusal(() => ask(4_001n, 6_000n))).toEqual(tooMuch);
+    expect(refusal(() => ask(1_001n, 6_000n, [refund(usd(3_000n))]))).toEqual(tooMuch);
+  });
+
+  test('G-COM-005-16: the refund of a recorded charge leaves the payment DISPUTED; of another one it does not go through', () => {
+    const asked = refund(usd(10_000n));
+    const complete = (recordedCharge: boolean) =>
+      completeRefund(payment('DISPUTED'), {
+        appliedAt: APPLIED_AT,
+        askedUnder: OPERATION_ID,
+        captures: [capture()],
+        refunds: [asked],
+        refundId: asked.id,
+        fact: confirmed({ subject: 'REFUND', amount: usd(10_000n) }),
+        recordedCharge,
+      });
+    expect(refusal(() => complete(false)).code).toBe('COMMERCE_INVALID_STATE_TRANSITION');
+    expect(applied(complete(true)).change).toMatchObject({ state: 'DISPUTED' });
+  });
+
+  test('G-COM-002-26: two people record a refund beside a dispute; the payment stays DISPUTED, and the whole charge in one step stays blocked', () => {
+    const asked = refund(usd(4_000n));
+    const complete = (
+      amount: bigint,
+      confirmedByTwo: boolean,
+      others: readonly ReturnType<typeof refund>[] = [],
+    ) =>
+      completeRefund(payment('DISPUTED'), {
+        appliedAt: APPLIED_AT,
+        askedUnder: OPERATION_ID,
+        captures: [capture()],
+        refunds: [asked, ...others],
+        refundId: asked.id,
+        fact: confirmed({
+          subject: 'REFUND',
+          amount: usd(amount),
+          askedAmount: usd(4_000n),
         }),
-      ).code,
-    ).toBe('COMMERCE_INVALID_STATE_TRANSITION');
+        confirmer: STAFF,
+        confirmedByTwo,
+      });
+    expect(refusal(() => complete(4_000n, false)).code).toBe('COMMERCE_INVALID_STATE_TRANSITION');
+    expect(applied(complete(4_000n, true))).toMatchObject({
+      change: { state: 'DISPUTED' },
+      transitions: [],
+    });
+    expect(refusal(() => complete(10_000n, true)).details).toMatchObject({
+      precondition: 'FULL_REFUND_FROM_CAPTURED',
+    });
+    // beside one that was recorded before, the rest may follow, as on a partially refunded payment
+    const before = refund(usd(1_000n), 'COMPLETED', REFUND_2);
+    expect(applied(complete(9_000n, true, [before])).change).toMatchObject({ state: 'DISPUTED' });
+    expect(refusal(() => complete(10_001n, true)).details).toMatchObject({
+      rule: 'REFUND_EXCEEDS_REFUNDABLE',
+    });
   });
 
   test('the resolution of an open dispute leaves the payment DISPUTED; a repeated resolution is already applied', () => {

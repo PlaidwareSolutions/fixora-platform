@@ -107,6 +107,7 @@ import { composeServiceHistoryText } from '../composition/service-history.js';
 import { composeWorkOrderEquipment } from '../composition/work-order-equipment.js';
 import {
   createDiagnosisBookingReader,
+  createDiagnosisPropertyAccessAdapter,
   createTradeCatalogAdapter,
 } from '../composition/diagnosis.js';
 import { createBookingAreaReader } from '../composition/booking-area.js';
@@ -118,17 +119,26 @@ import {
   minimumPriceAlert,
   createServicePropertyAccessAdapter,
   createServiceTechnicianAdapter,
+  createServiceTradeAdapter,
 } from '../composition/service-execution.js';
-import { createServiceExecutionWorkOrderCounts } from '@fixora/domain-service-execution';
+import { watchProviderReads } from '../composition/provider-read-alert.js';
+import {
+  createServiceExecutionVisitWork,
+  createServiceExecutionWorkOrderCounts,
+} from '@fixora/domain-service-execution';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
 import { composeContractorJobReport } from '../composition/contractor-job-report.js';
+import { composeBusinessSettingRoutes } from '../composition/business-settings.js';
 import { composeFeatureFlagRoutes, composeFlagCatalog } from '../composition/feature-flags.js';
 import { composeIntelligenceRoutes } from '../composition/intelligence.js';
 import { composeIntelligenceApplication } from '@fixora/domain-intelligence/application';
 import { createEventRedeliveries } from '../composition/event-redeliveries.js';
 import { createPlatformRecordReads } from '../composition/platform-records.js';
 import type { RateLimiter } from '@fixora/platform-security';
-import type { LabelReadingComposition } from '@fixora/domain-diagnosis-ai/application';
+import type {
+  LabelReadingComposition,
+  TradeCatalogPort,
+} from '@fixora/domain-diagnosis-ai/application';
 import { composeWorkOrderLabels } from '../composition/label-reading.js';
 import type { SoleHolderQuery } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
@@ -139,11 +149,13 @@ import {
 import type { ActorResolver } from '../http/actor.js';
 import { createRouter } from '../http/router.js';
 import { type ApiServer, createApiServer } from '../http/server.js';
+import type { FulfillmentRoutesOptions } from '../routes/fulfillment.js';
 import { apiRoutes } from '../routes/index.js';
 import { diagnosisRoutesForTests } from './diagnosis-api.js';
 import {
   type CandidatePoolPort,
   type FulfillmentPolicyPort,
+  type ServiceAddressPort,
   composeFulfillmentApplication,
 } from '@fixora/domain-marketplace-fulfillment/application';
 import {
@@ -152,9 +164,13 @@ import {
   createRegionTimeZoneAdapter,
   createTechnicianIdentityAdapter,
 } from '../composition/fulfillment.js';
+import { createServiceAddressAdapter } from '../composition/customer-disclosure.js';
+import { createAreaTechniciansAdapter } from '../composition/area-technicians.js';
+import { createJobPartiesAdapter } from '../composition/end-visit.js';
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import {
   createServiceExecutionCompletedWork,
+  createServiceExecutionJobRecords,
   createServiceExecutionFacade,
 } from '@fixora/domain-service-execution';
 import {
@@ -163,6 +179,7 @@ import {
   composeServiceApplication,
 } from '@fixora/domain-service-execution/application';
 import type {
+  DeliveryDrillSettings,
   EngagementApplication,
   UnsubscribeLinks,
 } from '@fixora/domain-engagement/application';
@@ -187,10 +204,12 @@ import {
   createCommercePolicyAdapter,
   createOrganizationMembershipAdapter,
   createPaymentPartiesAdapter,
+  createStaffStandingAdapter,
   createPayeeCompanyAdapter,
   createPayoutRiskAdapter,
   createTechnicianWorkAdapter,
   createWorkOrderClaimsAdapter,
+  createWorkRecordsAdapter,
 } from '../composition/commerce.js';
 import { sampleMinimumPricePolicy } from './minimum-price.js';
 import { supplyRoutesForTests } from './supply-api.js';
@@ -564,6 +583,12 @@ export interface StartIdentityApiOptions {
   readonly databaseUrl?: string;
   /** FIX-DIAG-013: a fake label reader and its limits; absent, "not available", as every deployable. */
   readonly labelReading?: LabelReadingComposition;
+  /** FIX-OPSW-005 AC-18: the Diagnosis application with its release gates on; the alpha when absent. */
+  readonly diagnosisRelease?: boolean;
+  /** FIX-OPSW-005 AC-18: Supply's trades as a test scripts them; the real adapter when absent. */
+  readonly diagnosisTradeCatalog?: TradeCatalogPort;
+  /** FIX-OPSW-005 AC-18: Diagnosis without an object store, as a deployment that has none. */
+  readonly diagnosisWithoutStore?: boolean;
   /** FIX-DIAG-013: needed with a label reader, whose routes are counted. */
   readonly rateLimiter?: RateLimiter;
   /** FIX-PLAT-010: the flags the harness declares; none by default, as `FLAG_DEFINITIONS`. */
@@ -604,6 +629,8 @@ export interface StartIdentityApiOptions {
    * as in a real environment: creating an invitation then fails closed.
    */
   readonly organizationInvitationLifetimeMs?: number;
+  /** FIX-ID-010: a test wording for `voice_input`; absent, it is not offered (the shipped state). */
+  readonly voiceInputWordingVersion?: string;
   /** FIX-ID-007: a controllable clock for the identity application (invitation expiry). */
   readonly clock?: () => Date;
   /** FIX-ID-006 Part C: the export storage of the identity application; absent, the export is unavailable (the production default). */
@@ -626,7 +653,17 @@ export interface StartIdentityApiOptions {
    * Fulfillment application's clock (an offer's expiry), the system clock by default. The suite's
    * `declared` must include the Fulfillment and technician compliance definitions.
    */
-  readonly fulfillmentReal?: { readonly clock?: () => Date };
+  readonly fulfillmentReal?: {
+    readonly clock?: () => Date;
+    /** G-FUL-002-1, Q7a: `false` as in Production; a placeholder rule acts by default. */
+    readonly acceptPlaceholderValues?: boolean;
+  };
+  /** OD-W4-09: turns the address for the assigned technician on; the suite may wrap the real port. */
+  readonly serviceAddresses?: (real: ServiceAddressPort) => ServiceAddressPort;
+  /** Wraps the real read of how far the work is, so a suite can make it fail. */
+  readonly workOfRequests?: (
+    real: FulfillmentRoutesOptions['workOfRequests'],
+  ) => FulfillmentRoutesOptions['workOfRequests'];
   /** FIX-OPSW-014: mounts the Operations queue and case streams with these settings; none by default. */
   readonly operationsStream?: StreamSettings;
   /**
@@ -681,6 +718,8 @@ export interface StartIdentityApiOptions {
    * is refused alike.
    */
   readonly engagementUnsubscribeLinks?: UnsubscribeLinks;
+  /** FIX-VS-010 plan section 12: the drill's one test customer; absent, as deployed, it is off. */
+  readonly engagementDeliveryDrill?: DeliveryDrillSettings;
   /**
    * FIX-PROD-004: the file store of the Diagnosis and Supply routes, for a drill over the real
    * adapter; the in-memory one when absent.
@@ -813,6 +852,9 @@ export async function startIdentityApi(
       : { organizationInvitationLifetimeMs: options.organizationInvitationLifetimeMs }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.privacyExport === undefined ? {} : { privacyExport: options.privacyExport }),
+    ...(options.voiceInputWordingVersion === undefined
+      ? {}
+      : { voiceInputWordingVersion: options.voiceInputWordingVersion }),
   });
   // FIX-ID-007: the Supply confirmation on the decision pool, counted and switchable to a failure
   const confirmation = composeOrganizationConfirmation({ decisionDatabase: decision });
@@ -1020,14 +1062,22 @@ export async function startIdentityApi(
   const diagnosis = diagnosisRoutesForTests({
     database: faults,
     ...(options.objectStore === undefined ? {} : { store: options.objectStore }),
+    ...(options.diagnosisWithoutStore === true ? { store: 'none' as const } : {}),
     ...(options.labelReading === undefined ? {} : { labelReading: options.labelReading }),
+    ...(options.diagnosisRelease === true
+      ? { release: { databaseUrl: options.databaseUrl ?? testDatabaseUrl() } }
+      : {}),
     // FIX-DIAG-011 review M-1: the real staff-grant check, as the bootstrap binds it
     staffGrants: application.staffGrants,
     logger,
     telemetry: NOOP_TELEMETRY,
     outbox,
     // FIX-DIAG-010: the production trade-catalog adapter over Supply's facade on the decision pool
-    tradeCatalog: createTradeCatalogAdapter(createMarketplaceSupplyFacade({ database: decision })),
+    tradeCatalog:
+      options.diagnosisTradeCatalog ??
+      createTradeCatalogAdapter(createMarketplaceSupplyFacade({ database: decision })),
+    // the production adapter: a reviewer is independent of the case (A-57)
+    propertyAccess: createDiagnosisPropertyAccessAdapter(identityFacade),
     propertyContext: async (propertyId) => {
       const property = await home.queries.getProperty(propertyId);
       return {
@@ -1145,6 +1195,23 @@ export async function startIdentityApi(
     outbox, // FIX-FUL-004: the same real outbox, so a route's events are validated
     // FIX-FUL-006: the zone port over Home Intelligence on the decision pool, as the bootstrap
     regionTimeZones: zonePort,
+    // OD-W4-09: off as the bootstrap's default; a suite turns it on over the real address
+    ...(options.serviceAddresses === undefined
+      ? {}
+      : {
+          serviceAddresses: options.serviceAddresses(
+            createServiceAddressAdapter(homeOnDecisionPool.queries),
+          ),
+        }),
+    // G-FUL-002-1: as the bootstrap, on the decision pool
+    jobParties: createJobPartiesAdapter(
+      createMarketplaceSupplyFacade({ database: decision }),
+      identityFacade,
+    ),
+    areaTechnicians: createAreaTechniciansAdapter(
+      createMarketplaceSupplyFacade({ database: decision }),
+    ),
+    acceptPlaceholderValues: options.fulfillmentReal?.acceptPlaceholderValues ?? true,
     // FIX-FUL-009 second review item 5: with the real ports the shared wiring is the only wiring
     // (no port replaced after it); without them, the signed-in user's own technician through the
     // real Supply facade over the fault harness (FIX-FUL-002 Part B), and no policy or pool
@@ -1182,6 +1249,11 @@ export async function startIdentityApi(
             fulfillment: createServiceFulfillmentAdapter(serviceFulfillment.lookups),
             technicians: createServiceTechnicianAdapter(serviceSupply),
           }),
+      trades: createServiceTradeAdapter(
+        options.serviceExecution?.portsOnDecisionPool === true
+          ? createMarketplaceSupplyFacade({ database: decision })
+          : serviceSupply,
+      ),
       // OD-SVC-003-04 option D: the production adapter over the real Customer & Identity facade
       propertyAccess: createServicePropertyAccessAdapter(identityFacade),
       ...(options.serviceExecution?.objectStore === undefined
@@ -1252,6 +1324,9 @@ export async function startIdentityApi(
     ...(options.engagementUnsubscribeLinks === undefined
       ? {}
       : { unsubscribeLinks: options.engagementUnsubscribeLinks }),
+    ...(options.engagementDeliveryDrill === undefined
+      ? {}
+      : { deliveryDrill: options.engagementDeliveryDrill }),
     contactFacts: {
       contactFacts(request) {
         contactReads += 1;
@@ -1295,7 +1370,13 @@ export async function startIdentityApi(
             outbox,
             ...(options.commerce.providers === undefined
               ? {}
-              : { providers: options.commerce.providers }),
+              : {
+                  providers: watchProviderReads(options.commerce.providers, {
+                    database: faults,
+                    logger,
+                    telemetry: riskTelemetry,
+                  }),
+                }),
             approvedScope: createApprovedScopeAdapter(serviceFacade),
             parties: createPaymentPartiesAdapter({
               // on the decision pool, as the bootstrap's `fulfillmentForService` (P1): a hold and a
@@ -1305,6 +1386,7 @@ export async function startIdentityApi(
               supply: createMarketplaceSupplyFacade({ database: decision }),
             }),
             memberships: createOrganizationMembershipAdapter(identityFacade),
+            staffStanding: createStaffStandingAdapter(application.staffGrants),
             policy: createCommercePolicyAdapter(
               createTrustRiskFacade({
                 database: decision,
@@ -1331,6 +1413,11 @@ export async function startIdentityApi(
             technicianWork: createTechnicianWorkAdapter({
               supply: createMarketplaceSupplyFacade({ database: decision }),
               completedWork: createServiceExecutionCompletedWork({ database: decision }),
+            }),
+            // FIX-COM-005 box 4: the records a staff charge of a kept hold may name
+            workRecords: createWorkRecordsAdapter({
+              jobRecords: createServiceExecutionJobRecords({ database: decision }),
+              arrivedVisits: (id) => decisionFulfillment.lookups.arrivedVisitsOfAssignment(id),
             }),
           }),
           contractorExists: (contractorId: string) => serviceSupply.contractorExists(contractorId),
@@ -1365,6 +1452,13 @@ export async function startIdentityApi(
           database: faults,
           catalog: composeFlagCatalog(options.flagDefinitions ?? []),
           staffGrants: application.staffGrants,
+        }),
+        // FIX-MGMT-008 Part 2: the business settings, in the suite's environment
+        businessSettings: composeBusinessSettingRoutes({
+          database: faults,
+          staffGrants: application.staffGrants,
+          environment: options.environment ?? 'development',
+          contactTtlMs: 0,
         }),
         // G-PLAT-EVT-REDELIVER-1: the operator's event redelivery requests (the worker delivers)
         eventRedeliveries: {
@@ -1476,6 +1570,9 @@ export async function startIdentityApi(
           activeTechnicianIdsOfUser: activeTechnicianIdsOf(
             createMarketplaceSupplyFacade({ database: faults }),
           ),
+          workOfRequests: (options.workOfRequests ?? ((real) => real))(
+            createServiceExecutionVisitWork({ database: decision }).workOfRequests,
+          ),
           technicianBrief: composeTechnicianBrief({ diagnosis: diagnosis.application, home }),
           // FIX-DIAG-010 (D-9): the production reader, the case and its published result's trade
           diagnosisCase: (caseId, propertyId) =>
@@ -1515,6 +1612,8 @@ export async function startIdentityApi(
         trustRisk: {
           application: risk,
           geography: lookup,
+          activeTrade: (id) =>
+            createMarketplaceSupplyFacade({ database: decision }).activeTradeExists(id),
           isSoleActivePlatformHolder,
           overrideScope: scopeReader,
           incidentWorkOrder: incidentWorkOrderReader,

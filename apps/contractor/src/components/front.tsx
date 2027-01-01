@@ -5,8 +5,8 @@ import { WorkPicture } from './work-picture';
 /** What the app is for, in the words of its own sections. */
 const POINTS = [
   { icon: 'briefcase', title: 'Your jobs', note: 'How many, and how far along' },
-  { icon: 'team', title: 'Your technicians', note: 'Your team and their progress' },
-  { icon: 'shield', title: 'Your paperwork', note: 'Licences, certificates and insurance' },
+  { icon: 'team', title: 'Your technicians', note: 'Who does the jobs, and who is ready' },
+  { icon: 'shield', title: 'Your paperwork', note: 'Licenses, certificates and insurance' },
 ] as const;
 
 /**

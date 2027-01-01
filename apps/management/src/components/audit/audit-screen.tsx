@@ -1,5 +1,6 @@
 'use client';
 
+import { TwiceNote, clockText, twiceText, utcText } from '@fixora/staff-shell';
 import type { AuditEventListResponse, RevealedAuditEventResponse } from '@fixora/api-client';
 import { StateView } from '@fixora/staff-shell';
 import Link from 'next/link';
@@ -18,6 +19,7 @@ import {
   type AuditFilter,
   type AuditFilterDraft,
   NO_FILTER,
+  isUnfiltered,
   actorLink,
   filterOf,
   filterProblems,
@@ -63,8 +65,8 @@ const EMPTY_DRAFT: AuditFilterDraft = Object.freeze({
   beforeLocal: '',
 });
 
-/** The time of day of an entry, to the second, in UTC; its day is the heading over it. */
-const timeOf = (instant: string): string => `${instant.slice(11, 19)} UTC`;
+/** The time of day of an entry, to the second; its day is the heading over it. */
+const timeOf = (instant: string): string => clockText(instant, { seconds: true });
 
 function Summary({ label, value }: { readonly label: string; readonly value: unknown }) {
   return (
@@ -151,7 +153,12 @@ function RevealForm({
   return (
     <>
       {refusal === undefined ? null : (
-        <RefusalNotice id={refusal.id} copy={auditCopy(refusal.id)} reference={refusal.reference} />
+        <RefusalNotice
+          id={refusal.id}
+          copy={auditCopy(refusal.id)}
+          reference={refusal.reference}
+          sent
+        />
       )}
       <Command<RevealedAuditEventResponse, AuditRefusal>
         context={rowContext}
@@ -217,11 +224,13 @@ function Entry({
   const parts = recordedParts(event);
   const area =
     event.resource_type === null
-      ? 'no record'
+      ? undefined
       : (AREA_LABEL[event.resource_type] ?? plainName(event.resource_type));
   return (
     <li data-audit={event.audit_id}>
-      <time dateTime={event.occurred_at}>{timeOf(event.occurred_at)}</time>
+      <time dateTime={event.occurred_at} title={utcText(event.occurred_at)}>
+        {timeOf(event.occurred_at)}
+      </time>
       <div className="row-text">
         <h4 className="row-title">
           {event.action === null ? 'An action not shown' : plainAction(event.action)}
@@ -235,7 +244,7 @@ function Entry({
               Account {shortId(event.actor_id)}
             </Link>
           )}
-          , on {area}
+          {area === undefined ? null : `, on ${area}`}
           {event.resource_id === null ? null : (
             <>
               {' '}
@@ -353,7 +362,9 @@ function AuditList({
       {next === undefined && refusal === undefined ? <Reading>Reading the history.</Reading> : null}
       {next === undefined ? null : events.length === 0 ? (
         <div data-testid="no-entries">
-          <Empty icon="history" title="No entry matches." />
+          <Empty icon="history" title="No entry matches.">
+            {isUnfiltered(filter) ? undefined : 'Change or clear the filter above.'}
+          </Empty>
         </div>
       ) : (
         <div role="group" aria-label="Audit entries, newest first">
@@ -407,12 +418,19 @@ function FilterForm({ onApply }: { readonly onApply: (filter: AuditFilter) => vo
     const problem = problems[key];
     return {
       'aria-invalid': problem === undefined ? undefined : true,
-      'aria-describedby': problem === undefined ? undefined : `filter-${key}-problem`,
+      'aria-describedby':
+        problem !== undefined
+          ? `filter-${key}-problem`
+          : twiceText(draft[key]) === undefined
+            ? undefined
+            : `filter-${key}-twice`,
     } as const;
   };
   const problemOf = (key: 'actorId' | 'fromLocal' | 'beforeLocal') => {
     const problem = problems[key];
-    return problem === undefined ? null : (
+    return problem === undefined ? (
+      <TwiceNote value={draft[key]} id={`filter-${key}-twice`} />
+    ) : (
       <p className="field-error" id={`filter-${key}-problem`}>
         {problem}
       </p>
@@ -505,6 +523,7 @@ export function AuditScreen() {
   const { reporter } = useServices();
   const [filter, setFilter] = useState<AuditFilter>(NO_FILTER);
   const [blocked, setBlocked] = useState<AuditRefusal | undefined>(undefined);
+  const entries = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     reporter.report({ kind: 'funnel', name: 'audit_history_viewed', route: LIST_ROUTE });
@@ -538,7 +557,7 @@ export function AuditScreen() {
     <>
       <ScreenHead
         title="Audit history"
-        lead="Administrative changes as the server recorded them, newest first."
+        lead="The changes and lookups the server recorded, newest first."
         guard="Reading this history is recorded, and so is every reveal."
         aboutTitle="What an entry shows"
         about={
@@ -549,9 +568,18 @@ export function AuditScreen() {
           </p>
         }
       />
-      <FilterForm onApply={setFilter} />
+      <FilterForm
+        onApply={(next) => {
+          setFilter(next);
+          // the answer is below the filter, on a phone out of sight
+          entries.current?.focus({ preventScroll: true });
+          entries.current?.scrollIntoView({ block: 'start' });
+        }}
+      />
       <section aria-labelledby="entries-heading">
-        <h2 id="entries-heading">Entries</h2>
+        <h2 id="entries-heading" ref={entries} tabIndex={-1}>
+          Entries
+        </h2>
         <AuditList
           key={`${filter.area}|${filter.actorId}|${filter.from}|${filter.before}`}
           filter={filter}

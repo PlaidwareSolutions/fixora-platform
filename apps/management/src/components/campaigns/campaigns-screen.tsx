@@ -5,7 +5,7 @@ import type {
   GrowthCampaignListResponse,
   GrowthCampaignSummary,
 } from '@fixora/api-client';
-import { StateView } from '@fixora/staff-shell';
+import { StateView, When } from '@fixora/staff-shell';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
@@ -35,7 +35,6 @@ import {
   CreateCampaignForm,
   CriterionForm,
   MARKETING_OFF_TEXT,
-  at,
 } from './campaign-forms';
 
 /**
@@ -125,8 +124,12 @@ function Campaigns({ first }: { readonly first: GrowthCampaignListResponse }) {
                   <td data-label="State">
                     <span className="chip">{stateWords(campaign.state)}</span>
                   </td>
-                  <td data-label="Since">{at(campaign.state_changed_at)}</td>
-                  <td data-label="Created">{at(campaign.created_at)}</td>
+                  <td data-label="Since">
+                    <When iso={campaign.state_changed_at} none="not yet" />
+                  </td>
+                  <td data-label="Created">
+                    <When iso={campaign.created_at} none="not yet" />
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -214,7 +217,9 @@ function Audiences({
                   <td data-label="Used by a campaign version">
                     {audience.in_use ? 'Yes: it takes no more criteria' : 'No'}
                   </td>
-                  <td data-label="Created">{at(audience.created_at)}</td>
+                  <td data-label="Created">
+                    <When iso={audience.created_at} none="not yet" />
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -300,7 +305,12 @@ export function CampaignsScreen() {
       <p className="notice" data-testid="marketing-off">
         {MARKETING_OFF_TEXT}
       </p>
-      {outcome === undefined ? null : <CampaignOutcomeView outcome={outcome} />}
+      {outcome === undefined ? null : (
+        <CampaignOutcomeView
+          outcome={outcome}
+          reads={{ failed: readRefusal !== undefined, running: reading }}
+        />
+      )}
       {state.phase === 'loading' ? <Reading>Reading the campaigns.</Reading> : null}
       {state.phase === 'failed' ? (
         <RefusalNotice

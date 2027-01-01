@@ -44,6 +44,14 @@ operations:
     - EscalateManualDispatch
     # Amendment 2026-11-24 (FIX-FUL-008)
     - TakeOverServiceRequest
+    # Amendment 2026-12-28 (G-FUL-002-1 step 1)
+    - EndVisitUnderWay
+    # Amendment 2026-12-28 (G-FUL-002-1, Q7a)
+    - RecordHomeownerContact
+    - CloseServiceRequestBeforeWork
+    # Amendment 2026-12-29 (G-ID-009-4, step 1)
+    - AskHomeowner
+    - AnswerHomeownerQuestion
   # Section 8
   queries:
     - GetServiceRequest
@@ -60,6 +68,12 @@ operations:
     - ListCaseServiceRequests
     # Amendment 2026-12-24 (FIX-OPSW-006)
     - GetDispatchRequest
+    # Amendment 2026-12-28 (G-FUL-002-1 step 1)
+    - ListVisitsForStaff
+    # Amendment 2026-12-28 (FIX-COM-005 box 4): the visits of an assignment on which somebody arrived, read by Commerce
+    - GetArrivedVisits
+    # Amendment 2026-12-29: the technicians staff can choose from for a request in manual dispatch
+    - ListTechniciansForRequest
   # Section 16
   jobs:
     - MatchServiceRequest
@@ -84,6 +98,10 @@ publishes:
   - TECHNICIAN_EN_ROUTE
   - TECHNICIAN_ARRIVED
   - MANUAL_DISPATCH_REQUIRED
+  # Amendment 2026-12-28 (G-FUL-002-1, Q7a)
+  - REQUEST_CLOSED_BEFORE_WORK
+  # Amendment 2026-12-30 (G-ID-009-4, part 2)
+  - HOMEOWNER_QUESTION_ASKED
 # Section 10
 consumes:
   - DIAGNOSTIC_RESULT_READY
@@ -95,6 +113,9 @@ consumes:
   # Amendment 2026-11-29 (G-FUL-DEL-1 reporting half; session A's ruling on the round 31 pattern):
   # the held report in the ADR-0017 account-deletion run; erases nothing
   - ACCOUNT_ERASURE_REQUESTED
+  # Amendment 2026-12-28 (FIX-PROD-005 plan section 17): this domain's section of the
+  # person's copy of their data; writes one private file and one audit row
+  - PRIVACY_EXPORT_REQUESTED
 # Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency
 # between domains exists in FIX-REPO-004 (see domains/README.md).
 sync_dependencies:
@@ -154,9 +175,38 @@ ports:
     provider: marketplace-supply
     operation: GetTechnician
     kind: query
+  # nobody works on a job of their own household (the fact Service Execution reads for OD-SVC-003-04)
+  - port: PropertyAccess
+    provider: customer-identity
+    operation: GetPropertyAccess
+    kind: query
   - port: RegionTimeZone
     provider: home-intelligence
     operation: ListMarkets
+    kind: query
+  # G-FUL-002-1 step 1: who has a tie to a job (`JobPartiesPort`), composed by fixora-api only
+  - port: JobPartyTechnicians
+    provider: marketplace-supply
+    operation: GetTechnician
+    kind: query
+  - port: JobPartyHomes
+    provider: customer-identity
+    operation: GetPropertyAccess
+    kind: query
+  - port: JobPartyCompanies
+    provider: customer-identity
+    operation: GetOrganizationMemberships
+    kind: query
+  # the technicians of a trade and area with the name of their company, composed by fixora-api only
+  - port: AreaTechnicians
+    provider: marketplace-supply
+    operation: ListEligibleTechnicians
+    kind: query
+  # OD-W4-09: the address of a job for its assigned technician, composed by fixora-api only where the
+  # switch is on (never in Production)
+  - port: ServiceAddress
+    provider: home-intelligence
+    operation: GetServiceAddressForTechnician
     kind: query
 # Repository & Workspace Specification section 6 and Architecture Constitution section 14; the same
 # for every domain. Per-domain narrowing is not defined by the specifications.

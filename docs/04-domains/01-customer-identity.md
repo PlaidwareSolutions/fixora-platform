@@ -526,3 +526,39 @@ Passkey registration and removal happen at the identity provider, so the API off
 
 - **Section 14, Dependencies.** An internal read, not a published query: `exportSectionState` answers the three contributing domains, inside their own transaction and through a port the worker binds (ADR-0011 S4), whether an export still takes a section: `open`, `ready` or `closed` (failed, expired, unknown, or its person erased). It holds the request row in share mode until that transaction ends, so an erasure waits for a section being recorded and a section recorded after an erasure is refused. It returns no personal data.
 - **Section 16, Background jobs.** `PrivacyExportPreparation` and the cleanup pass call the file store only with no transaction open.
+
+# Amendment 2026-12-28: The issuer of an organization invitation does not accept it (OD-SEC-H-S1-01)
+
+**Recorded by `docs/implementation/OD-SEC-H-S1-01-plan.md` under the founder's decision of 2026-11-10 (round 12).** It adds to section 6 and to the amendment of 2026-11-07; the text above is unchanged and reads together with it.
+
+- **Section 6, Invariants.** Nobody accepts an organization invitation they issued themselves, whatever their role: `AcceptOrganizationInvitation` refuses it with the refusal of an unusable link (`IDENTITY_INVITATION_NOT_VALID`). Nothing is written and the invitation stays open for the person it is meant for. A person who already belongs to the organization is told so, as before.
+
+# Amendment 2026-12-28 (FIX-PROD-005 Part 3: the copy also holds what the person booked)
+
+Content decided under G-PROD-005-3 and OD-W2-08 (recommended option, confirmed by the part-owner on 2026-12-28). Plan: `docs/implementation/FIX-PROD-005-plan.md`, section 17.
+
+- **Section 9, Published canonical events.** `PRIVACY_EXPORT_REQUESTED` v1 is unchanged and is now also consumed by Marketplace Fulfillment and Service Execution. The bundle is complete only with their sections.
+- **In-process read, no route.** The worker's composition asks which homes a person can open now: those a household they belong to has an active grant for, and none unless the account is active. A grant made to a person directly does not count, as in the app's own authorisation (FIX-ID-005 reading R-D). Ids only, read in the asking consumer's transaction.
+
+# Amendment 2026-12-29: The consent to voice input (FIX-ID-010)
+
+**Recorded by the FIX-ID-010 plan (`docs/implementation/FIX-ID-010-plan.md`) under the owner's standing delegation for specification amendments (2026-11-03), after the founder direction of 2026-12-28 and the FD-14 amendment of 2026-12-29. The text above is unchanged; no wording and no founder, legal or commercial value is set.**
+
+- **Section 5, State machines.** The consent machine gains one arrow, for a consent bound to its wording, which is `voice_input` only: `GRANTED -> GRANTED` when `GrantConsent` names another wording version than the effective grant. It appends a record and publishes `CONSENT_GRANTED`, like every other grant. The status and the version are read from one row under the user-row lock. The same version again is a repeat and writes nothing. A grant that names no version never replaces one. `WithdrawConsent` of such a consent records the version of the grant it withdraws. The other five types keep their rules (G-HO-CONSENT-1 stays open for them).
+- **Section 6, Invariants.** `voice_input` can be granted only under the current wording version, which a composition names. No composition names one, and no environment variable can. Withdrawing is always open to whoever granted, also without a role and in a suspended account; a version sent with the withdrawal is ignored.
+- **Section 8, Query Contract.** `GetVoiceInputConsent` (Query, `consent.read`) answers the person's own state: whether it is offered, the current version, and `NOT_GRANTED`, `GRANTED`, `WITHDRAWN` or `OUTDATED`.
+- **Section 8, Query Contract.** `MayUseVoiceInput` (Query, facade only) answers whether a person's speech may be sent now, from current data and never cached: only for an active account whose latest record is a grant of the current wording. A failed read is an error, which the caller treats as no.
+- **Section 9 (two existing events, one more value).** `CONSENT_GRANTED` and `CONSENT_WITHDRAWN` stay at version 1 and accept the value `voice_input`. No new event and no version 2.
+- **Requirements.** FIX-ID-010 implements it. FIX-PLAT-012 asks `MayUseVoiceInput` before every send; FIX-TECH-024 and FIX-HO-024 bring the settings entry of their app.
+
+# Amendment 2026-12-30: A system grant respects an earlier decision on the same home (FIX-ID-004, D9)
+
+**Recorded with the FIX-ID-004 plan (`docs/implementation/FIX-ID-004-plan.md`, section 2.7) under the owner's standing delegation for specification amendments (2026-11-03). The text above is unchanged; no command, route, permission, event or migration is added.**
+
+- **Section 7, `GrantPropertyAccess`.** Called by a registered system actor, it grants access to a household only when no decision about that home and household is recorded. Otherwise it changes nothing and reports no change. Grants of one home to one household are judged one after the other. A privileged person can still grant access at any time.
+
+# Amendment 2026-12-30: who administers a company now (FIX-CON-013 Part 3)
+
+**Recorded with the FIX-CON-013 plan (`docs/implementation/FIX-CON-013-plan.md`) under the owner's standing delegation for specification amendments (2026-11-03). The text above is unchanged; no command, route, permission, event or migration is added.**
+
+- **Section 8, Query Contract.** `ListOrganizationAdministrators` (Query, facade only) answers the accounts that administer one company now, from current data: the administrator role in that company and an active account. User ids only, never a role, a name or a way of contact. Engagement asks it when it writes a notice about the company, and keeps no copy. An unknown company has none.

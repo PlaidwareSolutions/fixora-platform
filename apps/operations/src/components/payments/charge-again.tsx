@@ -37,10 +37,13 @@ export function ChargeAgainForm({
     );
   }
   const shown = formatAmount(amount);
+  const { status } = earlier.provider_answer;
   const said =
-    earlier.provider_answer.status === 'DECLINED'
+    status === 'DECLINED'
       ? 'The provider declined the charge'
-      : 'The provider did not take the charge';
+      : status === 'NOT_ASKED'
+        ? 'Fixora held back and never sent the charge'
+        : 'The provider did not take the charge';
   return (
     <PaymentCommand
       context={context}
@@ -58,6 +61,12 @@ export function ChargeAgainForm({
       <p data-testid="charge-not-made">
         {said} of {when(earlier.asked_at)}. Fixora does not try again by itself.
       </p>
+      {payment.reported_charge?.shown === 'CHARGED' ? (
+        <p data-testid="charge-again-shown">
+          The latest check with the provider showed a charge of this card, so the server refuses
+          another one. Confirm what that check showed first.
+        </p>
+      ) : null}
       <ReasonField id="payment-charge-again" reason={reason} />
     </PaymentCommand>
   );

@@ -16,7 +16,16 @@ import { isRecord } from '@fixora/shared-types';
 import { randomUUID } from 'node:crypto';
 
 import type { CandidatePoolPort } from '../application/ports/candidate-pool.js';
+import type { AreaTechniciansPort } from '../application/ports/area-technicians.js';
+import type { JobPartiesPort } from '../application/ports/job-parties.js';
 import type { RegionTimeZonePort } from '../application/ports/region-time-zone.js';
+import type { ServiceAddressPort } from '../application/ports/service-address.js';
+import {
+  type CustomerDisclosureDto,
+  type CustomerDisclosureInput,
+  type CustomerDisclosureUnavailable,
+  discloseCustomer,
+} from '../application/queries/customer-disclosure.js';
 import type { FulfillmentPolicyPort } from '../application/ports/policy.js';
 import type { TechnicianIdentityPort } from '../application/ports/technician-identity.js';
 import type { TransitionSink } from '../application/ports/transition-sink.js';
@@ -55,6 +64,31 @@ import {
   type AssignTechnicianInput,
   assignTechnician,
 } from '../application/commands/dispatch-commands.js';
+import {
+  type CloseBeforeWorkInput,
+  type RecordHomeownerContactInput,
+  closeServiceRequestBeforeWork,
+  recordHomeownerContact,
+} from '../application/commands/close-before-work-commands.js';
+import {
+  type AnswerHomeownerQuestionInput,
+  type AskHomeownerInput,
+  answerHomeownerQuestion,
+  askHomeowner,
+  openQuestion,
+} from '../application/commands/homeowner-question-commands.js';
+import {
+  type EndVisitUnderWayInput,
+  endVisitUnderWay,
+} from '../application/commands/end-visit-commands.js';
+import {
+  type TechniciansForRequestInput,
+  listTechniciansForRequest,
+} from '../application/queries/technicians-for-request.js';
+import {
+  type VisitsForStaffInput,
+  listVisitsForStaff,
+} from '../application/queries/visits-for-staff.js';
 import {
   type MatchingInput,
   generateMatchCandidates,
@@ -105,6 +139,7 @@ import {
   getJobOffer,
   getMatchCandidates,
   getServiceRequest,
+  type ServiceRequestViewer,
   homeownerAppointmentView,
   technicianAppointmentView,
   getTechnicianEta,
@@ -151,6 +186,11 @@ export {
   schedulingPolicy,
 } from '../policies/scheduling.js';
 export { ELIGIBILITY_FRESHNESS_POLICY_NAME } from '../policies/eligibility-freshness.js';
+export {
+  UNREACHED_HOMEOWNER_POLICY_NAME,
+  contextSchema as unreachedHomeownerContextSchema,
+  unreachedHomeownerPolicy,
+} from '../policies/unreached-homeowner.js';
 export { MATCHING_POLICY_NAME } from '../policies/matching.js';
 // founder round 34 item 4: the approved staff reason lists, for a composition that must check a
 // reason before it reaches these commands (the Operations manual-action takeover)
@@ -166,6 +206,7 @@ export { FULFILLMENT_RULE_ERRORS } from '../domain/errors/fulfillment-rule-error
 export * from '../application/commands/permissions.js';
 export {
   BOOKABLE_CASE_STATUSES,
+  MAX_KNOWN_REQUESTS,
   CANCEL_REASONS_PROVISIONAL,
 } from '../application/commands/request-commands.js';
 export type { CommandResult, UserActor } from '../application/commands/runtime.js';
@@ -244,6 +285,7 @@ export { MATCHING_JOB_KEY, OFFER_EXPIRY_JOB_KEY } from '../application/commands/
 export type {
   AssignmentPage,
   DispatchExceptionDto,
+  DispatchRequestDto,
   HomeownerAppointmentViewer,
   MatchCandidateDto,
   TechnicianAssignmentListDto,
@@ -256,7 +298,21 @@ export {
   type VisitAction,
   type VisitSide,
 } from '../domain/state-machines/visit-allowance.js';
+export type { AreaTechniciansPort } from '../application/ports/area-technicians.js';
+export type { JobPartiesPort } from '../application/ports/job-parties.js';
+export type {
+  EndVisitNextStep,
+  EndVisitUnderWayResult,
+} from '../application/commands/end-visit-commands.js';
+export type {
+  HomeownerContactDto,
+  HomeownerContactResult,
+} from '../application/commands/close-before-work-commands.js';
+export type { TechniciansForRequestDto } from '../application/queries/technicians-for-request.js';
+export type { VisitsForStaffDto } from '../application/queries/visits-for-staff.js';
+export type { AssignmentWork, VisitWork } from '../domain/value-objects/visit-work.js';
 export type { TechnicianIdentityPort } from '../application/ports/technician-identity.js';
+export type { ServiceAddressPort } from '../application/ports/service-address.js';
 export type { RegionTimeZonePort } from '../application/ports/region-time-zone.js';
 export { UNAVAILABLE_TECHNICIAN_IDENTITY } from '../application/ports/technician-identity.js';
 export type {
@@ -287,6 +343,10 @@ export {
  * What a route needs about a request BEFORE its transaction opens (ADR-0011 S5: the resource a
  * permission is checked against, and the geography scope S4 passes in). Never returned to a client.
  */
+export interface HomeownerQuestionFacts {
+  readonly waitsFor: { readonly requesterUserId: string; readonly propertyId: string } | null;
+}
+
 export interface RequestFacts {
   readonly id: string;
   readonly propertyId: string;
@@ -295,6 +355,8 @@ export interface RequestFacts {
   readonly requesterUserId: string;
   readonly serviceRegionId: string | null;
   readonly postalCode: string | null;
+  /** The trade the request was booked for: Supply's code (C-10). */
+  readonly tradeCode: string;
   /** The policy scope stored at the booking (`{ geography }`); `null` when none was stored (G-SVC-006-1). */
   readonly geographyScope: Readonly<Record<string, unknown>> | null;
 }
@@ -338,6 +400,12 @@ export interface AppointmentFacts {
 export interface FulfillmentApplicationDeps {
   /** The request pool, for the route-level lookups; each read runs in its own transaction. */
   readonly database?: Pick<Database, 'transaction'>;
+  /**
+   * Where a refused new visit tells dispatch staff why, in a transaction of its own while the refusing
+   * request transaction is still open: the DECISION pool (ADR-0011 P1), never the request pool.
+   * Absent: it is logged, not recorded.
+   */
+  readonly refusalDatabase?: Pick<Database, 'transaction'>;
   readonly logger: Logger;
   readonly telemetry?: Telemetry;
   /** Absent: every policy-gated command fails closed (no policy, nothing offered). */
@@ -351,6 +419,23 @@ export interface FulfillmentApplicationDeps {
    * booking rule. Absent: every zone is unknown (UTC shown; no booking is offered or accepted).
    */
   readonly regionTimeZones?: RegionTimeZonePort;
+  /**
+   * OD-W4-09 (recommendation A): the address of a job for its assigned technician. Supplied only where
+   * the switch is on. Absent: no address is read and nothing of the customer is told.
+   */
+  readonly serviceAddresses?: ServiceAddressPort;
+  /**
+   * G-FUL-002-1: who has a tie to a job, for `EndVisitUnderWay` and `ListVisitsForStaff`. Absent:
+   * nobody is shown to be independent and no technician's status is known.
+   */
+  readonly jobParties?: JobPartiesPort;
+  /** Who works in the trade and area of a request, for `ListTechniciansForRequest`. Absent: the list is unavailable. */
+  readonly areaTechnicians?: AreaTechniciansPort;
+  /**
+   * G-FUL-002-1, Q7a: `true` where a policy version marked as a placeholder may act (every environment
+   * but Production). Absent: it never does.
+   */
+  readonly acceptPlaceholderValues?: boolean;
   /**
    * The transactional outbox the commands append their canonical events through
    * (`createOutbox({ contracts: loadEventContracts(...) })`). Required unless a test passes its own
@@ -394,6 +479,29 @@ export interface FulfillmentApplication {
       tx: Transaction,
       input: TakeOverServiceRequestInput,
     ) => ReturnType<typeof takeOverServiceRequest>;
+    /** G-FUL-002-1 step 1: staff end a visit on the way or arrived that nobody else can end. */
+    readonly endVisitUnderWay: (
+      tx: Transaction,
+      input: EndVisitUnderWayInput,
+    ) => ReturnType<typeof endVisitUnderWay>;
+    /** G-FUL-002-1, Q7a: staff keep a try to reach the homeowner, and close a job before its work. */
+    readonly recordHomeownerContact: (
+      tx: Transaction,
+      input: RecordHomeownerContactInput,
+    ) => ReturnType<typeof recordHomeownerContact>;
+    readonly closeServiceRequestBeforeWork: (
+      tx: Transaction,
+      input: CloseBeforeWorkInput,
+    ) => ReturnType<typeof closeServiceRequestBeforeWork>;
+    /** G-ID-009-4: staff ask in the app if Fixora should go on looking; the requester says yes. */
+    readonly askHomeowner: (
+      tx: Transaction,
+      input: AskHomeownerInput,
+    ) => ReturnType<typeof askHomeowner>;
+    readonly answerHomeownerQuestion: (
+      tx: Transaction,
+      input: AnswerHomeownerQuestionInput,
+    ) => ReturnType<typeof answerHomeownerQuestion>;
     // Part B
     readonly acceptJobOffer: (
       tx: Transaction,
@@ -450,7 +558,10 @@ export interface FulfillmentApplication {
   };
   /** Each query runs in its own transaction on the request pool (a read route opens none). */
   readonly queries: {
-    readonly getServiceRequest: (id: string) => ReturnType<typeof getServiceRequest>;
+    readonly getServiceRequest: (
+      id: string,
+      viewer?: ServiceRequestViewer,
+    ) => ReturnType<typeof getServiceRequest>;
     readonly getMatchCandidates: (requestId: string) => ReturnType<typeof getMatchCandidates>;
     readonly listMyServiceRequests: (userId: string) => ReturnType<typeof listMyServiceRequests>;
     /** FIX-FUL-006 D-8: the caller's own requests booked from one case (founder round 20, D-9). */
@@ -467,6 +578,14 @@ export interface FulfillmentApplication {
     readonly listOpenDispatchExceptions: () => ReturnType<typeof listOpenDispatchExceptions>;
     /** FIX-OPSW-006: one request in any state, the fields of an exceptions entry (G-OPSW-006-2). */
     readonly getDispatchRequest: (requestId: string) => ReturnType<typeof getDispatchRequest>;
+    /** The technicians staff can choose from for a request in `MANUAL_DISPATCH`; every page is audited. */
+    readonly listTechniciansForRequest: (
+      input: TechniciansForRequestInput,
+    ) => ReturnType<typeof listTechniciansForRequest>;
+    /** G-FUL-002-1 step 1: the live jobs only staff can move on, and the ended visits not checked. */
+    readonly listVisitsForStaff: (
+      input: VisitsForStaffInput,
+    ) => ReturnType<typeof listVisitsForStaff>;
     // Part B: each takes the signed-in user, never a technician id from a body (guard G-10)
     readonly getJobOffer: (userId: string, offerId: string) => ReturnType<typeof getJobOffer>;
     /** FIX-FUL-007 review M1: `scope` names the organizations the caller is authorised in, per technician row. */
@@ -496,6 +615,13 @@ export interface FulfillmentApplication {
       /** The technician row the route already proved for this user (review M3: proved once). */
       proven?: string,
     ) => ReturnType<typeof technicianAppointmentView>;
+    /**
+     * OD-W4-09 (recommendation A): what the assigned technician is told of the customer, with its audit
+     * row; `undefined` whenever nothing is given, whatever the cause.
+     */
+    readonly discloseCustomer: (
+      input: CustomerDisclosureInput,
+    ) => Promise<CustomerDisclosureDto | CustomerDisclosureUnavailable | undefined>;
     /** FIX-FUL-007 D-8: `scope` names the organizations the caller is authorised in, per technician row. */
     readonly listMyAppointments: (
       userId: string,
@@ -512,6 +638,13 @@ export interface FulfillmentApplication {
   readonly lookups: {
     /** `undefined` for an unknown id, a malformed id, or a composition with no database. */
     readonly requestFacts: (id: string) => Promise<RequestFacts | undefined>;
+    /**
+     * G-ID-009-4: whose answer the question of a request waits for, by the rule of the homeowner's own
+     * page; `waitsFor` is `null` when no question is open. `undefined` for an unknown request. Whether
+     * the person still has the home is Customer & Identity's fact: the caller asks there. A malformed id
+     * and a composition with no database reject.
+     */
+    readonly homeownerQuestion: (id: string) => Promise<HomeownerQuestionFacts | undefined>;
     /** The request and property an appointment belongs to, for the homeowner routes' resource check. */
     readonly appointmentFacts: (id: string) => Promise<AppointmentFacts | undefined>;
     /**
@@ -526,6 +659,14 @@ export interface FulfillmentApplication {
     readonly assignmentContext: (
       assignmentId: string,
     ) => Promise<AssignmentContextFacts | undefined>;
+    /**
+     * FIX-COM-005 box 4: the visits of one assignment at which the technician arrived, oldest first, for
+     * the staff member who proposes to charge a kept hold. No address and no person. In its own transaction;
+     * a failed read, a malformed id and a composition with no database reject: never "no visit" (S6).
+     */
+    readonly arrivedVisitsOfAssignment: (
+      assignmentId: string,
+    ) => Promise<readonly { readonly appointmentId: string; readonly arrivedAt: Date }[]>;
     /**
      * FIX-CON-009 (plan D-1, D-2; OD-W5-15 A): how many assignments of the named technician rows are
      * live and how many ended by each reason, for the contractor job report. Which rows belong to a
@@ -554,10 +695,14 @@ type RuntimeDeps = Pick<
   | 'technicians'
   | 'policy'
   | 'pool'
+  | 'refusalDatabase'
   | 'clock'
   | 'newId'
   | 'systemActors'
   | 'regionTimeZones'
+  | 'jobParties'
+  | 'areaTechnicians'
+  | 'acceptPlaceholderValues'
 >;
 
 /** The command runtime over the domain's own repositories and the ports the composition supplies. */
@@ -580,7 +725,11 @@ function createRuntime(deps: RuntimeDeps, sink: TransitionSink): FulfillmentRunt
     pool: deps.pool,
     // FIX-FUL-006: the booking offer and the create command read the region's zone through it
     regionTimeZones: deps.regionTimeZones,
+    jobParties: deps.jobParties,
+    areaTechnicians: deps.areaTechnicians,
+    acceptPlaceholderValues: deps.acceptPlaceholderValues === true,
     transitions: sink,
+    refusals: deps.refusalDatabase,
     systemActors: deps.systemActors,
     logger: deps.logger.child({ domain: 'marketplace-fulfillment' }),
     counter: telemetry.counter(FULFILLMENT_COMMANDS_COUNTER),
@@ -612,6 +761,7 @@ export function composeFulfillmentApplication(
             offers: jobOfferRepository,
             assignments: assignmentRepository,
             appointments: appointmentRepository,
+            attempts: dispatchAttemptRepository,
             decisions: fulfillmentDecisionRepository,
             reschedules: appointmentRescheduleRepository,
           },
@@ -625,6 +775,11 @@ export function composeFulfillmentApplication(
     escalateManualDispatch: (tx, input) => escalateManualDispatch(runtime, tx, input),
     cancelServiceRequest: (tx, input) => cancelServiceRequest(runtime, tx, input),
     takeOverServiceRequest: (tx, input) => takeOverServiceRequest(runtime, tx, input),
+    endVisitUnderWay: (tx, input) => endVisitUnderWay(runtime, tx, input),
+    recordHomeownerContact: (tx, input) => recordHomeownerContact(runtime, tx, input),
+    closeServiceRequestBeforeWork: (tx, input) => closeServiceRequestBeforeWork(runtime, tx, input),
+    askHomeowner: (tx, input) => askHomeowner(runtime, tx, input),
+    answerHomeownerQuestion: (tx, input) => answerHomeownerQuestion(runtime, tx, input),
     acceptJobOffer: (tx, input) => acceptJobOffer(runtime, tx, input),
     declineJobOffer: (tx, input) => declineJobOffer(runtime, tx, input),
     expireJobOffer: (tx, input) => expireJobOffer(runtime, tx, input),
@@ -646,7 +801,7 @@ export function composeFulfillmentApplication(
     return deps.database.transaction(work);
   };
   const queries: FulfillmentApplication['queries'] = Object.freeze({
-    getServiceRequest: (id) => read((tx) => getServiceRequest(runtime, tx, id)),
+    getServiceRequest: (id, viewer) => read((tx) => getServiceRequest(runtime, tx, id, viewer)),
     getMatchCandidates: (requestId) => read((tx) => getMatchCandidates(runtime, tx, requestId)),
     listMyServiceRequests: (userId) => read((tx) => listMyServiceRequests(runtime, tx, userId)),
     listCaseServiceRequests: (diagnosticCaseId, propertyId, userId) =>
@@ -654,6 +809,8 @@ export function composeFulfillmentApplication(
     getBookingOffer: (input) => bookingOffer(runtime, input),
     listOpenDispatchExceptions: () => read((tx) => listOpenDispatchExceptions(runtime, tx)),
     getDispatchRequest: (requestId) => read((tx) => getDispatchRequest(runtime, tx, requestId)),
+    listTechniciansForRequest: (input) => listTechniciansForRequest(runtime, read, input),
+    listVisitsForStaff: (input) => listVisitsForStaff(runtime, read, input),
     getJobOffer: (userId, offerId) => read((tx) => getJobOffer(runtime, tx, userId, offerId)),
     listMyJobOffers: async (userId, scope) => {
       const rows = await authorisedTechnicianRows(runtime, userId, scope);
@@ -684,6 +841,7 @@ export function composeFulfillmentApplication(
         deps.regionTimeZones,
       );
     },
+    discloseCustomer: (input) => discloseCustomer(runtime, read, deps.serviceAddresses, input),
     // the organizations, and (FIX-FUL-008 GAP-1) the caller's standing, are read BEFORE the read
     // transaction opens: no authorizer or Supply call while a Fulfillment connection is held
     listMyAppointments: async (userId, scope) => {
@@ -760,6 +918,32 @@ export function composeFulfillmentApplication(
         });
       });
     },
+    arrivedVisitsOfAssignment: async (assignmentId: string) => {
+      if (deps.database === undefined) {
+        throw new TypeError('arrivedVisitsOfAssignment: no database is composed');
+      }
+      if (!isUuid(assignmentId)) {
+        throw new TypeError('arrivedVisitsOfAssignment: assignmentId must be a lowercase uuid');
+      }
+      return deps.database.transaction(async (tx) => {
+        const assignment = await runtime.assignments.loadAssignment(tx, assignmentId);
+        if (assignment === undefined) return Object.freeze([]);
+        const appointments = await runtime.appointments.listAppointmentsForRequest(
+          tx,
+          assignment.serviceRequestId,
+        );
+        return Object.freeze(
+          appointments
+            .filter((a) => a.assignmentId === assignment.id)
+            .flatMap((a) =>
+              a.arrivedAt === null
+                ? []
+                : [Object.freeze({ appointmentId: a.id, arrivedAt: a.arrivedAt })],
+            )
+            .sort((a, b) => a.arrivedAt.getTime() - b.arrivedAt.getTime()),
+        );
+      });
+    },
     requestFacts: async (id: string) => {
       if (deps.database === undefined || !isUuid(id)) return undefined;
       return deps.database.transaction(async (tx) => {
@@ -773,8 +957,23 @@ export function composeFulfillmentApplication(
               requesterUserId: found.requesterUserId,
               serviceRegionId: found.serviceRegionId,
               postalCode: found.postalCode,
+              tradeCode: found.tradeCode,
               geographyScope: found.geographyScope,
             });
+      });
+    },
+    homeownerQuestion: async (id: string) => {
+      if (deps.database === undefined) throw new TypeError('homeownerQuestion: no database');
+      if (!isUuid(id)) throw new TypeError('homeownerQuestion: id must be a uuid');
+      return deps.database.transaction(async (tx) => {
+        const found = await runtime.requests.loadServiceRequest(tx, id);
+        if (found === undefined) return undefined;
+        const waits = (await openQuestion(runtime, tx, found)) !== undefined;
+        return Object.freeze({
+          waitsFor: waits
+            ? { requesterUserId: found.requesterUserId, propertyId: found.propertyId }
+            : null,
+        });
       });
     },
     appointmentFacts: async (id: string) => {
@@ -850,6 +1049,7 @@ export function createFulfillmentWorker(options: FulfillmentWorkerOptions): Fulf
       offers: jobOfferRepository,
       assignments: assignmentRepository,
       appointments: appointmentRepository,
+      attempts: dispatchAttemptRepository,
       decisions: fulfillmentDecisionRepository,
       reschedules: appointmentRescheduleRepository,
     },
@@ -883,3 +1083,12 @@ export function createFulfillmentWorker(options: FulfillmentWorkerOptions): Fulf
     }),
   });
 }
+
+// FIX-PROD-005 plan section 17: this domain's section of a person's copy of their data
+export {
+  PRIVACY_EXPORT_CONSUMER,
+  PRIVACY_EXPORT_SECTION_FILE,
+  type PrivacyExportSectionDeps,
+  createPrivacyExportConsumer,
+  openOwnRequestIds,
+} from '../application/commands/privacy-export-section.js';

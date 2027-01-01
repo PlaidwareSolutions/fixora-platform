@@ -209,6 +209,7 @@ describe('FIX-FUL-004 AC-01: the Fulfillment events through the transactional ou
       side: 'TECHNICIAN',
     });
 
+    await world.visitDayHasCome(rescheduled.data.appointment.id);
     await inTx((tx) =>
       app.commands.markTechnicianEnRoute(tx, {
         actor: user(t.userId),

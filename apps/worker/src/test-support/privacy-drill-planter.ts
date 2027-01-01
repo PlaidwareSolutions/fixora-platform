@@ -41,6 +41,7 @@ const PERSON_ID = /(^|_)(user_id|actor_id|by|by_id)$/;
 const PROGRAM_TEXT: ReadonlySet<string> = new Set([
   'commerce.customer_payment_profile_references.provider_customer_reference',
   'commerce.disputes.provider_reference',
+  'commerce.not_taken_read_holds.provider_reference',
   'commerce.payee_provider_references.provider_payee_reference',
   'commerce.payment_authorizations.provider_reference',
   'commerce.payment_captures.provider_reference',
@@ -85,6 +86,8 @@ const PROGRAM_TEXT: ReadonlySet<string> = new Set([
   'platform.audit_events.correlation_id',
   'platform.audit_events.request_id',
   'platform.audit_events.resource_type',
+  'platform.business_setting_changes.setting',
+  'platform.business_settings.setting',
   'platform.feature_flags.flag',
   'platform.idempotency_records.idempotency_key',
   'platform.idempotency_records.operation',

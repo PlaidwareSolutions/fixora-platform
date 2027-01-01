@@ -40,6 +40,10 @@ const MONEY_LANE_HANDOFF: Readonly<Record<string, readonly string[]>> = Object.f
     "import type { ChangePrices } from '../../lib/payment/change-price';",
     "import { SENTENCE_ID, ChangePriceStatement, VersionPrice } from '../payment/change-price';",
   ],
+  // FIX-HO-013 plan section 15: one element, handed only the work order's id and outcome
+  'components/service-work/scope-change-screen.tsx': [
+    "import { NextMoneyStep } from '../payment/payment-ask';",
+  ],
 });
 const raw = (f: string): string => readFileSync(f, 'utf8');
 const code = (f: string): string => {
@@ -256,7 +260,7 @@ describe('FIX-HO-011 source scans', () => {
     expect(feedback).toContain('expected_version: request.version');
     expect(feedback).toMatch(/if \(!deps\.online\(\)\) return \{ kind: 'offline' \}/);
     const section = code(resolve(SRC, 'components/service-work/feedback-section.tsx'));
-    expect(section).toContain('useCommandBook(retry)');
+    expect(section).toContain('useCommandBook(reread)');
     expect(section).toContain('sendFeedback(');
     expect(section).not.toMatch(/<textarea|type="text"|defaultChecked/);
     for (const t of [feedback, section]) {

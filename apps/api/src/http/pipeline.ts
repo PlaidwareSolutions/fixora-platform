@@ -71,6 +71,7 @@ import {
 } from './errors.js';
 import { type HeaderGetter, headerGetter } from './headers.js';
 import { type EstablishedRequestContext, establishRequestContext } from './identifiers.js';
+import { EXCLUSIVE_LEASE_DEADLINES } from './lease.js';
 import {
   type CorsLogOutcome,
   type RateLimitLogOutcome,
@@ -92,12 +93,6 @@ import {
   type StreamSettings,
   runStatusStream,
 } from './stream.js';
-
-/**
- * The lease of an `exclusive` route's key, in request deadlines (FIX-DIAG-013): the handler observes
- * the deadline, so only a process that stopped leaves a key to its lease.
- */
-const EXCLUSIVE_LEASE_DEADLINES = 2;
 
 export interface PipelineSettings {
   readonly bodyLimitBytes: number;
@@ -1000,6 +995,13 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
         };
         // FIX-ID-007: a one-time field the handler returned beside the stored data (never stored)
         let once: Readonly<Record<string, JsonValue>> | undefined;
+        // G-COM-002-7: before the transaction and once, however often the unit of work is retried
+        if (route.beforeTransaction !== undefined) {
+          await underDeadline(
+            route.beforeTransaction(Object.freeze({ ...apiRequest })),
+            controller.signal,
+          );
+        }
         // The transaction outlives a deadline: a late success still commits and a retry replays it.
         // FIX-FUL-002: an opted-in route re-runs the WHOLE unit of work in a fresh transaction after a
         // serialization failure and after that code only; whatever a rolled-back attempt gathered is reset

@@ -63,7 +63,7 @@ describe('composeCommerceApplication: the outbox writer and the provider guard',
     ).toBe('OUTBOX');
   });
 
-  test('a test sink composes; the application exposes the seven consumers and the sweep', () => {
+  test('a test sink composes; the application exposes the eight consumers and the sweep', () => {
     const app = composeCommerceApplication({
       database,
       logger,
@@ -78,6 +78,7 @@ describe('composeCommerceApplication: the outbox writer and the provider guard',
       'commerce.claim-opened',
       'commerce.claim-closed',
       'commerce.eligibility-block-created',
+      'commerce.work-order-cancelled',
     ]);
     expect(typeof app.jobs.reconcilePayments).toBe('function');
   });

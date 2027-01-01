@@ -10,6 +10,7 @@ import {
   INTEGRATION_PARTS,
   STAFF_E2E_PACKAGES,
   UsageError,
+  defaultRun,
   e2eAssignmentProblems,
   e2ePlan,
   expand,
@@ -126,8 +127,8 @@ describe('the browser parts', () => {
         .map(({ pkg, extra }) => [pkg, ...extra].join(' ')),
     );
     assert.deepEqual(staff, [
-      [],
       ['@fixora/operations-web --shard=1/2'],
+      [],
       ['@fixora/management-web --shard=1/1'],
       ['@fixora/operations-web --shard=2/2'],
     ]);
@@ -159,7 +160,7 @@ describe('the browser parts', () => {
       e2eAssignmentProblems({
         configProjects: E2E_PROJECTS,
         e2ePackages,
-        parts: { ...E2E_PARTS, 2: { ...E2E_PARTS[2], staff: [] } },
+        parts: { ...E2E_PARTS, 1: { ...E2E_PARTS[1], staff: [] } },
       }),
       [`${ops} does not run exactly once (shards: 2/2)`],
     );
@@ -248,5 +249,34 @@ describe('running a plan', () => {
     assert.equal(main(['integration'], { GITHUB_EVENT_NAME: 'push' }, run), 2);
     assert.equal(main(['integration'], { GITHUB_EVENT_NAME: 'push', CI_SUITE_PART: 'x' }, run), 2);
     assert.equal(main(['other'], {}, run), 2);
+  });
+});
+
+describe('reading what a command prints', () => {
+  test('a list far over 1 MiB (the browser tests) is read whole', () => {
+    const size = 5 * 1024 * 1024;
+    const result = defaultRun(
+      process.execPath,
+      ['-e', `process.stdout.write('x'.repeat(${String(size)}))`],
+      { capture: true },
+    );
+    assert.equal(result.status, 0);
+    assert.equal(result.stdout.length, size);
+  });
+
+  test('a command that fails, or cannot be started, is never read as success', () => {
+    assert.equal(
+      defaultRun(process.execPath, ['-e', 'process.exit(3)'], { capture: true }).status,
+      3,
+    );
+    assert.notEqual(defaultRun('no-such-command-here', [], { capture: true }).status, 0);
+    // cut off, and it ends with 0 all the same
+    const stubborn = `process.on('SIGTERM', () => {});
+      process.stdout.write('x'.repeat(5000), () => setTimeout(() => process.exit(0), 200));`;
+    const cutOff = defaultRun(process.execPath, ['-e', stubborn], {
+      capture: true,
+      maxBuffer: 1000,
+    });
+    assert.notEqual(cutOff.status, 0);
   });
 });

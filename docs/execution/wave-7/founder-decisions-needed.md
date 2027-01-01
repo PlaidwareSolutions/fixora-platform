@@ -619,6 +619,8 @@ Not a founder decision by itself. FIX-HOME-009 records the homeowner's own maint
 
 - **Note 2026-11-29 (FIX-HO-014 H-6/H-8 review, server MINOR-1; lead ruling: keep as built; open point (8) for the owner).** When the independence read of the technician fails (Supply unavailable) while a sign-off or a statement of a problem is possible, `GetServiceOutcome` answers the retryable `SERVICE_PORT_UNAVAILABLE` (Part 2 S6, fail closed), so the creator's completion page shows the shared unavailable state and not the record until Supply answers. The softer option, both `can_sign_off` and `can_report_problem` false on a failed independence read with the record still shown, is not built. Placeholder: as built. `docs/implementation/FIX-HO-014-plan.md` section 11.7.
 
+- **Note 2026-12-28 (the staff list has a screen; G-HO-014-1 points 1 and 2 stay open).** `/ops/complaints` shows the statements to a holder of `work-order.staff-read`, in full (OD-HO-014-01 as decided in round 31). With no handled mark, an entry leaves the list only when the job is closed, and the page says so; a complaint opened from an entry does not remove it. `docs/implementation/FIX-HO-014-plan.md` section 13.
+
 ### OD-HO-014-01 May staff see a homeowner's "report a problem" statement in full by default (owner, with counsel; OD-W8-06 follow-up; raised by the FIX-HO-014 Part 3 review, 2026-11-29)
 
 - **Question.** The staff list of open statements (`ListOpenCustomerConcerns`) shows the homeowner's free text in full. The text may contain contact details or other personal detail the homeowner chose to type. OD-W8-06 A shows identifiers, status and case facts by default and puts addresses, contact details and photos behind an explicit logged reveal. Is the statement a case fact shown in full, or must it be masked with a logged reveal?
@@ -661,6 +663,14 @@ Not a founder decision by itself. FIX-HOME-009 records the homeowner's own maint
 - **Placeholder until decided (fails closed).** The OD-W7-07 placeholder: the completion page is read-only with no sign-off button; the OD-W5-09 audited person path stays the only way to record sign-off.
 - **Note 2026-11-29 (FIX-HO-014 Part 2 built on its branch; not merged).** Server only: key `work-order.signoff` (household owner role) seeded by Customer & Identity migration `0096`, the homeowner path `recordCustomerSignoffAsHomeowner`, `can_sign_off` on `GetServiceOutcome`, and the OD-W7-13 refusal (`SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED`: production serves no statement). The G-HO-014-1 key is not in `0096` (lead ruling 2026-11-29, below under G-HO-014-1). The completion page still offers no sign-off (the client control is a later part); `docs/implementation/FIX-HO-014-plan.md` section 9.
 
+### OD-HO-014-04 Who signs off a job when the homeowner and the technician's company are connected (owner; area: homeowner sign-off; raised by the G-W5-09-1 build, 2026-12-30)
+
+- **Question.** The sign-off says that the household is content with the work. Who says that in this case?
+- **Blocks.** Nothing in the build. The rule for what staff record for a homeowner is a different one and is built (G-W5-09-1, `docs/execution/wave-5/founder-decisions-needed.md`).
+- **Options.** (A) The homeowner, as for every job. (B) Somebody at Fixora who is independent of the job, at the homeowner's instruction (OD-W5-09). (C) Nobody signs off, and a person decides about the company's payout.
+- **Engineering recommendation.** B: the path exists, and no honest job is stuck.
+- **Placeholder until decided.** Unchanged until decided; payouts stay under the release rule, which is not decided (OD-W6-07, FD-10).
+
 ### OD-HO-ADDRESS-1 May the address of a home be changed while a visit there is open (founder; raised by the independent review of the homeowner app, 2026-12-27)
 
 - **Question.** A visit is booked with the address the home had then. May a homeowner still correct the address while that visit is open, and if so, who tells the technician?
@@ -677,6 +687,25 @@ Not a founder decision by itself. FIX-HOME-009 records the homeowner's own maint
 - **Options.** (A) A read of the home's open visits with the arrival window, trade and status, for every member who may read the home. (B) The same for household owners only. (C) Keep as it is.
 - **Engineering recommendation.** A, without price, scope or technician identity (OD-SVC-006-03 keeps the price with the creator).
 - **Placeholder until decided.** C: the calendar shows the caller's own visits and says that visits booked by others in the household are not shown.
+
+### G-HO-BOOKING-1 Two members of one household can each book the same problem unaware of the other (lead; found while building the rule for open requests, 2026-12-29)
+
+- **Question.** A booking is refused while the caller has an open request for the same problem that they were not shown. A request that another member of the household made is not counted, because no read shows it to them (G-HO-CALENDAR-1). May the refusal say that somebody else in the home has already asked for a technician?
+- **Why.** Two technicians could come for one problem. Saying so tells one member what another one did, the same privacy choice as G-HO-CALENDAR-1.
+- **Blocks.** Nothing.
+- **Options.** (A) Decide it together with G-HO-CALENDAR-1 and count every open request that the caller may read. (B) Say only that the home already has a request, without who made it. (C) Keep as it is.
+- **Engineering recommendation.** A.
+- **Placeholder until decided.** C.
+
+### G-HO-NOTICE-1 A notice in the signed-in inbox could say what happened (founder with counsel; raised by the walk through the homeowner app, 2026-12-29)
+
+- **Question.** Every notice in the inbox may read "An update from Fixora. You have an update in Fixora." May a notice in the signed-in inbox say what it is about, for example that a diagnosis result is ready or that a time was set for a visit?
+- **Why.** With the neutral text a person has to open each notice to learn what it is about. The neutral text is the recorded placeholder of OD-W7-13, which binds in-app notices too (FIX-HO-017, business rules). Only the founder can change it, with counsel's answer.
+- **Blocks.** Nothing.
+- **Options.** (A) Keep the neutral text. (B) More specific words as new template versions, approved like every template. The app goes on showing the server's words, so release gate R-9 still covers them. (C) The app replaces the neutral text with words of its own. Those words would not pass through R-9.
+- **What the words would have to respect (B).** A notice is often read late, so its sentence must still be true then. Cases to check: the copy of a person's data has expired; the visit was cancelled or moved since; the change to the work was already answered; the completed work is one page further than the page that "Open" leads to; a technician was assigned to a request that has ended since.
+- **Engineering recommendation.** B, once counsel has answered OD-W7-13. Not C.
+- **Placeholder until decided.** A.
 
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 

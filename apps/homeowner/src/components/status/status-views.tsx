@@ -6,6 +6,7 @@ import { intakeUrl } from '../../lib/diagnose/flow';
 import { ROUTES } from '../../lib/routes';
 import { viewOf } from '../../lib/status/steps';
 import { ResultLink } from '../result/result-link';
+import { TryAgain } from '../try-again';
 
 /**
  * The views of the progress screen (FIX-HO-006 D6, D10). **Every title and sentence about a step,
@@ -20,10 +21,7 @@ type Status = AnalysisStatusResponse;
 export function StaleNotice({ onRetry }: { readonly onRetry: () => void }) {
   return (
     <p data-testid="status-stale" className="stale">
-      This may be out of date.{' '}
-      <button type="button" className="secondary" onClick={onRetry}>
-        Try again
-      </button>
+      This may be out of date. <TryAgain inRegion onRetry={onRetry} />
     </p>
   );
 }
@@ -74,7 +72,10 @@ function StuckAndTurnaround({ data }: { readonly data: Status }) {
     <>
       {data.stuck && data.stuck_notice !== null ? (
         <p data-testid="status-stuck">
-          {data.stuck_notice} <Link href={ROUTES.support}>Get help</Link>
+          {data.stuck_notice}{' '}
+          <Link className="in-text" href={ROUTES.support}>
+            Get help
+          </Link>
         </p>
       ) : null}
       {data.turnaround_notice === null ? null : (
@@ -118,12 +119,9 @@ export function NeutralView({ onRetry }: { readonly onRetry: () => void }) {
     <section className="card narrow" data-testid="status-neutral">
       <span className="icon-chip" data-icon="help" aria-hidden="true" />
       <h1>Progress</h1>
-      <p>We could not show where this case is.</p>
+      <p>We could not show your progress.</p>
       <p className="actions">
-        <button className="secondary" type="button" onClick={onRetry}>
-          Try again
-        </button>{' '}
-        <Link href={ROUTES.support}>Get help</Link>
+        <TryAgain onRetry={onRetry} /> <Link href={ROUTES.support}>Get help</Link>
       </p>
     </section>
   );

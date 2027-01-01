@@ -8,7 +8,7 @@ export {
   WEB_ORIGIN,
 } from './ports.js';
 export { CONTRACTOR_ORIGIN } from './contractor.js';
-export { OPERATIONS_ORIGIN, startStaffProvider } from './operations.js';
+export { MANAGEMENT_ORIGIN, OPERATIONS_ORIGIN, startStaffProvider } from './operations.js';
 export type { StaffProvider } from './operations.js';
 export { HOMEOWNER_ENV, TECHNICIAN_ENV, webServers } from './servers.js';
 export type { WebServerEntry } from './servers.js';
@@ -26,6 +26,8 @@ export {
   failProvider,
   mintPrincipal,
   renewPrincipal,
+  SAFETY_QUESTION,
+  askSafetyQuestion,
   scriptSafety,
   restoreProvider,
   rowsByCorrelation,
@@ -58,6 +60,7 @@ export type { ApiAnswer } from './home-fixtures.js';
 export {
   GUIDANCE,
   allowedInReview,
+  answerSafetyQuestions,
   concludedCase,
   finishReview,
   readyCase,
@@ -91,6 +94,7 @@ export {
   seedOffers,
   seedVisit,
   staffAssign,
+  visitDayHasCome,
 } from './fulfillment-fixtures.js';
 export type {
   FulfillmentJob,
@@ -116,4 +120,17 @@ export {
   servesMalformedOnPurpose,
   takeContractViolations,
 } from './contract-mocks.js';
-export { answerNextPayment, holdsAsked, raisesAsked } from './payment-fixtures.js';
+export { partnerState, setPartnerLane, setPartnerMode } from './partner-fixtures.js';
+export {
+  activateCommerceFixtures,
+  answerNextPayment,
+  holdsAsked,
+  moneySent,
+  newHoldsAsked,
+  raisesAsked,
+  reportPayoutPaid,
+  retireCommerceFixtures,
+  runPayoutJob,
+  setCommerceConsumers,
+} from './payment-fixtures.js';
+export { cardFields } from './card-fields.js';

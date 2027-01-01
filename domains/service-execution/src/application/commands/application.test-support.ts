@@ -82,6 +82,9 @@ export interface World {
    */
   readonly propertyAccess: Map<string, string[]>;
   failPropertyAccess: boolean;
+  /** The companies each user is an active member of, in the same stand-in. */
+  readonly memberships: Map<string, string[]>;
+  failMemberships: boolean;
   failFulfillment: boolean;
   failTechnicians: boolean;
   /** FIX-SVC-005 review M1: technician rows Supply knows that no user has claimed. */
@@ -215,6 +218,8 @@ export function newWorld(store: TestStore): World {
     closeReasons: null,
     propertyAccess: new Map(),
     failPropertyAccess: false,
+    memberships: new Map(),
+    failMemberships: false,
     failFulfillment: false,
     failTechnicians: false,
     unclaimedTechnicians: new Set(),
@@ -395,6 +400,10 @@ export function composeFor(
         world.failPropertyAccess
           ? Promise.reject(new Error('Customer & Identity unreachable'))
           : Promise.resolve([...(world.propertyAccess.get(userId) ?? [])]),
+      organizationIdsOfUser: (userId: string) =>
+        world.failMemberships
+          ? Promise.reject(new Error('Customer & Identity unreachable'))
+          : Promise.resolve([...(world.memberships.get(userId) ?? [])]),
     },
     ...(options.store === false ? {} : { objectStore: world.store }),
     evidenceLimits: options.limits === false ? null : LIMITS,
@@ -438,6 +447,7 @@ function withMinimumPrice(world: World, inner: ServicePolicyPort): ServicePolicy
               {
                 policyVersion: `v${String(world.minimumPolicyVersion)}`,
                 values: { ...world.minimumPrice },
+                scope: { levels: 0, trade: false },
               },
             ],
       ),
@@ -490,6 +500,7 @@ export function seedAssignment(
     propertyId: party.propertyId,
     requesterUserId: party.homeownerUserId,
     geography: { country: 'US', state: 'US-TX' },
+    tradeCode: 'PLUMBING',
   });
   const access = world.propertyAccess.get(party.homeownerUserId) ?? [];
   world.propertyAccess.set(party.homeownerUserId, [...access, party.propertyId]);

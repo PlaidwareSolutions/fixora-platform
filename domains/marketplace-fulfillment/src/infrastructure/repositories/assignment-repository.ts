@@ -147,6 +147,22 @@ export function createAssignmentRepository(): AssignmentRepository {
       return row === undefined ? undefined : toAssignment(row);
     },
 
+    async listTechniciansTakenOff(tx: Transaction, serviceRequestId) {
+      const operation = 'listTechniciansTakenOff';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(serviceRequestId), operation, 'serviceRequestId', 'a lowercase uuid');
+      // the live assignment first, then the last one that ended
+      const { rows } = await tx.query<{ technician_id: string }>(
+        `SELECT latest.technician_id FROM (
+           SELECT DISTINCT ON (technician_id) technician_id, end_reason
+           FROM fulfillment.assignments WHERE service_request_id = $1
+           ORDER BY technician_id, ended_at DESC NULLS FIRST, assigned_at DESC, id DESC
+         ) latest WHERE latest.end_reason = 'STAFF_TAKEOVER'`,
+        [serviceRequestId],
+      );
+      return new Set(rows.map((row) => row.technician_id));
+    },
+
     async loadAssignments(tx: Transaction, ids) {
       const operation = 'loadAssignments';
       assertTransaction(tx, operation);

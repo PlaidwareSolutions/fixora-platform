@@ -1,4 +1,8 @@
-import type { PropertyResponse, PropertyTwinResponse } from '@fixora/api-client';
+import type {
+  PropertyResponse,
+  PropertyTwinResponse,
+  WaitlistEntryResponse,
+} from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 
@@ -142,7 +146,7 @@ describe('the created view and the access states (AC-01, AC-11, AC-14)', () => {
   it('offers no service action for an unserved area', () => {
     const markup = view(null, 'ready');
     expect(markup).toContain('does not serve this area yet');
-    expect(markup).not.toContain('Market</dt>');
+    expect(markup).not.toContain('Area</dt>');
   });
 });
 
@@ -171,6 +175,26 @@ describe('the equipment step (AC-07, AC-12)', () => {
     expect(markup).not.toContain('Add equipment</button>');
     expect(markup).toContain('Skip for now');
     expect(markup).not.toMatch(/brand|age of/i);
+  });
+  it('says what was just added in a heading that takes the focus, also before the home is read again', () => {
+    const view = (justAdded?: string) =>
+      html(
+        <EquipmentStepView
+          twin={twin(0)}
+          values={values}
+          errors={{}}
+          busy={false}
+          onChange={noop}
+          onAddSystem={noop}
+          onAddEquipment={noop}
+          onFinish={noop}
+          justAdded={justAdded}
+        />,
+      );
+    expect(view('System added: Plumbing')).toMatch(
+      /Added so far<\/h2><h3 tabindex="-1"[^>]*>System added: Plumbing<\/h3>/,
+    );
+    expect(view()).not.toContain('Added so far');
   });
   it('offers the equipment form and Finish once a system exists', () => {
     const markup = html(
@@ -203,7 +227,7 @@ describe('the equipment step (AC-07, AC-12)', () => {
 describe('the confirmation', () => {
   it('shows the status the server returned and links to the dashboard', () => {
     const markup = html(<DoneView twin={twin(1)} />);
-    expect(markup).toContain('Saved as a draft');
+    expect(markup).toContain('>Saved</dd>');
     expect(markup).not.toContain('>DRAFT<');
     expect(markup).toContain('href="/property?property=');
     expect(markup).toContain('Plumbing');
@@ -246,6 +270,25 @@ describe('the waitlist view (AC-04, AC-12)', () => {
     expect(markup).toContain('Leave the waitlist');
     expect(markup).toContain('Withdraw my consent');
     expect(markup).toContain(PLACEHOLDER);
+  });
+  it('says that a ZIP code was left only when the list no longer holds it, under any entry', () => {
+    const entry = { waitlist_entry_id: 'w1', postal_code: '99799' } as WaitlistEntryResponse;
+    const view = (entries: readonly WaitlistEntryResponse[]) =>
+      html(
+        <WaitlistView
+          entries={entries}
+          consentGranted
+          busy={false}
+          done={{ kind: 'left', zip: '99799' }}
+          onLeave={noop}
+          onWithdraw={noop}
+        />,
+      );
+    expect(view([])).toMatch(/<p tabindex="-1"[^>]*>You are no longer on the waitlist for ZIP/);
+    expect(view([entry])).not.toContain('You are no longer on the waitlist');
+    const again = { ...entry, waitlist_entry_id: 'w2' };
+    expect(view([again])).not.toContain('You are no longer on the waitlist');
+    expect(view([{ ...again, postal_code: '99798' }])).toContain('You are no longer on');
   });
   it('says so when there are no entries and offers no withdraw without consent', () => {
     const markup = html(

@@ -75,6 +75,8 @@ operations:
     - ListOpenCustomerConcerns
     # Amendment 2026-12-02 (FIX-TECH-022 D-3): the technician's read of the work tasks
     - GetWorkTasks
+    # Amendment 2026-12-28 (FIX-COM-005 box 4): the photos and parts of a job, read by Commerce
+    - GetJobRecords
   # Section 16
   jobs:
     - CompletionEvidenceValidation
@@ -100,15 +102,25 @@ publishes:
   - WORK_ORDER_CLOSED
   # Amendment 2026-12-24 (G-COM-004-1 step 1): every path into CANCELLED
   - WORK_ORDER_CANCELLED
+  # Amendment 2026-12-28 (G-FUL-002-1 step 3): started work that stopped before it was completed
+  - WORK_STOPPED_UNFINISHED
+  - WORK_COMPLETED_IN_ENDED_VISIT
 # Section 10
 consumes:
   - TECHNICIAN_ASSIGNED
   - TECHNICIAN_ARRIVED
+  # Amendment 2026-12-28 (G-FUL-002-1 step 3): either can be the later half of "work had started and
+  # its assignment has ended"; WORK_STARTED is this domain's own event
+  - APPOINTMENT_CANCELLED
+  - WORK_STARTED
   - PAYMENT_AUTHORIZED
   - CLAIM_OPENED
   # Amendment 2026-11-29 (G-SVC-DEL-1, founder round 31): the held report in the ADR-0017
   # account-deletion run; erases nothing
   - ACCOUNT_ERASURE_REQUESTED
+  # Amendment 2026-12-28 (FIX-PROD-005 plan section 17): this domain's section of the
+  # person's copy of their data; writes one private file and one audit row
+  - PRIVACY_EXPORT_REQUESTED
 # Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency
 # between domains exists in FIX-REPO-004 (see domains/README.md).
 sync_dependencies:

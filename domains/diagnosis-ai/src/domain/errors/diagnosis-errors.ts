@@ -756,7 +756,7 @@ export const DIAGNOSIS_AI_ROLLOUT_ERRORS = Object.freeze([
 const labelError = (
   code: string,
   category: 'VALIDATION' | 'POLICY' | 'PROVIDER' | 'INTERNAL',
-  status: 403 | 422 | 502 | 503,
+  status: 403 | 422 | 429 | 502 | 503,
   retryable: boolean,
   message: string,
 ) => defineError({ code, category, status, retryable, message, owner: 'FIX-DIAG-013' });
@@ -778,7 +778,18 @@ export const DIAGNOSIS_LABEL_PURPOSE_NOT_PERMITTED = labelError(
   'Labels cannot be read from a photo for this purpose. Type the details instead.',
 );
 /**
- * The relation, the consent or the cost record could not be read or written, or as many reads as this
+ * One of the day's limits is reached: this person's, this home's, or the reads or the money of the whole
+ * environment. Which one is measured, never answered. Nothing was sent.
+ */
+export const DIAGNOSIS_LABEL_DAY_LIMIT_REACHED = labelError(
+  'DIAGNOSIS_LABEL_DAY_LIMIT_REACHED',
+  'POLICY',
+  429,
+  false,
+  'No more labels can be read from photos for now. Type the details, or try again in a day.',
+);
+/**
+ * The relation, the consent, a count or the cost record could not be read or written, or as many reads as this
  * process may run at once are running: fail closed, nothing was sent (ADR-0011 S6).
  */
 export const DIAGNOSIS_LABEL_CHECK_UNAVAILABLE = labelError(
@@ -786,7 +797,7 @@ export const DIAGNOSIS_LABEL_CHECK_UNAVAILABLE = labelError(
   'INTERNAL',
   503,
   true,
-  'The label could not be read right now. Try again.',
+  'The label could not be read right now. Type the details, or try again later.',
 );
 /** `details.reason` is `EMPTY`, `TOO_LARGE` or `NOT_A_PHOTO`; nothing was sent. */
 export const DIAGNOSIS_LABEL_PHOTO_REFUSED = labelError(
@@ -812,6 +823,7 @@ export const DIAGNOSIS_LABEL_READ_FAILED = labelError(
 export const DIAGNOSIS_LABEL_ERRORS = Object.freeze([
   DIAGNOSIS_LABEL_READING_NOT_AVAILABLE,
   DIAGNOSIS_LABEL_PURPOSE_NOT_PERMITTED,
+  DIAGNOSIS_LABEL_DAY_LIMIT_REACHED,
   DIAGNOSIS_LABEL_CHECK_UNAVAILABLE,
   DIAGNOSIS_LABEL_PHOTO_REFUSED,
   DIAGNOSIS_LABEL_READ_FAILED,

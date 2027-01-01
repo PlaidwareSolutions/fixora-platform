@@ -23,9 +23,10 @@
  * on `chromium` in the config only so that `chromium`'s fail-closed specs run before the technician
  * specs activate fixture policies on the ONE shared database; with sharding a dependency would run
  * in full in every part, and on a part's own database there is nothing to order. Part 3
- * also runs the management browser suite, and parts 2 and 4 half each of the operations suite
- * (2026-12-26: both suites sat in part 2, which took 19 to 26 min against 7 to 13 for the others and
- * hit the 30 min limit on a slow runner; the whole operations suite in part 4 still took 22 min).
+ * also runs the management browser suite, and parts 1 and 4 half each of the operations suite
+ * (2026-12-26: both suites sat in part 2, which hit the 30 min limit on a slow runner; the whole
+ * operations suite in part 4 still took 22 min. 2026-12-29: part 2 with one half took 27 min and hit
+ * the limit again, against 11 to 14 min of part 1, whose half of `chromium` is the shorter one).
  * Before anything runs, every part checks that the
  * config's projects and the packages with a `test:e2e` script are exactly the ones assigned here,
  * so a new project or suite fails CI until it is given a part, instead of silently not running.
@@ -55,13 +56,13 @@ export const STAFF_E2E_PACKAGES = Object.freeze([
 ]);
 /** The browser parts: the projects of the main config each runs, its shard, and the staff suites. */
 export const E2E_PARTS = Object.freeze({
-  1: Object.freeze({ projects: ['chromium', 'pwa'], shard: '1/2', noDeps: false, staff: [] }),
-  2: Object.freeze({
+  1: Object.freeze({
     projects: ['chromium', 'pwa'],
-    shard: '2/2',
+    shard: '1/2',
     noDeps: false,
     staff: [{ pkg: '@fixora/operations-web', shard: '1/2' }],
   }),
+  2: Object.freeze({ projects: ['chromium', 'pwa'], shard: '2/2', noDeps: false, staff: [] }),
   3: Object.freeze({
     projects: ['technician', 'technician-pwa'],
     shard: '1/2',
@@ -282,11 +283,20 @@ export function expand(command, dependenciesOf) {
   ];
 }
 
-function defaultRun(cmd, args, { capture = false } = {}) {
+/** Node stops a captured command at 1 MiB unless told otherwise; the list of browser tests is longer. */
+const CAPTURE_MAX_BYTES = 64 * 1024 * 1024;
+
+export function defaultRun(cmd, args, { capture = false, maxBuffer = CAPTURE_MAX_BYTES } = {}) {
   const result = spawnSync(cmd, args, {
     stdio: capture ? ['ignore', 'pipe', 'inherit'] : 'inherit',
     encoding: 'utf8',
+    maxBuffer,
   });
+  // a command cut off or never started: say why, and never pass on a 0 it may have ended with anyway
+  if (result.error !== undefined) {
+    console.error(`ci-suites ${cmd}: ${result.error.message}`);
+    return { status: result.status || 1, stdout: result.stdout ?? '' };
+  }
   return { status: result.status ?? 1, stdout: result.stdout ?? '' };
 }
 

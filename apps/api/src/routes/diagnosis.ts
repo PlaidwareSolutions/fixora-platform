@@ -96,6 +96,8 @@ export interface WorkOrderLabelFacts {
   readonly isAssignedTechnician: (userId: string, workOrderId: string) => Promise<boolean>;
   /** The homeowner who made the request, whose media capture consent covers the photo. */
   readonly homeownerOf: (workOrderId: string) => Promise<string | undefined>;
+  /** The home the work is at, whose reads of the day are counted. */
+  readonly propertyOf: (workOrderId: string) => Promise<string | undefined>;
 }
 
 /** The rate-limit bucket of a label read, both purposes together (FIX-SEC-002 D12). */
@@ -148,8 +150,11 @@ const MEDIA_ERRORS: readonly ErrorDefinition[] = Object.freeze([
   error('DIAGNOSIS_WRITE_REJECTED'),
 ]);
 
-function requestInvalid(fields: readonly string[]): AppError {
-  return new AppError(REQUEST_INVALID, { details: { fields: [...fields] } });
+function requestInvalid(
+  fields: readonly string[],
+  unknownFields: readonly string[] = [],
+): AppError {
+  return new AppError(REQUEST_INVALID, { details: { fields: [...fields] }, unknownFields });
 }
 
 function pathId(request: ApiRequest, param: string, field: string): string {
@@ -420,6 +425,7 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
             mayRead: () => mayUploadFor(request, propertyId),
             // the person taking the photo consents for themselves
             consentingUser: () => Promise.resolve(actingUser(request).userId),
+            property: () => Promise.resolve(propertyId),
           },
         };
       },
@@ -441,6 +447,7 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
             mayRead: () =>
               workOrderLabels.isAssignedTechnician(actingUser(request).userId, workOrderId),
             consentingUser: () => workOrderLabels.homeownerOf(workOrderId),
+            property: () => workOrderLabels.propertyOf(workOrderId),
           },
         };
       },
@@ -808,6 +815,23 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
           }),
         ),
     }),
+    // G-HO-004-1: what the household answered to the safety questions, for the reviewer of the case
+    route({
+      method: 'GET',
+      path: '/manage/diagnostics/:diagnosticId/safety-answers',
+      staff: true,
+      operationId: 'getSafetyAnswers',
+      permission: DIAGNOSTIC_EVIDENCE_READ,
+      resource: onCase,
+      errors: [...READ_ERRORS, error('DIAGNOSIS_CASE_NOT_UNDER_REVIEW')],
+      handle: async (request) =>
+        ok(
+          await queries.getSafetyAnswers({
+            caseId: caseId(request),
+            actor: actingUser(request),
+          }),
+        ),
+    }),
     route({
       method: 'GET',
       path: '/manage/diagnostics/:diagnosticId/trace',
@@ -890,7 +914,10 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
         // only `month`, and once: a repeated key is two entries here
         const keys = [...request.query.keys()];
         if (keys.some((key) => key !== 'month') || keys.length > 1) {
-          throw requestInvalid([...new Set(keys)]);
+          throw requestInvalid(
+            [...new Set(keys)],
+            keys.filter((key) => key !== 'month'),
+          );
         }
         return ok(await queries.getAiCost({ month: request.query.get('month') }));
       },

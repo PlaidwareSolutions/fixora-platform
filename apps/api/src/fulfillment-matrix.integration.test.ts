@@ -220,6 +220,11 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
     if (found === undefined) throw new Error('no staff');
     return found;
   };
+  const personOf = (kind: Kind): Person => {
+    const found = people[kind];
+    if (found === undefined) throw new Error(`no ${kind}`);
+    return found;
+  };
   const rowOf = (operationId: string): Row => {
     const found = ROWS.find((r) => r.operationId === operationId);
     if (found === undefined) throw new Error(`no row ${operationId}`);
@@ -266,7 +271,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
       await sql(
         `INSERT INTO fulfillment.appointments
            (id, service_request_id, assignment_id, technician_id, state, window_starts_at, window_ends_at, en_route_at)
-         VALUES ($1, $2, $3, $4, $5, now() + $6::int * interval '1 day', now() + $6::int * interval '1 day' + interval '2 hours',
+         VALUES ($1, $2, $3, $4, $5, now() - $6::int * interval '1 day', now() - $6::int * interval '1 day' + interval '2 hours',
                  CASE WHEN $5 = 'EN_ROUTE' THEN now() END)`,
         [
           appointmentId,
@@ -389,6 +394,17 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
       allow: { who: ['owner'], status: 200 },
     },
     {
+      // G-ID-009-4: the permission of the cancellation; no such question, so nothing is written
+      operationId: 'answerHomeownerQuestion',
+      permission: 'service-request.cancel',
+      staff: false,
+      method: 'POST',
+      seed: { state: 'MANUAL_DISPATCH' },
+      path: (s) => `/service-requests/${s.requestId}/homeowner-question/answer`,
+      body: () => ({ question_id: crypto.randomUUID(), answer: 'KEEP_LOOKING' }),
+      allow: { who: ['owner'], status: 409, code: 'FULFILLMENT_PRECONDITION_NOT_MET' },
+    },
+    {
       operationId: 'getAppointment',
       permission: 'service-request.read',
       staff: false,
@@ -505,6 +521,17 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
       allow: { who: ['staff'], status: 422, code: 'FULFILLMENT_ELIGIBILITY_UNDETERMINED' },
     },
     {
+      // who staff can choose from: dispatch.assign, not the wider read permission
+      operationId: 'listTechniciansForRequest',
+      permission: 'dispatch.assign',
+      staff: true,
+      method: 'GET',
+      seed: { state: 'MANUAL_DISPATCH' },
+      path: (s) => `/manage/service-requests/${s.requestId}/technicians`,
+      // the seeded request has no area, so nobody can be named: refused as the assign refuses it
+      allow: { who: ['staff'], status: 422, code: 'FULFILLMENT_ELIGIBILITY_UNDETERMINED' },
+    },
+    {
       // FIX-FUL-008 (founder round 17, GAP-2): the staff takeover, a power action under dispatch.assign
       operationId: 'takeOverServiceRequest',
       permission: 'dispatch.assign',
@@ -513,6 +540,61 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
       seed: { state: 'SCHEDULED', assignment: true, appointment: 'CONFIRMED' },
       path: (s) => `/manage/service-requests/${s.requestId}/take-over`,
       body: () => ({ expected_version: 1, reason_code: 'ASSIGNED_TECHNICIAN_SUSPENDED' }),
+      allow: { who: ['staff'], status: 200 },
+    },
+    {
+      // G-FUL-002-1 step 1: the staff ending of a visit under way, with the takeover's authority
+      operationId: 'endVisitUnderWay',
+      permission: 'dispatch.assign',
+      staff: true,
+      method: 'POST',
+      seed: { state: 'SCHEDULED', assignment: true, appointment: 'EN_ROUTE' },
+      path: (s) => `/manage/service-requests/${s.requestId}/end-visit`,
+      body: () => ({ expected_version: 1, next_step: 'REPLACE', reason_code: 'CUSTOMER_REQUEST' }),
+      allow: { who: ['staff'], status: 200 },
+    },
+    {
+      // G-FUL-002-1, Q7a: a note about a try to reach the homeowner. The answer names the channel, one
+      // word of a fixed list, never a number or an address; the scan below looks for those words, so
+      // this row uses the channel whose name holds none of them
+      operationId: 'recordHomeownerContact',
+      permission: 'dispatch.assign',
+      staff: true,
+      method: 'POST',
+      seed: { state: 'MANUAL_DISPATCH' },
+      path: (s) => `/manage/service-requests/${s.requestId}/homeowner-contacts`,
+      body: () => ({ channel: 'TEXT_MESSAGE', outcome: 'NOT_REACHED' }),
+      allow: { who: ['staff'], status: 200 },
+    },
+    {
+      // G-ID-009-4: only where placeholders are accepted; Production's refusal is in close-before-work
+      operationId: 'askHomeowner',
+      permission: 'dispatch.assign',
+      staff: true,
+      method: 'POST',
+      seed: { state: 'MANUAL_DISPATCH' },
+      path: (s) => `/manage/service-requests/${s.requestId}/homeowner-question`,
+      body: () => ({}),
+      allow: { who: ['staff'], status: 200 },
+    },
+    {
+      // Q7a: no rule and no recorded wish, so the command itself refuses and nothing closes
+      operationId: 'closeServiceRequestBeforeWork',
+      permission: 'dispatch.assign',
+      staff: true,
+      method: 'POST',
+      seed: { state: 'MANUAL_DISPATCH' },
+      path: (s) => `/manage/service-requests/${s.requestId}/close-before-work`,
+      body: () => ({ expected_version: 1, reason_code: 'HOMEOWNER_ASKED' }),
+      allow: { who: ['staff'], status: 409, code: 'FULFILLMENT_PRECONDITION_NOT_MET' },
+    },
+    {
+      operationId: 'listVisitsForStaff',
+      permission: 'dispatch.exception.read',
+      staff: true,
+      method: 'GET',
+      seed: { state: 'SCHEDULED', assignment: true, appointment: 'EN_ROUTE' },
+      path: () => '/manage/visits-for-staff',
       allow: { who: ['staff'], status: 200 },
     },
     // ---- technician, organization-typed (the contractor of the resource's technician row) ----------
@@ -693,7 +775,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
       ...(row.method === 'POST' ? { key: randomUUID(), body: row.body?.(seeded) ?? {} } : {}),
     });
 
-  test('the matrix covers exactly the 34 Fulfillment routes, each with the permission the route declares', () => {
+  test('the matrix covers exactly the 41 Fulfillment routes, each with the permission the route declares', () => {
     const routes = fulfillmentRoutes(stubFulfillmentRoutes());
     const declared = new Map(
       routes.map((r) => [
@@ -703,7 +785,9 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
     );
     // FIX-FUL-008: +1 (takeOverServiceRequest); FIX-FUL-006: +2 (getBookingOffer, listCaseServiceRequests)
     // FIX-SVC-008: +1 (listTechnicianPropertyEquipment); FIX-OPSW-006: +1 (getDispatchRequest)
-    expect(ROWS).toHaveLength(34);
+    // G-FUL-002-1: +2 (endVisitUnderWay, listVisitsForStaff), and +2 for its Q7a
+    // the staff list of technicians: +1
+    expect(ROWS).toHaveLength(41);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(declared);
     // the staff routes are exactly the /manage ones
     for (const route of routes) {
@@ -884,7 +968,98 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
     expect([staff.status, staff.code]).toEqual([404, 'FULFILLMENT_SERVICE_REQUEST_NOT_FOUND']);
   });
 
-  test('a staff member who is the technician cannot dispatch themself (OD-SEC-H-S1-01) over HTTP, and nothing is written', async () => {
+  test('the request names its home and its case only to the household of that home: nobody else, not a closed account, not a household whose access to the home ended, and the names open nothing by themselves', async () => {
+    const row = rowOf('getServiceRequest');
+    const seeded = await seed(row.seed);
+    for (const kind of KINDS) {
+      const got = await call(row, seeded, kind);
+      if (kind === 'owner' || kind === 'member') {
+        expect(got.data, kind).toMatchObject({
+          property_id: propertyId,
+          diagnostic_case_id: seeded.caseId,
+        });
+        continue;
+      }
+      const text = JSON.stringify(got.body);
+      expect(text, kind).not.toContain(propertyId);
+      expect(text, kind).not.toContain(seeded.caseId);
+    }
+    const read = (operationId: string, path: string, principal: Person['principal']) =>
+      a().call({ operationId, method: 'GET', path: `/api/v1${path}`, principal });
+    const home = (who: Person) => read('getProperty', `/properties/${propertyId}`, who.principal);
+    const problem = (id: string, who: Person) =>
+      read('getDiagnosticCase', `/diagnostics/${id}`, who.principal);
+    // the home: the reads of the home decide, as before
+    expect((await home(personOf('member'))).status).toBe(200);
+    for (const kind of ['otherHomeowner', 'stranger', 'tech', 'adminA'] as const)
+      expect((await home(personOf(kind))).status, kind).not.toBe(200);
+    // the case: a request that names a case of another home does not open it, for the owner either
+    const foreign = await seed({ state: 'CREATED', brief: true });
+    expect((await call(row, foreign, 'owner')).data.diagnostic_case_id).toBe(publishedCaseId);
+    for (const kind of ['owner', 'member', 'otherHomeowner', 'tech', 'adminA'] as const)
+      expect((await problem(publishedCaseId, personOf(kind))).status, kind).toBe(404);
+
+    // a person whose account was closed reads neither the request nor anything it names
+    const former = await world.user();
+    await sql(
+      `INSERT INTO identity.household_members (household_id, user_id, household_role)
+       SELECT household_id, $1, 'member' FROM identity.household_members WHERE user_id = $2`,
+      [former.userId, ownerUserId],
+    );
+    const asFormer = () => read('getServiceRequest', row.path(seeded), former.principal);
+    expect((await asFormer()).status).toBe(200);
+    // a membership ends only when its account closes
+    await sql("UPDATE identity.users SET status = 'CLOSED' WHERE id = $1", [former.userId]);
+    await sql('UPDATE identity.household_members SET ended_at = now() WHERE user_id = $1', [
+      former.userId,
+    ]);
+    const after = await asFormer();
+    expect([after.status, after.code]).toEqual([403, 'AUTH_FORBIDDEN']);
+    expect(JSON.stringify(after.body)).not.toContain(propertyId);
+    expect(JSON.stringify(after.body)).not.toContain(seeded.caseId);
+    expect((await home(former)).status).not.toBe(200);
+  });
+
+  test('a household whose access to the home was taken away reads neither the request nor what it names, while its accounts stay open', async () => {
+    const mover = await homeowner(a());
+    const created = await createPropertyCall(a(), mover.principal, mover.householdId);
+    const movedFrom = String(created.data.property_id);
+    await grantHousehold(a(), movedFrom, mover.householdId);
+    const [requestId, caseId] = [randomUUID(), randomUUID()];
+    await sql(
+      `INSERT INTO fulfillment.service_requests
+         (id, requested_at, requester_user_id, property_id, diagnostic_case_id, trade_code, postal_code, state)
+       VALUES ($1, now(), $2, $3, $4, 'PLUMBING', '77406', 'CREATED')`,
+      [requestId, mover.userId, movedFrom, caseId],
+    );
+    const read = (operationId: string, path: string) =>
+      a().call({ operationId, method: 'GET', path: `/api/v1${path}`, principal: mover.principal });
+    const request = () => read('getServiceRequest', `/service-requests/${requestId}`);
+    const before = await request();
+    expect(before.status).toBe(200);
+    expect(before.data).toMatchObject({ property_id: movedFrom, diagnostic_case_id: caseId });
+
+    const revoked = await sql(
+      `UPDATE identity.property_access_grants SET revoked_at = now()
+        WHERE property_id = $1 AND household_id = $2 AND revoked_at IS NULL RETURNING id`,
+      [movedFrom, mover.householdId],
+    );
+    expect(revoked).toHaveLength(1);
+    const [account] = await sql<{ status: string }>(
+      'SELECT status FROM identity.users WHERE id = $1',
+      [mover.userId],
+    );
+    expect(account?.status).toBe('ACTIVE');
+
+    // the person who made the request is refused too: having made it gives no access
+    const after = await request();
+    expect([after.status, after.code]).toEqual([403, 'AUTH_FORBIDDEN']);
+    expect(JSON.stringify(after.body)).not.toContain(movedFrom);
+    expect(JSON.stringify(after.body)).not.toContain(caseId);
+    expect((await read('getProperty', `/properties/${movedFrom}`)).status).not.toBe(200);
+  });
+
+  test('a staff member who is the technician cannot dispatch themself (OD-SEC-H-S1-01) nor somebody of their company (G-FUL-002-2) over HTTP, and nothing is written', async () => {
     const staffTech = await world.staffUser();
     const ownRow = randomUUID();
     await sql(
@@ -893,17 +1068,19 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
     );
     const seeded = await seed({ state: 'MANUAL_DISPATCH' });
     const before = await fingerprint(seeded);
-    const got = await a().call({
-      operationId: 'assignTechnician',
-      method: 'POST',
-      path: `/api/v1/manage/service-requests/${seeded.requestId}/assign`,
-      principal: staffTech.principal,
-      key: randomUUID(),
-      body: { assignee_technician_id: ownRow },
-    });
-    expect([got.status, got.code]).toEqual([403, 'FULFILLMENT_ACTOR_NOT_PERMITTED']);
-    expect(await fingerprint(seeded)).toBe(before);
-    // and not the colleague's row of the same company either: the check is on the assignee's own user only
+    for (const assignee of [ownRow, colleagueTechnicianId]) {
+      const got = await a().call({
+        operationId: 'assignTechnician',
+        method: 'POST',
+        path: `/api/v1/manage/service-requests/${seeded.requestId}/assign`,
+        principal: staffTech.principal,
+        key: randomUUID(),
+        body: { assignee_technician_id: assignee },
+      });
+      expect([got.status, got.code]).toEqual([403, 'FULFILLMENT_ACTOR_NOT_PERMITTED']);
+      expect(await fingerprint(seeded)).toBe(before);
+    }
+    // a staff member without a tie to that company is not refused for it
     const other = await call(
       {
         ...rowOf('assignTechnician'),

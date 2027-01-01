@@ -1,4 +1,7 @@
 import type { HumanReviewQueueEntry } from '@fixora/api-client';
+import { whenText } from '@fixora/staff-shell';
+
+type Held = Pick<HumanReviewQueueEntry, 'hold_reasons' | 'safety_answer_attention'>;
 
 /** Plain labels for the server's closed values. Functional text; the values are the server's. */
 export const HOLD_LABEL: Readonly<Record<HumanReviewQueueEntry['hold_reasons'][number], string>> = {
@@ -8,19 +11,33 @@ export const HOLD_LABEL: Readonly<Record<HumanReviewQueueEntry['hold_reasons'][n
   MEDIA_FAILED: 'An upload failed',
 };
 
-export const holdLabels = (reasons: HumanReviewQueueEntry['hold_reasons']): string =>
-  reasons.length === 0 ? 'None' : reasons.map((reason) => HOLD_LABEL[reason]).join('; ');
+/**
+ * What the answers to the safety questions ask for (G-HO-004-1), or `undefined`. An API from before
+ * the field says nothing about it, so nothing is said here either.
+ */
+export function safetyAnswerLabel(item: Pick<Held, 'safety_answer_attention'>): string | undefined {
+  if (item.safety_answer_attention === 'YES') return 'A safety question was answered yes';
+  if (item.safety_answer_attention === 'UNCLEAR') return 'A safety question has no clear answer';
+  return undefined;
+}
+
+export function holdLabels(item: Held): string {
+  const answer = safetyAnswerLabel(item);
+  const reasons = item.hold_reasons.map((reason) =>
+    // the answers alone may be why: the page does not say that the policy asked
+    answer !== undefined && reason === 'SAFETY_POLICY_REVIEW_REQUIRED'
+      ? 'Held for a person'
+      : HOLD_LABEL[reason],
+  );
+  const all = answer === undefined ? reasons : [answer, ...reasons];
+  return all.length === 0 ? 'None' : all.join('; ');
+}
 
 /** A short reference for display: the first block of the identifier. Not a secret; ids are in the address. */
 export const shortRef = (id: string): string => id.slice(0, 8);
 
-/** UTC, minute resolution, so a table reads the same in every browser. */
-export function when(iso: string): string {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime())
-    ? 'Unknown'
-    : `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
-}
+/** A time inside a sentence, as every staff screen writes it. */
+export const when = (iso: string): string => whenText(iso);
 
 export function startedBy(
   reviewer: string | null,

@@ -1,4 +1,8 @@
 import { strict as assert } from 'node:assert';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import {
   applyEdits,
@@ -6,6 +10,7 @@ import {
   insertChangeLogRow,
   resolveComputedConflicts,
   syncClaims,
+  tryGitShow,
 } from './reconcile.mjs';
 
 const SHA = 'a'.repeat(40);
@@ -314,4 +319,30 @@ test('applyPullRequest writes the merging pull request on every row the change m
   );
   const missing = { requirements: [{ id: 'FIX-B-009', status: 'DONE', completedHere: true }] };
   assert.throws(() => applyPullRequest(report, missing, 30), /has no wave-ledger row/);
+});
+
+test('applyPullRequest moves Last updated to the day it writes, never back, and only for a DONE row', () => {
+  const row = '| 01 | FIX-A-001 | one | DONE | completed by pull request #7 on 2026-12-29 |';
+  const report = (day) => [`| Last updated | ${day} |`, row].join('\n');
+  const done = { requirements: [{ id: 'FIX-A-001', status: 'DONE', completedHere: true }] };
+  const after = applyPullRequest(report('2026-12-29'), done, 30, '2026-12-30');
+  assert.ok(after.includes('completed by pull request #30 on 2026-12-30'));
+  assert.ok(after.includes('| Last updated | 2026-12-30 |'));
+  const ahead = applyPullRequest(report('2026-12-31'), done, 30, '2026-12-30');
+  assert.ok(ahead.includes('| Last updated | 2026-12-31 |'));
+  const none = { requirements: [{ id: 'FIX-A-001', status: 'DONE', completedHere: false }] };
+  assert.equal(
+    applyPullRequest(report('2026-12-29'), none, 30, '2026-12-30'),
+    report('2026-12-29'),
+  );
+});
+
+test('a report over 1 MiB is read whole from git; a missing one is still absent', () => {
+  const root = mkdtempSync(join(tmpdir(), 'reconcile-show-'));
+  const size = 1_300_000;
+  writeFileSync(join(root, 'big.md'), 'x'.repeat(size));
+  execFileSync('git', ['init', '-q'], { cwd: root });
+  execFileSync('git', ['add', '.'], { cwd: root });
+  assert.equal(tryGitShow(root, ':big.md')?.length, size);
+  assert.equal(tryGitShow(root, ':none.md'), null);
 });

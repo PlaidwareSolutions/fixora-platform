@@ -18,15 +18,22 @@ const ROUTES = fulfillmentRoutes(stubFulfillmentRoutes());
 const byId = new Map(ROUTES.map((route) => [route.operationId, route]));
 
 describe('fulfillmentRoutes', () => {
-  test('the nine Part A operations, the seventeen of Part B, the two technician reads of FIX-FUL-007, the staff takeover of FIX-FUL-008, the two booking reads of FIX-FUL-006, the equipment list of FIX-SVC-008 and the single dispatch read of FIX-OPSW-006', () => {
+  test('the nine Part A operations, the seventeen of Part B, the two technician reads of FIX-FUL-007, the staff takeover of FIX-FUL-008, the two booking reads of FIX-FUL-006, the equipment list of FIX-SVC-008 the single dispatch read of FIX-OPSW-006 the two staff routes of G-FUL-002-1, the two of its Q7a, the two of G-ID-009-4 and the staff list of technicians', () => {
     expect([...byId.keys()].sort()).toEqual([
       'acceptJobOffer',
+      // G-ID-009-4: the question to the homeowner in the app, and their answer
+      'answerHomeownerQuestion',
+      'askHomeowner',
       'assignTechnician',
       'cancelAppointmentAsHomeowner',
       'cancelAppointmentAsTechnician',
       'cancelServiceRequest',
+      // G-FUL-002-1, Q7a: staff close a job whose homeowner cannot be reached
+      'closeServiceRequestBeforeWork',
       'createServiceRequest',
       'declineJobOffer',
+      // G-FUL-002-1 step 1: the staff ending of a visit under way, and its list
+      'endVisitUnderWay',
       'escalateManualDispatch',
       'generateMatchCandidates',
       'getAppointment',
@@ -46,9 +53,13 @@ describe('fulfillmentRoutes', () => {
       'listOpenDispatchExceptions',
       // FIX-SVC-008 D-11: the equipment a part may name, under the brief's access rule
       'listTechnicianPropertyEquipment',
+      // the technicians staff can choose from for a request in manual dispatch
+      'listTechniciansForRequest',
+      'listVisitsForStaff',
       'markTechnicianArrived',
       'markTechnicianEnRoute',
       'offerJob',
+      'recordHomeownerContact',
       'rescheduleAppointmentAsHomeowner',
       'rescheduleAppointmentAsTechnician',
       'scheduleAppointment',
@@ -72,6 +83,7 @@ describe('fulfillmentRoutes', () => {
       escalateManualDispatch: 'dispatch.escalate',
       // Part B
       assignTechnician: 'dispatch.assign',
+      listTechniciansForRequest: 'dispatch.assign',
       getAppointment: 'service-request.read',
       getTechnicianEta: 'service-request.read',
       rescheduleAppointmentAsHomeowner: 'appointment.reschedule',
@@ -96,6 +108,15 @@ describe('fulfillmentRoutes', () => {
       listMyAssignments: 'technician.appointment.read',
       // FIX-FUL-008 D-4: the takeover is the first half of a reassignment, the assigner's authority
       takeOverServiceRequest: 'dispatch.assign',
+      // G-FUL-002-1: the same authority as the takeover
+      endVisitUnderWay: 'dispatch.assign',
+      listVisitsForStaff: 'dispatch.exception.read',
+      // G-FUL-002-1, Q7a: the same authority again
+      recordHomeownerContact: 'dispatch.assign',
+      closeServiceRequestBeforeWork: 'dispatch.assign',
+      // G-ID-009-4: asking follows the recorded try, answering follows the cancellation
+      askHomeowner: 'dispatch.assign',
+      answerHomeownerQuestion: 'service-request.cancel',
       // FIX-FUL-006
       getBookingOffer: 'service-request.create',
       listCaseServiceRequests: 'service-request.read',
@@ -122,14 +143,19 @@ describe('fulfillmentRoutes', () => {
       const staff = route.path.startsWith('/api/v1/manage/');
       expect(route.access?.requiredFactors === 'multi', route.operationId).toBe(staff);
       expect(route.access?.sessionAge === 'staff', route.operationId).toBe(staff);
-      // a routine operational action, not a power action (lead ruling 15); the one exception is the
-      // takeover, which ends a technician's assignment (FIX-FUL-008 D-4, OD-FUL-008-02)
+      // a routine operational action, not a power action (lead ruling 15); the exceptions are the
+      // takeover and the staff ending of a visit, which end a technician's assignment (FIX-FUL-008 D-4,
+      // OD-FUL-008-02; G-FUL-002-1), and the staff closing of a job before work (its Q7a)
       expect(route.access?.recentAuthentication ?? false, route.operationId).toBe(
-        route.operationId === 'takeOverServiceRequest',
+        ['takeOverServiceRequest', 'endVisitUnderWay', 'closeServiceRequestBeforeWork'].includes(
+          route.operationId,
+        ),
       );
     }
     // FIX-FUL-008: the takeover's body carries the request version the staff member read
     expect(byId.get('takeOverServiceRequest')?.concurrency).toBe('expected-version');
+    expect(byId.get('endVisitUnderWay')?.concurrency).toBe('expected-version');
+    expect(byId.get('closeServiceRequestBeforeWork')?.concurrency).toBe('expected-version');
   });
 
   test("every technician route is authorised in the actor's own technician's contractor never by a body or a path id (Part B); none declares the technician session age, which is the technician.self.* surface (ADR-0014)", () => {

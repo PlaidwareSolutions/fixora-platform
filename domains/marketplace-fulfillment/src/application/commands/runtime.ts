@@ -1,5 +1,5 @@
 import type { AuditEventInput } from '@fixora/platform-audit';
-import type { Transaction } from '@fixora/platform-database';
+import type { Database, Transaction } from '@fixora/platform-database';
 import { AppError, isAppError } from '@fixora/platform-errors';
 import {
   SYSTEM_ACTORS,
@@ -47,6 +47,8 @@ import type {
   PolicyPreview,
   PolicyValues,
 } from '../ports/policy.js';
+import type { AreaTechniciansPort } from '../ports/area-technicians.js';
+import type { JobPartiesPort } from '../ports/job-parties.js';
 import type { RegionTimeZonePort } from '../ports/region-time-zone.js';
 import type { TechnicianIdentityPort } from '../ports/technician-identity.js';
 import type { TransitionSink } from '../ports/transition-sink.js';
@@ -101,7 +103,15 @@ export interface FulfillmentRuntime {
   readonly pool: CandidatePoolPort | undefined;
   /** FIX-FUL-006: the zone of a service region (the booking blocks' wall clock); absent: no zone, no booking. */
   readonly regionTimeZones?: RegionTimeZonePort | undefined;
+  /** G-FUL-002-1: who has a tie to a job; absent: nobody is shown to be independent. */
+  readonly jobParties?: JobPartiesPort | undefined;
+  /** Who works in the trade and area of a request, for the staff list; absent: the list is unavailable. */
+  readonly areaTechnicians?: AreaTechniciansPort | undefined;
+  /** Q7a: whether a policy version marked as a placeholder counts; `false` in Production. */
+  readonly acceptPlaceholderValues: boolean;
   readonly transitions: TransitionSink;
+  /** Where a refusal that rolls back leaves its one record (`own-household-flag.ts`): never the request pool. */
+  readonly refusals: Pick<Database, 'transaction'> | undefined;
   readonly systemActors: SystemActorRegistry | undefined;
   readonly logger: Logger;
   readonly counter: Counter;
@@ -132,6 +142,11 @@ export function userActor(value: unknown, operation: string): UserActor {
     return Object.freeze({ type: 'user', userId: value.userId });
   }
   throw new TypeError(`${operation}: actor must be { type: 'user', userId } with a uuid`);
+}
+
+/** The people behind a staff command: the actor, and whoever proposed and approved it (G-FUL-002-2). */
+export function deciders(actor: UserActor, others: readonly string[] = []): readonly string[] {
+  return [actor.userId, ...others.map((id) => readId(id, 'alsoDecidedBy'))];
 }
 
 /** A registered system actor, by registry key: the only system actor a system-driven command accepts. */

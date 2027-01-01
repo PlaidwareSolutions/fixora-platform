@@ -113,8 +113,13 @@ describe('ADR-0018 M-7: one money shape in every contract', () => {
     }
     const objects = moneyObjects(document);
     // the three components, the inline signed price change of the approval status and the inline
-    // nullable amount of a provider's answer (FIX-OPSW-008)
-    expect(objects.length).toBe(5);
+    // nullable amount of a provider's answer (FIX-OPSW-008); FIX-COM-005 box 4: the inline nullable
+    // hold and limit of a kept hold, and the amount of a decision that the company sees, and what a provider's read shows as charged;
+    // G-COM-005-16: what the homeowner has back of a charge, as the company sees it;
+    // G-COM-005-34: the disputed amount that a refund leaves aside, as staff see it;
+    // G-COM-004-9: the inline nullable amount of the provider's record that an unmatched report was about;
+    // FIX-COM-005 box 4: the same of the newest report that came after it
+    expect(objects.length).toBe(13);
     for (const { at, node } of objects) expect(canonical, at).toContain(JSON.stringify(node));
   });
 
@@ -138,6 +143,7 @@ describe('ADR-0018 M-7: one money shape in every contract', () => {
     // Part 5: the amount of PAYOUT_PAID
     // FIX-COM-002 Part 12: the amounts of DISPUTE_OPENED and DISPUTE_RESOLVED
     // G-COM-004-9: the difference of RECONCILIATION_EXCEPTION_CREATED version 2 (signed)
-    expect(seen).toBe(15);
+    // G-COM-004-1 step 3: the hold that PAYMENT_AUTHORIZATION_VOIDED says was freed
+    expect(seen).toBe(16);
   });
 });

@@ -1,9 +1,13 @@
 import type {
   AssignTechnicianRequest,
+  CloseBeforeWorkRequest,
   DispatchCommandRequest,
   EscalateManualDispatchRequest,
+  RecordHomeownerContactRequest,
   TakeOverServiceRequestRequest,
 } from '@fixora/api-client';
+
+import { CLOSE_REASON, type ContactChannel, type ContactOutcome } from './contact';
 
 /**
  * The request bodies of the dispatch commands (FIX-OPSW-006 D-5, D-6). Each is exactly the
@@ -36,4 +40,16 @@ export const takeOverBody = (
 ): TakeOverServiceRequestRequest => ({
   expected_version: expectedVersion,
   reason_code: reasonCode,
+});
+
+/** One try to reach the customer: two closed codes, never a number, an address or a note. */
+export const contactBody = (
+  channel: ContactChannel,
+  outcome: ContactOutcome,
+): RecordHomeownerContactRequest => ({ channel, outcome });
+
+/** The close this screen offers: only because the customer asked, under the version it read. */
+export const closeAskedBody = (expectedVersion: number): CloseBeforeWorkRequest => ({
+  expected_version: expectedVersion,
+  reason_code: CLOSE_REASON,
 });

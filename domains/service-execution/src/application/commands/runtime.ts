@@ -37,6 +37,7 @@ import type { MinimumPriceAlertPort } from '../ports/minimum-price-alert.js';
 import type { ServicePolicyPort } from '../ports/policy.js';
 import type { ServicePropertyAccessPort } from '../ports/property-access.js';
 import type { ServiceTechnicianPort } from '../ports/technician-identity.js';
+import type { ServiceTradePort } from '../ports/trades.js';
 import type { TransitionSink } from '../ports/transition-sink.js';
 
 /**
@@ -85,6 +86,8 @@ export interface ServiceRuntime {
   readonly concerns: CustomerConcernRepository;
   readonly fulfillment: ServiceFulfillmentPort | undefined;
   readonly technicians: ServiceTechnicianPort | undefined;
+  /** C-10: absent, the trade of a job is unknown to the price check (fail closed). */
+  readonly trades: ServiceTradePort | undefined;
   /** Trust & Risk `EvaluatePolicy` (ADR-0010 PE-22); absent, completion is refused as unconfigured. */
   readonly policy: ServicePolicyPort | undefined;
   readonly outcomeCodes: ServiceOutcomeCodesPort;
@@ -103,7 +106,7 @@ export interface ServiceRuntime {
   readonly acceptPlaceholderValues: boolean;
   /** G-SVC-006-1: tells staff that a placeholder is in the way of a minimum price. */
   readonly minimumPriceAlert: MinimumPriceAlertPort | undefined;
-  /** OD-SVC-003-04 option D: Customer & Identity's property access; absent, the staff close refuses. */
+  /** OD-SVC-003-04 option D: Customer & Identity's homes and companies of a person; absent, refused. */
   readonly propertyAccess: ServicePropertyAccessPort | undefined;
   readonly store: EvidenceStore | undefined;
   readonly evidenceLimits: EvidenceLimits | null;
@@ -224,9 +227,8 @@ export async function requireRequestCreator(
  * a rule relies on may not be the work order's own technician. The decision reads the work order's
  * OWN technician row (Supply's affiliation, whatever its status: an INACTIVE, SUSPENDED or REJECTED
  * row is still the same person) and refuses with the non-participant answer when its user is the
- * actor: as the person confirming the path after a rejection, recording the homeowner's sign-off,
- * outcome or closure, and as the homeowner deciding a change to work they will do themselves
- * (OD-SVC-005-01, fail closed). A row Supply does not know cannot be proved independent: refused.
+ * actor: as the homeowner signing off, as the homeowner reporting a problem, and as the homeowner
+ * deciding a change to work they will do themselves (OD-SVC-005-01, fail closed). A row Supply does not know cannot be proved independent: refused.
  * The Fulfillment self-dispatch rule is the precedent. A failed read is the retryable port error,
  * never a pass (S6).
  */
@@ -234,17 +236,31 @@ export async function requireIndependentOf(
   runtime: ServiceRuntime,
   userId: string,
   workOrder: WorkOrder,
-): Promise<{ readonly userId: string | null; readonly contractorId: string }> {
+): Promise<void> {
+  requireNotTechnician(await technicianRowOf(runtime, workOrder), userId);
+}
+
+type TechnicianRow = Awaited<ReturnType<ServiceTechnicianPort['ownerOfTechnician']>>;
+
+/** The user and the contractor of the work order's own technician row; `null` when Supply knows none. */
+export async function technicianRowOf(
+  runtime: ServiceRuntime,
+  workOrder: WorkOrder,
+): Promise<TechnicianRow> {
   if (runtime.technicians === undefined) throw portUnavailable();
-  let owner;
   try {
-    owner = await runtime.technicians.ownerOfTechnician(workOrder.technicianId);
+    return await runtime.technicians.ownerOfTechnician(workOrder.technicianId);
   } catch {
     throw portUnavailable();
   }
-  if (owner === null || owner.userId === userId) throw notParticipant();
-  // OD-SVC-003-02 D-5: the staff close also reads the row's contractor
-  return owner;
+}
+
+/** The one comparison of a person with that row (`requireIndependentOf`, `requireIndependentOfJob`). */
+export function requireNotTechnician(
+  row: TechnicianRow,
+  userId: string,
+): asserts row is NonNullable<TechnicianRow> {
+  if (row === null || row.userId === userId) throw notParticipant();
 }
 
 /**

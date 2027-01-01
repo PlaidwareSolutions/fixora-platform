@@ -37,11 +37,12 @@ A request that is still open keeps the one question it had ("Ask the provider wh
 | P-9 | After "Check with the provider" the page says that the result is not known yet and to press Refresh. Until another read is there, the older one is named as older and cannot be confirmed. Shared, so a refund has it too | The server reads the provider after it answers (review of #863, F1). No repeated reading: OD-W8-20 A allows no polling interval on these screens |
 | P-10 | "Charge the card again" is hidden while a read shows the charge as made | The server refuses it then (`CONFIRMATION_WAITING`) |
 | P-11 | Every question to the provider about a payment, and every confirmation, says before the click that the payer and people of the paid company cannot do it | The server refuses them both steps since the review of #888 |
-| P-12 | Before a charge is confirmed, the page says that nobody can record one that was sent with different Fixora fees; the refusal (`FEES_DIFFER`) says why and whom to tell | The page cannot see the fee of each try, so it cannot hide the button (G-COM-005-21) |
+| P-12 | Before a charge is confirmed, the page says that nobody can record one that was sent with different Fixora fees; the refusal (`FEES_DIFFER`) says why and whom to tell | The page cannot see the fee of each try, so it cannot hide the button (G-COM-005-21). Changed 2026-12-29: the page says that the fee the provider shows is recorded, and that the server refuses when none fits. Changed 2026-12-30: a second staff member then confirms the charge on the panel for reported charges; the page says that no payout follows |
 | P-13 | Asking about a request that is still open says what the server then does. Not taken by the provider: a raise, a charge or a refund is **sent again**, so the button is called "Send again what the provider did not take" and names the money. Lost answer: a question only. Answered or taken and not finished: nobody is asked. A first hold is never sent again (no card details are kept) | The page said "nothing is sent again. This moves no money" for all of them, also before this pull request. The server's `READ` runs the request once more (`advanceInContext`, `claimPaymentCall`) |
 | P-14 | An open request that is asked about again follows P-9 too: the older read is named as older and cannot be confirmed | Until now only a closed request did |
 | P-15 | A wrong hold that was reported as charged (`CHARGE_REPORTED`) is refused in words: look at the charge and tell the commerce lead. A report that disagrees (`REPORT_DISAGREES`) says to ask again first, as the server and the runbook do | Asking again helps with the second, never with the first (G-COM-005-15) |
-| P-16 | "Send again what the provider did not take" says that the provider treats it as the same request for 24 hours only, that Fixora does not stop a later one, and to look at the provider first when the first try is older | The page said "it is not carried out twice". That holds inside those 24 hours only, and the server has no limit here (G-COM-005-25, before live keys) |
+| P-16 | "Send again what the provider did not take" says that the provider treats it as the same request for 24 hours only, that Fixora does not stop a later one, and to look at the provider first when the first try is older | The page said "it is not carried out twice". That holds inside those 24 hours only, and the server has no limit here (G-COM-005-25, before live keys). **Changed 2026-12-28:** the server stops after 23 hours, and the page says so |
+| P-17 | Added 2026-12-28 (G-COM-005-14): a read that shows the hold of a charge as cancelled can be confirmed. That ends the payment; "charge the card again" is not offered beside it | "Tell the commerce lead": a person can now end it |
 
 ## 4. Tests
 
@@ -66,7 +67,6 @@ After the first review (#863) and the join with `main` (#859): 1,129 unit tests 
 
 ## 5. Not here
 
-- A charge whose hold is gone has no ending yet (G-COM-005-14): the page says to tell the commerce lead.
 - A screen against the real server. Rule R-1: stubs only.
 
 **After the second review (2026-12-25).** P-16 corrects one sentence; its unit test failed first. The warning about other refunds at "Send again" of a refund that is still open was held by no test; `e2e/specs/refunds.spec.ts` now has one, and it fails when the warning is taken away.

@@ -19,6 +19,8 @@ export function exception(overrides: Partial<DispatchException> = {}): DispatchE
     postal_code: '00000',
     reason: 'NO_ELIGIBLE_CANDIDATE',
     version: 5,
+    homeowner_contacts: [],
+    homeowner_wish: 'NOT_SAID',
     ...overrides,
   };
 }
@@ -30,6 +32,7 @@ export function candidate(overrides: Partial<MatchCandidate> = {}): MatchCandida
     eligibility_result: 'ELIGIBLE',
     rank: 1,
     withdrawn: false,
+    assignment_ended_by_takeover: false,
     ...overrides,
   };
 }

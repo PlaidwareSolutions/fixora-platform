@@ -91,6 +91,39 @@ export const usd = (minor: bigint): Money => money(minor, 'USD');
 
 export const PROVIDER = 'test-provider';
 
+/**
+ * A payout of this company that `releasedBy` released, and `repeatedBy` sent again. Only the two records the
+ * setup rule reads (OD-COM-002-06), written beside every guard: nothing else of the payout exists.
+ */
+export async function seedReleaseOf(
+  tx: Transaction,
+  payeeOrganizationId: string,
+  releasedBy: string,
+  repeatedBy?: string,
+  provider: string = PROVIDER,
+): Promise<void> {
+  await tx.query('SET LOCAL session_replication_role = replica');
+  const operationId = randomUUID();
+  await tx.query(
+    `INSERT INTO commerce.payout_release_intents
+       (operation_id, payout_id, currency, amount_minor, payee_organization_id, provider,
+        payee_provider_reference_id, rule_policy_name, rule_policy_version, asked_by_user_id,
+        asked_at, resolution, resolved_at)
+     VALUES ($1, gen_random_uuid(), 'USD', 100, $2, $3, gen_random_uuid(), 'commerce.payout-release', 1,
+             $4, now(), 'APPLIED', now())`,
+    [operationId, payeeOrganizationId, provider, releasedBy],
+  );
+  if (repeatedBy !== undefined) {
+    await tx.query(
+      `INSERT INTO commerce.payout_release_repeats
+         (operation_id, sequence_number, released_by_user_id, asked_by_user_id, asked_at, after_attempt)
+       VALUES ($1, 1, $2, $3, now(), 1)`,
+      [operationId, releasedBy, repeatedBy],
+    );
+  }
+  await tx.query('SET LOCAL session_replication_role = origin');
+}
+
 export const createPayment = (
   tx: Transaction,
   fields: { readonly payeeOrganizationId?: string; readonly workOrderId?: string } = {},
@@ -110,7 +143,12 @@ export const createPayment = (
 export async function createCapturedPayment(
   tx: Transaction,
   amount: Money = usd(12_550n),
-  fields: { readonly payeeOrganizationId?: string; readonly workOrderId?: string } = {},
+  fields: {
+    readonly payeeOrganizationId?: string;
+    readonly workOrderId?: string;
+    /** The provider's own reference of the charge: a refund needs one. */
+    readonly chargeReference?: string;
+  } = {},
 ): Promise<{
   readonly payment: Payment;
   readonly authorization: PaymentAuthorization;
@@ -126,7 +164,13 @@ export async function createCapturedPayment(
     tx,
     payment.id,
     held.rootVersion,
-    { amount, capturedAt: at },
+    {
+      amount,
+      capturedAt: at,
+      ...(fields.chargeReference === undefined
+        ? {}
+        : { providerReference: fields.chargeReference }),
+    },
   );
   return {
     payment: { ...payment, version: rootVersion },

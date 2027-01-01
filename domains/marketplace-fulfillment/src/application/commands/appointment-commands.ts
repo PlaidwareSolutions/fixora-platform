@@ -37,8 +37,10 @@ import { isDate } from '../../domain/value-objects/checks.js';
 import { SCHEDULING_POLICY_NAME } from '../../policies/scheduling.js';
 import { arrivalMinutesOf, calendarClash, schedulingAsk } from './scheduling-context.js';
 import { DecisionLedger, freshnessError, freshnessRefusal } from './decision-support.js';
-import { requireEligible } from '../../domain/state-machines/eligibility.js';
+import { findingForTechnician, requireEligible } from '../../domain/state-machines/eligibility.js';
 import { assessNow } from './offer-commands.js';
+import { regionZoneOf } from './region-zone.js';
+import { flagOwnHousehold } from './own-household-flag.js';
 import { CANCEL_REASONS_PROVISIONAL } from './request-commands.js';
 import {
   type Actor,
@@ -145,6 +147,9 @@ export async function availabilityOf(
         tradeCode: request.tradeCode,
         serviceRegionId: request.serviceRegionId,
         postalCode: request.postalCode,
+        requesterUserId: request.requesterUserId,
+        propertyId: request.propertyId,
+        availabilityOnly: true,
       },
       technicianId,
     );
@@ -330,7 +335,10 @@ export async function scheduleAppointment(
       now,
     );
     if (stale !== null) throw freshnessError(stale);
-    requireEligible(assessment.finding, { technicianId, serviceRequestId: requestId, now });
+    // refused below, and the technician is not told why; dispatch staff are
+    const finding = findingForTechnician(assessment.finding);
+    if (finding !== assessment.finding) await flagOwnHousehold(runtime, request, assignment);
+    requireEligible(finding, { technicianId, serviceRequestId: requestId, now });
     const refusal = refuseAppointmentWindow({
       window,
       arrivalMinutes: arrival,
@@ -521,6 +529,15 @@ export interface AppointmentCommandInput {
 
 type Progress = 'CONFIRM' | 'EN_ROUTE' | 'ARRIVED';
 
+/** The zone of the request's area, or `null`: an area without one, or a read that failed (G-FUL-007-1). */
+async function zoneOrNull(
+  runtime: FulfillmentRuntime,
+  request: ServiceRequest,
+): Promise<string | null> {
+  const found = await regionZoneOf(runtime, request.serviceRegionId);
+  return found.kind === 'ZONE' ? found.zone : null;
+}
+
 /** The technician-only moves: the assigned technician, claim first, no location involved (OD-W4-05). */
 async function progress(
   runtime: FulfillmentRuntime,
@@ -566,7 +583,13 @@ async function progress(
       kind === 'CONFIRM'
         ? confirmAppointmentRule(appointment, { request })
         : kind === 'EN_ROUTE'
-          ? markEnRouteRule(appointment, { request, actor, assignment, now })
+          ? markEnRouteRule(appointment, {
+              request,
+              actor,
+              assignment,
+              now,
+              zone: await zoneOrNull(runtime, request),
+            })
           : markArrivedRule(appointment, { request, actor, assignment, now });
     await runtime.requests.saveServiceRequest(tx, claimOf(request));
     const saved = await runtime.appointments.saveAppointment(tx, moved.change);

@@ -26,7 +26,7 @@ import { useCommandBook } from '../../lib/onboarding-property/use-command-book';
 import { ROUTES } from '../../lib/routes';
 import { StateView } from '../state-view';
 import { ChangedMeanwhile, ClashChoice } from './changed-meanwhile';
-import { EditGate } from './edit-gate';
+import { EditGate, ReadingAgain } from './edit-gate';
 
 const HEADING = 'Correct model and serial number';
 const LABEL: Readonly<Record<IdentifierType, string>> = {
@@ -38,16 +38,16 @@ function EquipmentEdit({
   propertyId,
   version,
   equipment,
-  recheck,
+  reread,
 }: {
   readonly propertyId: string;
   readonly version: number;
   readonly equipment: EquipmentResponse;
-  readonly recheck: () => void;
+  readonly reread: () => Promise<void>;
 }) {
   const { api } = useServices();
   const router = useRouter();
-  const commands = useCommandBook(recheck);
+  const commands = useCommandBook(reread);
   const alive = useAlive();
   const [draft, setDraft] = useDraft(version, identifiersOf(equipment.identifiers), sameNumber);
   const { base, typed } = draft;
@@ -172,6 +172,7 @@ function EquipmentEdit({
             Nothing has changed yet.
           </p>
         ) : null}
+        <ReadingAgain on={commands.rereading !== undefined} />
         <ChangedMeanwhile draft={draft} labels={LABEL} />
         {partly === undefined ? null : (
           <p role="status" className="notice" data-testid="partly-saved">
@@ -182,15 +183,17 @@ function EquipmentEdit({
         (changedElsewhere && failure.state === 'conflict') ? null : settled ? (
           <p role="alert" className="notice" data-testid="number-confirmed">
             {LABEL[failure.type]}: this one is already confirmed, so it cannot be changed here. If
-            it is wrong, <Link href={ROUTES.support}>contact support</Link>.
+            it is wrong,{' '}
+            <Link className="in-text" href={ROUTES.support}>
+              contact support
+            </Link>
+            .
           </p>
         ) : (
           <>
-            {failure.state === 'forbidden' ? (
-              <p role="alert">Your account cannot change this home.</p>
-            ) : null}
             <StateView
               state={failure.state}
+              change
               reference={failure.failure.correlationId}
               retryAfterMs={failure.retryAfterMs}
               alwaysRetry
@@ -212,7 +215,7 @@ function EquipmentEdit({
 export function EquipmentEditPage({ equipmentId }: { readonly equipmentId: string }) {
   return (
     <EditGate heading={HEADING}>
-      {({ property, equipment }, recheck) => {
+      {({ property, equipment }, reread) => {
         const item = isUuid(equipmentId)
           ? equipment.find((candidate) => candidate.equipment_id === equipmentId)
           : undefined;
@@ -223,7 +226,7 @@ export function EquipmentEditPage({ equipmentId }: { readonly equipmentId: strin
             propertyId={property.property_id}
             version={property.version}
             equipment={item}
-            recheck={recheck}
+            reread={reread}
           />
         );
       }}

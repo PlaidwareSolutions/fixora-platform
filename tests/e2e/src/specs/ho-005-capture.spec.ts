@@ -788,6 +788,42 @@ test('a chosen photo opens, turns, crops and is removed on the device; only what
   expect(bodies[0]).not.toBe(picture.buffer.length);
 });
 
+for (const [shape, viewport] of [
+  ['a phone', { width: 390, height: 844 }],
+  ['a wide screen', { width: 1280, height: 800 }],
+] as const) {
+  test(`the camera buttons stay where they are when the picture arrives: ${shape}`, async ({
+    page,
+    signInAs,
+  }) => {
+    const { caseId } = await ready(signInAs);
+    await page.setViewportSize(viewport);
+    await page.goto(`/diagnose/capture?case=${caseId}`);
+    await page.getByRole('button', { name: 'Open the camera' }).click();
+    const view = page.getByTestId('viewfinder');
+    const picture = view.locator('video');
+    await expect
+      .poll(() => picture.evaluate((v) => (v as HTMLVideoElement).videoWidth))
+      .toBeGreaterThan(0);
+    /** The place of the button below the top of the camera view. */
+    const place = () =>
+      view.evaluate((v) => {
+        const button = v.querySelector('button');
+        return (button?.getBoundingClientRect().top ?? NaN) - v.getBoundingClientRect().top;
+      });
+    const withPicture = await place();
+    expect(withPicture).toBeGreaterThan(0);
+    // as it is before the first picture: a press that begins now must end on the same button
+    await picture.evaluate((v) => {
+      (v as HTMLVideoElement).srcObject = null;
+    });
+    await expect.poll(() => picture.evaluate((v) => (v as HTMLVideoElement).videoWidth)).toBe(0);
+    expect(await place()).toBe(withPicture);
+    // the picture and its button fit on the screen together
+    expect(withPicture).toBeLessThan(viewport.height);
+  });
+}
+
 test('a recorded clip plays back before it is sent; once received it only opens', async ({
   page,
   signInAs,

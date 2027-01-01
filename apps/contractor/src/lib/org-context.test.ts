@@ -143,20 +143,22 @@ describe('resolveView (D-3, D-4)', () => {
 });
 
 describe('navigation (D-8)', () => {
-  it('lists only entries that name the role, and the dashboard is for both partner roles', () => {
+  it('lists only entries that name the role; the dashboard and support are for both partner roles', () => {
     expect(navFor('contractor_admin').map((e) => e.href)).toEqual([
       '/dashboard',
-      '/technicians',
+      '/notifications',
+      '/jobs',
+      '/payouts',
       '/availability',
+      '/technicians',
+      '/team',
       '/profile',
       '/service-zones',
       '/credentials',
       '/insurance',
-      '/team',
-      '/jobs',
-      '/payouts',
+      '/support',
     ]);
-    expect(navFor('technician').map((e) => e.href)).toEqual(['/dashboard']);
+    expect(navFor('technician').map((e) => e.href)).toEqual(['/dashboard', '/support']);
     for (const entry of NAV) expect(entry.roles.length).toBeGreaterThan(0);
   });
 
@@ -190,6 +192,11 @@ describe('navigation (D-8)', () => {
     expect(offersSection('contractor_admin', '/payouts')).toBe(true);
     expect(offersSection('technician', '/payouts')).toBe(false);
     expect(navFor('technician').some((entry) => entry.href === '/payouts')).toBe(false);
+  });
+
+  it('offers the notifications to the administrator only, from the same table as the menu (FIX-CON-013 D-24)', () => {
+    expect(offersSection('contractor_admin', '/notifications')).toBe(true);
+    expect(offersSection('technician', '/notifications')).toBe(false);
   });
 
   it('offers the roster to the administrator only, from the same table as the menu (FIX-CON-003)', () => {

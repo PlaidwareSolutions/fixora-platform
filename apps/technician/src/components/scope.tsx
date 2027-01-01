@@ -49,7 +49,7 @@ import {
   deviceScopeIntentStore,
 } from '../lib/scope-intents';
 import { type TextProblem, textProblem } from '../lib/text-bound';
-import { whenUtc } from '../lib/time';
+import { whenHere } from '../lib/time';
 import { isExpiredAnswer } from '../lib/use-load';
 import { type Confirming, confirmedBody, reviewDraft, stillNamed } from '../lib/confirm-state';
 import { NotForRelease, PriceFields, PriceLines, VersionPrice } from './price-fields';
@@ -149,8 +149,8 @@ export const SETTLED_TITLES: Readonly<Record<Settled['kind'], string>> = Object.
   confirm_conflict: 'The job changed, so this request saved nothing',
   confirm_invalid: 'Fixora did not accept this scope as written',
   confirm_key_reused: 'This request saved nothing',
-  confirm_below_minimum: 'This price is too low for a job',
-  confirm_minimum_unusable: 'Fixora cannot take a price right now',
+  confirm_below_minimum: 'This price is too low for this job',
+  confirm_minimum_unusable: 'Fixora cannot take a price for this job right now',
   confirm_not_delivered: 'Fixora could not take your scope right now',
   confirm_unconfirmed: 'We could not confirm whether your scope was confirmed',
   confirm_refused: 'Fixora did not take this confirmation',
@@ -180,7 +180,7 @@ const SETTLED_BODIES: Readonly<Record<Settled['kind'], string>> = Object.freeze(
   // said with the amount, by `belowMinimumWords`
   confirm_below_minimum: '',
   confirm_minimum_unusable:
-    'The lowest price for a job needs a correction by Fixora, so nothing was saved. Your words and amounts are kept below. Tell your company or Fixora; sending it again now gives the same answer.',
+    'The lowest price for this job needs a correction by Fixora, so nothing was saved. Your words and amounts are kept below. Tell your company or Fixora; sending it again now gives the same answer.',
   confirm_not_delivered: 'It was not saved. Try again in a moment; your words are kept.',
   confirm_unconfirmed:
     'It may or may not have been confirmed. Checking with Fixora sends the same scope again and cannot confirm it twice.',
@@ -373,7 +373,7 @@ function VersionText({ version }: { readonly version: ScopeVersionView }) {
       </p>
       <VersionPrice price={version.price} testId="scope-version-price" />
       <p className="notice">
-        Recorded <time dateTime={version.recordedAt}>{whenUtc(version.recordedAt)}</time>
+        Recorded <time dateTime={version.recordedAt}>{whenHere(version.recordedAt)}</time>
       </p>
     </>
   );
@@ -700,7 +700,7 @@ export function ScopeRegion({
         {view.current === null ? null : (
           <p>
             The visit is on{' '}
-            <Link href={ROUTES.schedule} data-testid="scope-schedule-link">
+            <Link className="in-text" href={ROUTES.schedule} data-testid="scope-schedule-link">
               your schedule
             </Link>
             .

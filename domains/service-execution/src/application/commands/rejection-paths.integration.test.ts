@@ -80,12 +80,13 @@ describe('G-TECH-009-1: recorded rejection paths surface to the person who must 
     );
     return s;
   };
-  const confirm = (s: Staged) =>
+  const confirm = (s: Staged, by = STAFF, alsoDecidedBy?: readonly string[]) =>
     inTx((tx) =>
       app.commands.confirmRejectionPath(tx, {
-        actor: user(STAFF),
+        actor: user(by),
         operationId: op(),
         workOrderId: s.workOrderId,
+        ...(alsoDecidedBy === undefined ? {} : { alsoDecidedBy }),
       }),
     );
   /** Every page, through the keyset cursor. */
@@ -154,6 +155,47 @@ describe('G-TECH-009-1: recorded rejection paths surface to the person who must 
     const cancelled = await confirm(b);
     expect((cancelled.data.work_order as { state: string }).state).toBe('CANCELLED');
     expect(mine(await listed(), [a, b, c]).map((r) => r.work_order_id)).toEqual([c.workOrderId]);
+  });
+
+  test('G-OPS-006-4: nobody with a tie to the job confirms a path, or proposed or approved that; another staff member does', async () => {
+    fresh();
+    const s = await recorded('CANCEL');
+    const colleague = op();
+    world.technicians.set(colleague, [
+      { technicianId: op(), contractorId: s.party.contractorId, status: 'INACTIVE' },
+    ]);
+    const neighbour = op();
+    world.propertyAccess.set(neighbour, [s.party.propertyId]);
+    // the owner or office staff of the technician's company: a member without a technician row
+    const office = op();
+    world.memberships.set(office, [s.party.contractorId]);
+    const tied = [s.party.technicianUserId, s.party.homeownerUserId, colleague, neighbour, office];
+    for (const id of tied) {
+      expect(await codeOf(confirm(s, id)), id).toBe('SERVICE_ACTOR_NOT_PERMITTED');
+      expect(await codeOf(confirm(s, STAFF, [op(), id])), id).toBe('SERVICE_ACTOR_NOT_PERMITTED');
+    }
+    world.failPropertyAccess = true;
+    try {
+      expect(await codeOf(confirm(s))).toBe('SERVICE_PORT_UNAVAILABLE');
+      // a known tie counts also when a fact about somebody else could not be read
+      expect(await codeOf(confirm(s, STAFF, [s.party.homeownerUserId]))).toBe(
+        'SERVICE_ACTOR_NOT_PERMITTED',
+      );
+      // and when another fact about the same person could not be read
+      expect(await codeOf(confirm(s, office))).toBe('SERVICE_ACTOR_NOT_PERMITTED');
+    } finally {
+      world.failPropertyAccess = false;
+    }
+    world.failMemberships = true;
+    try {
+      expect(await codeOf(confirm(s))).toBe('SERVICE_PORT_UNAVAILABLE');
+      expect(await codeOf(confirm(s, neighbour))).toBe('SERVICE_ACTOR_NOT_PERMITTED');
+    } finally {
+      world.failMemberships = false;
+    }
+    expect(mine(await listed(), [s])).toHaveLength(1);
+    const done = await confirm(s, STAFF, [op(), op()]);
+    expect((done.data.work_order as { state: string }).state).toBe('CANCELLED');
   });
 
   test('never listed: a pending change, an approved change, a rejection with no recorded path; a second rejection after a resume lists only its own path', async () => {
@@ -258,9 +300,10 @@ describe('G-TECH-009-1: recorded rejection paths surface to the person who must 
     const s = await recorded('CANCEL');
     expect(mine(await listed(), [s])).toHaveLength(1);
     // the confirmation is written once by the guard trigger's rule; the work order is left waiting
+    // (its time comes from the choice itself: the clock of the database may be behind the one of the test)
     await db().transaction((tx) =>
       tx.query(
-        'UPDATE service.rejection_path_choices SET confirmed_by_user_id = $2, confirmed_at = now() WHERE work_order_id = $1',
+        "UPDATE service.rejection_path_choices SET confirmed_by_user_id = $2, confirmed_at = chosen_at + interval '1 second' WHERE work_order_id = $1",
         [s.workOrderId, randomUUID()],
       ),
     );

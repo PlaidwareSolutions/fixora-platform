@@ -58,6 +58,11 @@ describe('FIX-HO-009 source scans', () => {
     expect(scanned).toBeGreaterThan(40);
     expect(free).toBe(1);
   });
+  it('gives the page the trade the server names, and the focus back to a refused visit once only', () => {
+    const screens = code(resolve(SRC, 'components/tracking/tracking-screens.tsx'));
+    expect(screens).toMatch(/tradeCode=\{state\.data\.tradeCode\}/);
+    expect(screens).toMatch(/onFocusTaken=\{\(\) => \{\s*setBackTo\(undefined\);\s*\}\}/);
+  });
   it('has no ETA, no live location and no stream (FIX-HO-010)', () => {
     for (const f of files) {
       const t = code(f);
@@ -104,8 +109,10 @@ describe('FIX-HO-009 source scans', () => {
         f,
       ).toBe(false);
   });
-  it('has no cancel of a whole request (OD-W4-10 is open)', () => {
-    for (const f of files) expect(code(f).includes('cancelServiceRequest'), f).toBe(false);
+  it('cancels a whole request in one place only (G-FUL-002-1 step 1b)', () => {
+    expect(files.filter((f) => code(f).includes('cancelServiceRequest'))).toEqual([
+      resolve(SRC, 'lib/tracking/use-request-cancel.ts'),
+    ]);
   });
   it('reads every copy table with Object.hasOwn', () => {
     for (const f of [
@@ -130,7 +137,7 @@ describe('FIX-HO-009 source scans', () => {
         (m) => m[1] ?? '',
       ),
     );
-    expect(reports).toHaveLength(2);
+    expect(reports).toHaveLength(3);
     for (const body of reports) {
       expect(body).toMatch(/kind: 'funnel'/);
       expect(

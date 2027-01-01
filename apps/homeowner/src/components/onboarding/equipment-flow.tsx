@@ -1,25 +1,33 @@
 'use client';
 
-import { isUuid } from '@fixora/api-client';
+import { type EquipmentResponse, isUuid } from '@fixora/api-client';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import {
   currentSystemCategory,
+  equipmentLabel,
   equipmentPayload,
   fittingEquipment,
   identifierError,
   identifierPayload,
+  systemLabel,
   systemPayload,
 } from '../../lib/onboarding-property/equipment';
 import { useAlive } from '../../lib/onboarding-property/use-alive';
 import { useCommandBook } from '../../lib/onboarding-property/use-command-book';
 import { usePropertyAccess } from '../../lib/onboarding-property/use-property-access';
 import { ROUTES } from '../../lib/routes';
-import { ArchivedHome } from '../property-edit/edit-gate';
+import { LabelPhoto } from '../label-photo/label-photo';
+import { ArchivedHome, ReadingAgain } from '../property-edit/edit-gate';
 import { StateView, type ViewState } from '../state-view';
-import { EquipmentStepView, type EquipmentValues } from './equipment-step-view';
+import {
+  EquipmentStepView,
+  type EquipmentValues,
+  type UnfinishedItem,
+} from './equipment-step-view';
+import { TryAgain } from '../try-again';
 
 interface Notice {
   readonly state: ViewState;
@@ -28,12 +36,7 @@ interface Notice {
   readonly retryAfterMs?: number | undefined;
 }
 
-interface Progress {
-  readonly signature: string;
-  equipmentId?: string;
-  modelDone: boolean;
-  serialDone: boolean;
-}
+const NUMBERS = ['model', 'serial'] as const;
 
 /** `/property/onboard/equipment`: system, equipment, optional model and serial (FIX-HO-002 D5). */
 export function EquipmentFlow() {
@@ -44,9 +47,9 @@ export function EquipmentFlow() {
   // opened from a home that is already set up: no longer a step of adding it
   const later = query.get('back') === 'list';
   const propertyId = isUuid(raw) ? raw : undefined;
-  const { access, recheck } = usePropertyAccess(propertyId);
+  const { access, recheck, reread: readHomeAgain } = usePropertyAccess(propertyId);
   const alive = useAlive();
-  const commands = useCommandBook(recheck);
+  const commands = useCommandBook(readHomeAgain);
   const [values, setValues] = useState<EquipmentValues>({
     systemCategory: 'heating_cooling',
     systemId: '',
@@ -58,7 +61,46 @@ export function EquipmentFlow() {
   const [equipmentNotice, setEquipmentNotice] = useState<Notice | undefined>(undefined);
   const [addedAny, setAddedAny] = useState(false);
   const [lastVersion, setLastVersion] = useState(0);
-  const [progress, setProgress] = useState<Progress | undefined>(undefined);
+  // an item that was added while one of its numbers could not be saved: everything goes to it until
+  // it is finished or the person says that they are adding another one
+  const [kept, setUnfinished] = useState<UnfinishedItem | undefined>(undefined);
+  /** Unfinished items, for the list at once: a new read could fail too, and take the form away. */
+  const [created, setCreated] = useState<readonly EquipmentResponse[]>([]);
+  // an item whose reply was lost may exist: the same request again answers with it, never with a second
+  const [asked, setAsked] = useState<{ kind: string; version: number } | undefined>(undefined);
+  /** Something failed for this item, so the page cannot know that nothing is saved. */
+  const [tried, setTried] = useState(false);
+  const [nothingTyped, setNothingTyped] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const restarted = useRef(false);
+  useEffect(() => {
+    if (restarted.current) heading.current?.focus();
+    restarted.current = false;
+  }, [kept]);
+  // the pressed button is switched off while it saves, or is gone: after a failure the focus is not lost
+  useEffect(() => {
+    if (equipmentNotice === undefined && !nothingTyped) return;
+    if (document.activeElement === document.body)
+      document.getElementById('equipment-save')?.focus();
+  }, [equipmentNotice, nothingTyped]);
+  useEffect(() => {
+    if (systemNotice === undefined) return;
+    if (document.activeElement === document.body) document.getElementById('system-save')?.focus();
+  }, [systemNotice]);
+  // a success is heard as well: the focus goes to the heading that says what was added, unless the
+  // person has gone on to something else since the press
+  const [justAdded, setJustAdded] = useState<
+    { readonly text: string; readonly pressedFrom: Element | null } | undefined
+  >(undefined);
+  const addedHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (justAdded === undefined) return;
+    const { activeElement } = document;
+    if (activeElement === document.body || activeElement === justAdded.pressedFrom)
+      addedHeading.current?.focus();
+  }, [justAdded]);
+  // the label photo of one item: a new one after each item that was added
+  const [round, setRound] = useState(0);
 
   if (propertyId === undefined)
     return <StateView state="not_found" pageHeading="Tell us about your equipment" />;
@@ -67,9 +109,7 @@ export function EquipmentFlow() {
     return (
       <section role="status" data-testid="access-pending">
         <p>Your home is saved. We are still finishing setting up access.</p>
-        <button className="secondary" type="button" onClick={recheck}>
-          Check again
-        </button>
+        <TryAgain inRegion onRetry={recheck} label="Check again" />
       </section>
     );
   if (access.phase === 'error')
@@ -82,23 +122,46 @@ export function EquipmentFlow() {
       />
     );
 
-  const { twin } = access;
-  if (twin.property.status === 'ARCHIVED')
+  if (access.twin.property.status === 'ARCHIVED')
     return (
       <>
         <h1>Tell us about your equipment</h1>
         <ArchivedHome propertyId={propertyId} />
       </>
     );
+  const known = new Set(access.twin.equipment.map((item) => item.equipment_id));
+  const twin = {
+    ...access.twin,
+    equipment: [
+      ...access.twin.equipment,
+      ...created.filter((item) => !known.has(item.equipment_id)),
+    ],
+  };
   const version = Math.max(lastVersion, twin.property.version);
-  const systemId = twin.systems.some((system) => system.system_id === values.systemId)
-    ? values.systemId
-    : (twin.systems[twin.systems.length - 1]?.system_id ?? '');
+  // another device may have saved numbers for the item: a read that is new enough says what is saved
+  const reread =
+    twin.property.version >= lastVersion
+      ? access.twin.equipment.find((item) => item.equipment_id === kept?.equipmentId)?.identifiers
+      : undefined;
+  const unfinished: UnfinishedItem | undefined =
+    kept === undefined || reread === undefined
+      ? kept
+      : {
+          ...kept,
+          saved: {
+            ...(reread.model === null ? {} : { model: reread.model }),
+            ...(reread.serial === null ? {} : { serial: reread.serial }),
+          },
+        };
+  const systemId =
+    unfinished?.systemId ??
+    (twin.systems.some((system) => system.system_id === values.systemId)
+      ? values.systemId
+      : (twin.systems[twin.systems.length - 1]?.system_id ?? ''));
   // the server refuses a kind that does not belong to the system: hold one that fits at all times
-  const equipmentCategory = fittingEquipment(
-    currentSystemCategory(twin, systemId),
-    values.equipmentCategory,
-  );
+  const equipmentCategory =
+    unfinished?.category ??
+    fittingEquipment(currentSystemCategory(twin, systemId), values.equipmentCategory);
   const errors = {
     model: identifierError(values.model),
     serial: identifierError(values.serial),
@@ -118,6 +181,8 @@ export function EquipmentFlow() {
 
   const addSystem = async (): Promise<void> => {
     setSystemNotice(undefined);
+    setJustAdded(undefined);
+    const pressedFrom = document.activeElement;
     const expected = version;
     const outcome = await commands.run(
       'system',
@@ -137,50 +202,78 @@ export function EquipmentFlow() {
     }
     setLastVersion(outcome.data.version);
     setAddedAny(true);
+    setJustAdded({ text: `System added: ${systemLabel(values.systemCategory)}`, pressedFrom });
     recheck();
+  };
+
+  /** The numbers the next press would save. */
+  const pending = NUMBERS.filter((type) => {
+    const value = values[type].trim();
+    return value !== '' && value !== unfinished?.saved[type];
+  });
+
+  const startAnother = (): void => {
+    setUnfinished(undefined);
+    setAsked(undefined);
+    setTried(false);
+    setNothingTyped(false);
+    setEquipmentNotice(undefined);
+    setValues((current) => ({ ...current, model: '', serial: '' }));
+    setRound((current) => current + 1);
   };
 
   const addEquipment = async (): Promise<void> => {
     setEquipmentNotice(undefined);
+    setJustAdded(undefined);
+    const pressedFrom = document.activeElement;
+    setNothingTyped(unfinished !== undefined && pending.length === 0);
     if (errors.model !== undefined || errors.serial !== undefined || systemId === '') return;
-    const signature = `${systemId}|${equipmentCategory}|${values.model.trim()}|${values.serial.trim()}`;
-    const state: Progress =
-      progress?.signature === signature
-        ? { ...progress }
-        : { signature, modelDone: false, serialDone: false };
-    const running = { version };
+    if (unfinished !== undefined && pending.length === 0) return;
+    let item = unfinished;
+    let added: EquipmentResponse | undefined;
+    let running = version;
     const fail = (outcome: Parameters<typeof toNotice>[0]) => {
+      setTried(true);
       setEquipmentNotice(toNotice(outcome));
+      setUnfinished(item);
+      const shown = added;
+      if (shown !== undefined) setCreated((before) => [...before, shown]);
     };
-    if (state.equipmentId === undefined) {
-      const expected = running.version;
-      const outcome = await commands.run(
-        'equipment',
-        `${String(expected)}|${signature}`,
-        (intent) =>
-          api.call('addEquipment', {
-            params: { propertyId },
-            body: equipmentPayload(expected, systemId, equipmentCategory),
-            idempotencyKey: intent.idempotencyKey,
-            correlationId: intent.correlationId,
-          }),
+    if (item === undefined) {
+      const kind = `${systemId}|${equipmentCategory}`;
+      const expected = asked?.kind === kind ? asked.version : running;
+      const outcome = await commands.run('equipment', `${String(expected)}|${kind}`, (intent) =>
+        api.call('addEquipment', {
+          params: { propertyId },
+          body: equipmentPayload(expected, systemId, equipmentCategory),
+          idempotencyKey: intent.idempotencyKey,
+          correlationId: intent.correlationId,
+        }),
       );
       if (!alive()) return;
       if (!outcome.ok) {
+        // refused as out of date: it was not added, and the next press starts from the new version
+        setAsked(outcome.state === 'conflict' ? undefined : { kind, version: expected });
+        setValues((current) => ({ ...current, systemId }));
         fail(outcome);
-        setProgress(state);
         return;
       }
-      running.version = outcome.data.version;
-      setLastVersion(running.version);
-      state.equipmentId = outcome.data.equipment.equipment_id;
+      setAsked(undefined);
+      running = Math.max(running, outcome.data.version);
+      setLastVersion(running);
+      added = outcome.data.equipment;
+      item = {
+        equipmentId: added.equipment_id,
+        systemId,
+        category: equipmentCategory,
+        saved: {},
+      };
       setAddedAny(true);
     }
-    const equipmentId = state.equipmentId;
-    for (const type of ['model', 'serial'] as const) {
+    const { equipmentId } = item;
+    for (const type of pending) {
+      const expected = running;
       const value = values[type].trim();
-      if (value === '' || (type === 'model' ? state.modelDone : state.serialDone)) continue;
-      const expected = running.version;
       const outcome = await commands.run(
         type,
         `${String(expected)}|${equipmentId}|${value}`,
@@ -195,16 +288,14 @@ export function EquipmentFlow() {
       if (!alive()) return;
       if (!outcome.ok) {
         fail(outcome);
-        setProgress(state);
         return;
       }
-      running.version = outcome.data.version;
-      setLastVersion(outcome.data.version);
-      if (type === 'model') state.modelDone = true;
-      else state.serialDone = true;
+      running = outcome.data.version;
+      setLastVersion(running);
+      item = { ...item, saved: { ...item.saved, [type]: value } };
     }
-    setProgress(undefined);
-    setValues((current) => ({ ...current, model: '', serial: '' }));
+    startAnother();
+    setJustAdded({ text: `Equipment added: ${equipmentLabel(item.category)}`, pressedFrom });
     recheck();
   };
 
@@ -232,6 +323,7 @@ export function EquipmentFlow() {
         ) : null}
         <StateView
           state={value.mismatch ? 'validation' : value.state}
+          change
           reference={value.reference}
           retryAfterMs={value.retryAfterMs}
           alwaysRetry
@@ -253,8 +345,45 @@ export function EquipmentFlow() {
       onAddSystem={() => void addSystem()}
       onAddEquipment={() => void addEquipment()}
       onFinish={finish}
-      systemNotice={notice(systemNotice, () => void addSystem())}
-      equipmentNotice={notice(equipmentNotice, () => void addEquipment())}
+      unfinished={unfinished}
+      pending={pending}
+      nothingTyped={nothingTyped && pending.length === 0}
+      headingRef={heading}
+      justAdded={justAdded?.text}
+      addedRef={addedHeading}
+      onDifferentItem={() => {
+        restarted.current = true;
+        setJustAdded(undefined);
+        startAnother();
+      }}
+      systemNotice={
+        <>
+          <ReadingAgain on={commands.rereading === 'system'} />
+          {notice(systemNotice, () => void addSystem())}
+        </>
+      }
+      equipmentNotice={
+        <>
+          <ReadingAgain on={commands.rereading !== undefined && commands.rereading !== 'system'} />
+          {notice(equipmentNotice, () => void addEquipment())}
+        </>
+      }
+      labelPhoto={
+        <LabelPhoto
+          key={round}
+          propertyId={propertyId}
+          wanted={['model', 'serial']}
+          current={values}
+          saved={unfinished === undefined ? '' : JSON.stringify(unfinished)}
+          nothingSaved={!tried}
+          onUse={(numbers) => {
+            setValues((current) => ({ ...current, ...numbers }));
+          }}
+          onType={() => {
+            document.getElementById('equipment-model')?.focus();
+          }}
+        />
+      }
     />
   );
 }

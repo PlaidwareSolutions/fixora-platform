@@ -175,6 +175,7 @@ export function createFixtures(world: World, app: () => ReturnType<World['build'
         windowEndsAt: A_END,
       }),
     );
+    await world.visitDayHasCome(result.data.appointment.id);
     return { ...ctx, appointmentId: result.data.appointment.id };
   };
   const created = async (): Promise<Ctx> => {

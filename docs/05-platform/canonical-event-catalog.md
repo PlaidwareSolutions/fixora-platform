@@ -248,6 +248,8 @@ Use IDs/object references.
 | `TECHNICIAN_EN_ROUTE` | `marketplace-fulfillment` | v1 | Business fact |
 | `TECHNICIAN_ARRIVED` | `marketplace-fulfillment` | v1 | Business fact |
 | `MANUAL_DISPATCH_REQUIRED` | `marketplace-fulfillment` | v1 | Business fact |
+| `REQUEST_CLOSED_BEFORE_WORK` | `marketplace-fulfillment` | v1 | Business fact |
+| `HOMEOWNER_QUESTION_ASKED` | `marketplace-fulfillment` | v1 | Business fact |
 | `WORK_ORDER_CREATED` | `service-execution` | v1 | Business fact |
 | `WORK_ORDER_ACCEPTED` | `service-execution` | v1 | Business fact |
 | `TECHNICIAN_FINDING_RECORDED` | `service-execution` | v1 | Business fact |
@@ -264,9 +266,12 @@ Use IDs/object references.
 | `SERVICE_OUTCOME_RECORDED` | `service-execution` | v1 | Business fact |
 | `WORK_ORDER_CLOSED` | `service-execution` | v1 | Business fact |
 | `WORK_ORDER_CANCELLED` | `service-execution` | v1 | Business fact |
+| `WORK_STOPPED_UNFINISHED` | `service-execution` | v1 | Business fact |
+| `WORK_COMPLETED_IN_ENDED_VISIT` | `service-execution` | v1 | Business fact |
 | `PAYMENT_CREATED` | `commerce` | v1 | Business fact |
 | `PAYMENT_AUTHORIZED` | `commerce` | v1 | Business fact |
 | `PAYMENT_AUTHORIZATION_FAILED` | `commerce` | v1 | Business fact |
+| `PAYMENT_AUTHORIZATION_VOIDED` | `commerce` | v1 | Business fact |
 | `PAYMENT_CAPTURED` | `commerce` | v1 | Business fact |
 | `PAYMENT_CAPTURE_FAILED` | `commerce` | v1 | Business fact |
 | `REFUND_REQUESTED` | `commerce` | v1 | Business fact |
@@ -277,6 +282,7 @@ Use IDs/object references.
 | `PAYOUT_HELD` | `commerce` | v1 | Business fact |
 | `PAYOUT_RELEASED` | `commerce` | v1 | Business fact |
 | `PAYOUT_PAID` | `commerce` | v1 | Business fact |
+| `PAYEE_SETUP_REQUESTED` | `commerce` | v1 | Business fact |
 | `PAYOUT_FAILED` | `commerce` | v1 | Business fact |
 | `RECONCILIATION_EXCEPTION_CREATED` | `commerce` | v1 | Business fact |
 | `MEMBERSHIP_ACTIVATED` | `commerce` | v1 | Business fact |
@@ -579,3 +585,60 @@ Recorded under ADR-0019 PC-7 (a provider report that joins nothing reaches a per
 
 - `RECONCILIATION_EXCEPTION_CREATED` (owner `commerce`) gains version 2: the version 1 payload with `payment_id` nullable and the kinds `UNMATCHED_AUTHORIZATION`, `UNMATCHED_CAPTURE`, `UNMATCHED_REFUND`, `UNMATCHED_DISPUTE` and `UNMATCHED_PAYOUT`, each with a null `payment_id`; `CONFIDENTIAL`. Both versions are in `canonical-event-registry.yaml` and `contracts/events/registry.json`.
 - Section 26 applied in two deployments. First the consumer (the Operations timeline) lists versions 1 and 2 while Commerce still publishes version 1. Then, only where that `fixora-worker` is live, Commerce publishes version 2 for every item. Version 1 stays registered, so delivered events still validate.
+
+# Amendment 2026-12-25: G-COM-004-1 step 3 (`PAYMENT_AUTHORIZATION_VOIDED` registered)
+
+Recorded under the owner's decision of 2026-12-24 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-cancelled-job-card-hold.md`), ADR-0023 and `docs/implementation/G-COM-004-1-step-3-plan.md`. The one change to the tables above is its row.
+
+- `PAYMENT_AUTHORIZATION_VOIDED` (owner `commerce`) is registered at version 1: the payment, its work order, the amount that was held and the state `VOIDED`; `CONFIDENTIAL`. It says that a hold was freed and nothing was charged. It carries no fee, reason or provider reference.
+
+# Amendment 2026-12-28: G-FUL-002-1 step 3 (`WORK_STOPPED_UNFINISHED` and `WORK_COMPLETED_IN_ENDED_VISIT` registered)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03), under statements 3 and 4 of the founder direction of 2026-12-28 (`docs/implementation/G-FUL-002-1-step-3-plan.md`). The one change to the tables above is these two rows in section 11.
+
+- `WORK_STOPPED_UNFINISHED` (owner `service-execution`) is registered at version 1: the work order, its service request and the instant its assignment ended; `INTERNAL`. Work had started and was not completed. Published once for each work order. It carries no reason, person, price or address.
+- `WORK_COMPLETED_IN_ENDED_VISIT` (owner `service-execution`) is registered at version 1 with the same fields and class. The work was completed in the instant in which its visit was ended, so nobody else is to be sent. Published once for each work order.
+
+# Amendment 2026-12-28: G-FUL-002-1, Q7a (`REQUEST_CLOSED_BEFORE_WORK` registered)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03), under statements 2 and 4 of the founder direction of 2026-12-28 (`docs/implementation/G-FUL-002-1-close-before-work-plan.md`). The one change to the tables above is this row beside the other events of Marketplace Fulfillment.
+
+- `REQUEST_CLOSED_BEFORE_WORK` (owner `marketplace-fulfillment`) is registered at version 1: the service request, its state, the reason code (`HOMEOWNER_NOT_REACHED` or `HOMEOWNER_ASKED`) and the instant; `INTERNAL`. Staff closed the job before any work started. It carries no person, way of contact, price or address.
+
+# Amendment 2026-12-29: G-COM-002-7 (`RECONCILIATION_EXCEPTION_CREATED` version 2, one more kind)
+
+Recorded with ADR-0021, amendment "a company is charged for and paid out only while Stripe says its account is active". The text above is unchanged; this amendment adds to it.
+
+- Version 2 gains the kind `PAYEE_NOT_READY`, with a null `payment_id`: the payment provider does not say that a payee company's account is active, and that stopped a payment or a payout. The event names no company. `CONFIDENTIAL`, as before. The change only adds a value; a worker that validates events must know it before an API that publishes it runs.
+
+# Amendment 2026-12-29: G-COM-006-3 (`RECONCILIATION_EXCEPTION_CREATED` version 2, one more kind)
+
+Recorded with ADR-0021, amendment "an event that cannot be read reaches a person". The text above is unchanged; this amendment adds to it.
+
+- Version 2 gains the kind `UNREADABLE_PROVIDER_EVENT`, with a null `payment_id`: the payment provider sent authentic events that Fixora cannot read. The event names none of them. `CONFIDENTIAL`, as before. The change only adds a value; a worker that validates events must know it before an API that publishes it runs.
+
+# Amendment 2026-12-30: G-COM-002-27 (`RECONCILIATION_EXCEPTION_CREATED` version 2, one more kind)
+
+Recorded with the Commerce amendment "a charge for a job that ended before its work was completed". The text above is unchanged; this amendment adds to it.
+
+- Version 2 gains the kind `CHARGED_JOB_ENDED`. It names its payment. `CONFIDENTIAL`, as before. The change only adds a value.
+- **Only `fixora-worker` publishes it.** A worker that validates events must know the kind before one that publishes it runs beside it: stop every older `fixora-worker` first, and do not roll the worker back below this change while such an event is on its way.
+- **What an older worker does with it:** it refuses the event before any consumer runs and keeps a job failure (`event-router`, `EVENT_CONTRACT_VIOLATION`). It does not try again by itself. The event stays in the outbox and is delivered again by hand (`docs/runbooks/event-redelivery.md`; `docs/implementation/G-COM-004-9-plan.md` section 6). Only the timeline entry waits for that: the item is in Commerce's own table, and staff see it at once.
+
+# Amendment 2026-12-30: G-ID-009-4, part 2 (`HOMEOWNER_QUESTION_ASKED` registered)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03); plan `docs/implementation/G-ID-009-4-ask-the-customer-plan.md`. The one change to the tables above is this row beside the other events of Marketplace Fulfillment.
+
+- `HOMEOWNER_QUESTION_ASKED` (owner `marketplace-fulfillment`) is registered at version 1: the service request and the instant; `INTERNAL`. Staff asked the homeowner in the app if Fixora should go on looking. It carries no words of the question, no person, no way of contact and no address. The worker that consumes it is released before the API that publishes it.
+
+# Amendment 2026-12-30: FIX-COM-005 box 4 (`RECONCILIATION_EXCEPTION_CREATED` version 2, six more kinds)
+
+Recorded with the Commerce amendment of the same date. The text above is unchanged; this amendment adds to it.
+
+- Version 2 gains the kinds `PAY_WAITS_CHARGE_DIFFERS`, `PAY_WAITS_UNFINISHED_JOB`, `PAY_WAITS_DISPUTE_LOST`, `PAY_WAITS_DISPUTE_UNSETTLED`, `PAY_WAITS_REFUND_PAID` and `PAY_WAITS_REFUND_UNCLEAR`, with the `payment_id`: a company's pay waits for an owner's rule, and nothing failed; the last one: for a refund that may have been paid, and no other item tells of it. `CONFIDENTIAL`, as before. The change only adds values; a worker that validates events must know them before a process that publishes them runs.
+
+# Amendment 2026-12-30: FIX-CON-013 Part 3 (`PAYEE_SETUP_REQUESTED` registered)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03); plan `docs/implementation/FIX-CON-013-plan.md`. The one change to the tables above is this row beside the other events of Commerce.
+
+- `PAYEE_SETUP_REQUESTED` (owner `commerce`) is registered at version 1: the company and the instant; `CONFIDENTIAL`. Somebody asked for the payment setup of the company or for a new address of it. It carries no name, no setup address, no provider reference and no reason. As every event it names the acting account by id. The worker that consumes it is released before the API that publishes it.

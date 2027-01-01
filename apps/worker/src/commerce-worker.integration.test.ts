@@ -44,17 +44,26 @@ const composedWith = vi.hoisted(
     commerce: unknown[];
     /** What the payout evaluation answers instead of running, for the job's own reading of it. */
     evaluated: unknown;
+    /** The same for the step that tells of pay that waits for a rule (FIX-COM-005 box 4). */
+    undecided: unknown;
     /** The same for the request half of the run. */
     reconciled: unknown;
     /** And for the two halves of the provider job. */
     reported: unknown;
     created: unknown;
+    /** The question about waiting companies (G-COM-002-7): fails instead of running. */
+    asking: boolean;
+    /** The comparison of payouts (FIX-COM-005 box 4): never ends instead of running. */
+    comparing: boolean;
   } => ({
     commerce: [],
     evaluated: undefined,
+    undecided: undefined,
     reconciled: undefined,
     reported: undefined,
     created: undefined,
+    asking: true,
+    comparing: true,
   }),
 );
 vi.mock('@fixora/domain-commerce/application', async (original) => {
@@ -64,10 +73,12 @@ vi.mock('@fixora/domain-commerce/application', async (original) => {
     composeCommerceApplication: (deps: CommerceDeps) => {
       composedWith.commerce.push(deps);
       const app = real.composeCommerceApplication(deps);
-      const { evaluated, reconciled, reported, created } = composedWith;
+      const { evaluated, undecided, reconciled, reported, created, asking, comparing } =
+        composedWith;
       const answers = <T>(value: unknown, job: T): T =>
         value === undefined ? job : ((() => Promise.resolve(value)) as T);
       const evaluatePayouts = answers(evaluated, app.jobs.evaluatePayouts);
+      const tellOfUndecidedPay = answers(undecided, app.jobs.tellOfUndecidedPay);
       const reconcilePayments = answers(reconciled, app.jobs.reconcilePayments);
       const reconcileProviderFacts = answers(reported, app.jobs.reconcileProviderFacts);
       const createCapturePayouts = answers(created, app.jobs.createCapturePayouts);
@@ -76,9 +87,14 @@ vi.mock('@fixora/domain-commerce/application', async (original) => {
         jobs: {
           ...app.jobs,
           evaluatePayouts,
+          tellOfUndecidedPay,
           reconcilePayments,
           reconcileProviderFacts,
           createCapturePayouts,
+          ...(asking
+            ? {}
+            : { readPayeeStatuses: () => Promise.reject(new Error('the read is broken')) }),
+          ...(comparing ? {} : { comparePayouts: () => new Promise<never>(() => undefined) }),
         },
       };
     },
@@ -228,6 +244,8 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
       'fixora.trust_risk.claim_opened': ['commerce.claim-opened'],
       'fixora.trust_risk.claim_closed': ['commerce.claim-closed'],
       'fixora.trust_risk.eligibility_block_created': ['commerce.eligibility-block-created'],
+      // G-COM-004-1 step 3
+      'fixora.service_execution.work_order_cancelled': ['commerce.work-order-cancelled'],
       // G-COM-DEL-1 (reporting half)
       'fixora.customer_identity.account_erasure_requested': ['commerce.erasure-held-report'],
     });
@@ -374,7 +392,10 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
       boundReached: () => false,
     });
     // FIX-COM-002 Part 9: the same run then evaluates the payouts still NOT_ELIGIBLE (none here)
-    expect(ran).toEqual({ outcome: 'succeeded', summary: { examined: 0, evaluation_examined: 0 } });
+    expect(ran).toEqual({
+      outcome: 'succeeded',
+      summary: { examined: 0, evaluation_examined: 0, undecided_pay_examined: 0 },
+    });
   });
 
   test('G-COM-002-13: saved answers that cannot be read make the run partial; the rest of it still runs', async () => {
@@ -406,7 +427,7 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
     expect(ran).toMatchObject({
       outcome: 'partial',
       // one list each: payments, payouts, customer records and company accounts (G-COM-002-28)
-      summary: { answer_failed: 4, evaluation_examined: 0 },
+      summary: { answer_failed: 4, evaluation_examined: 0, undecided_pay_examined: 0 },
     });
   });
 
@@ -429,7 +450,10 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
       runBoundMs: job.runBoundMs,
       boundReached: () => false,
     });
-    expect(ran).toEqual({ outcome: 'succeeded', summary: { examined: 0, evaluation_examined: 0 } });
+    expect(ran).toEqual({
+      outcome: 'succeeded',
+      summary: { examined: 0, evaluation_examined: 0, undecided_pay_examined: 0 },
+    });
     // a run asked to stop before it begins evaluates nothing
     const stopped = await job.run({
       signal: AbortSignal.abort(),
@@ -470,9 +494,31 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
           evaluation_examined: 1,
           evaluation_unanswered: 1,
           evaluation_handoff_failed: 1,
+          undecided_pay_examined: 0,
         },
       });
       expect((await runWith({ evaluation_unanswered: 1 })).outcome).toBe('succeeded');
+    });
+
+    test('FIX-COM-005 box 4: pay that waits for a rule, and nobody could be told of it', async () => {
+      composedWith.undecided = {
+        examined: 1,
+        outcomes: { undecided_pay_failed: 1 },
+        interrupted: false,
+      };
+      try {
+        expect(await runWith({})).toEqual({
+          outcome: 'partial',
+          summary: {
+            examined: 0,
+            evaluation_examined: 1,
+            undecided_pay_examined: 1,
+            undecided_pay_failed: 1,
+          },
+        });
+      } finally {
+        composedWith.undecided = undefined;
+      }
     });
 
     test.each(['failed', 'handoff_failed', 'payout_failed', 'payout_handoff_failed'])(
@@ -567,6 +613,21 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
       await ta().rows("DELETE FROM platform.job_failures WHERE job_type LIKE 'commerce-check-%'");
     });
 
+    test('G-COM-002-7: the provider job also asks about waiting companies; a failure there stops nothing', async () => {
+      const lines = () => sink.records.map((line) => JSON.stringify(line));
+      const before = lines().length;
+      await providerRun(0, {});
+      expect(lines().slice(before).join()).toContain('commerce read-payee-statuses run');
+      composedWith.asking = false;
+      try {
+        await providerRun(30, {});
+      } finally {
+        composedWith.asking = true;
+      }
+      expect(lines().slice(before).join()).toContain('commerce read-payee-statuses failed');
+      expect(await told()).toEqual([]);
+    });
+
     test('the payment check breaks on every run, with a restart before each: one record at the fifth, closed when it works', async () => {
       const broken = failingOn('FROM commerce.provider_call_intents');
       for (const minutes of [0, 30, 60, 90]) {
@@ -647,6 +708,26 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
       expect(await told()).toEqual([]);
       for (const minutes of [180, 210, 240, 270, 300]) {
         await providerRun(minutes, { fact_failed: 1, fact_handoff_failed: 1 });
+      }
+      expect(await told()).toEqual([[REPORTS, 'open', 5, 'CHECK_STEP_FAILED', []]]);
+    });
+
+    test('FIX-COM-005 box 4: a list of payouts that never ends keeps nobody from being told of the rest', async () => {
+      composedWith.comparing = false;
+      try {
+        for (const minutes of [0, 30, 60, 90, 120]) {
+          void providerRun(minutes, { fact_handoff_failed: 1 });
+          await vi.waitFor(async () => {
+            const [row] = await ta().rows<{ failures: number }>(
+              "SELECT failures FROM commerce.check_failures WHERE check_name = 'PROVIDER_REPORTS'",
+            );
+            expect(Number(row?.failures)).toBe(minutes / 30 + 1);
+          });
+        }
+      } finally {
+        composedWith.comparing = true;
+        composedWith.reported = undefined;
+        composedWith.created = undefined;
       }
       expect(await told()).toEqual([[REPORTS, 'open', 5, 'CHECK_STEP_FAILED', []]]);
     });

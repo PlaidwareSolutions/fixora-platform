@@ -13,6 +13,7 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'routeHeldCaseToReview',
   'startHumanReview',
   'getDiagnosticEvidence',
+  'getSafetyAnswers',
   'completeHumanReview',
   'closeWithSafetyGuidance',
   'concludeHeldCaseWithResult',
@@ -54,6 +55,7 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'listOpenDispatchExceptions',
   'getDispatchRequest',
   'getMatchCandidates',
+  'listTechniciansForRequest',
   'listWorkOrdersForServiceRequestAsStaff',
   'startMatching',
   'generateMatchCandidates',
@@ -61,6 +63,10 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'escalateManualDispatch',
   'assignTechnician',
   'takeOverServiceRequest',
+  // G-FUL-002-1, Q7a: a try to reach the customer, and the close they asked for
+  'askHomeowner',
+  'recordHomeownerContact',
+  'closeServiceRequestBeforeWork',
   // FIX-OPSW-006 Part 2: the dispatch case link (Operations staff route)
   'createOpsCase',
   // FIX-OPSW-002: the Operations queues and the take (Operations staff routes)
@@ -85,6 +91,8 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'listUnconfirmedRejectionPaths',
   'listEndedAssignmentWorkOrders',
   'listJobFailures',
+  // FIX-HO-014 Part 3's staff read: the problems customers reported, on the complaints page
+  'listOpenCustomerConcerns',
   // FIX-OPSW-003: the operational search (Operations staff route; the text in the POST body only)
   'searchOperationalEntities',
   // FIX-OPSW-004: the case's unified timeline (Operations staff route, a projection; read only)
@@ -120,6 +128,7 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'openIncident',
   // FIX-OPSW-008: the payment screens (Commerce staff routes; the server decides every command)
   'listReconciliationItems',
+  'listUnreadableProviderEvents',
   'getPaymentAsStaff',
   'getPayoutAsStaff',
   'capturePaymentV2',
@@ -128,20 +137,31 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'refundPayment',
   'retryDeclinedRefund',
   'withdrawUnsentRefund',
+  'proposeRefundOutside',
+  'confirmRefundOutside',
+  'withdrawRefundOutside',
+  'getKeptHoldOptions',
+  'freeKeptHold',
+  'proposeKeptHoldCharge',
+  'confirmKeptHoldCharge',
+  'withdrawKeptHoldCharge',
   'reconcilePayment',
   'checkPaymentDisputes',
   'resolveReconciliationItem',
   'resolveUnmatchedReconciliationItem',
+  'settleReconciliationItemOutside',
   'evaluatePayoutEligibility',
   'releasePayout',
   'retryFailedPayout',
   'repeatPayoutRelease',
   'startPayoutAgain',
   'reconcilePayout',
-  // the lost customer record and the lost company account, and a new setup address for a company; the last two
-  // answers carry a one-time address and are never cached or logged
+  'getPayeeSetup',
+  // the lost customer record and the lost company account, the start of a company's setup and a new setup address
+  // for it; the last three answers carry a one-time address and are never cached or logged
   'recoverCustomerRecord',
   'recoverPayeeAccount',
+  'startPayeeOnboarding',
   'renewPayeeOnboardingAddress',
 ] as const satisfies readonly OperationId[]);
 

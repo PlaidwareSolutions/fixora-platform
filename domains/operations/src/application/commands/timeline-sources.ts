@@ -272,6 +272,18 @@ export const TIMELINE_SOURCES: readonly TimelineSource[] = Object.freeze([
     ['service_request_id'],
   ),
   source(
+    'marketplace-fulfillment',
+    'fixora.marketplace_fulfillment.request_closed_before_work',
+    [1],
+    ['service_request_id'],
+  ),
+  source(
+    'marketplace-fulfillment',
+    'fixora.marketplace_fulfillment.homeowner_question_asked',
+    [1],
+    ['service_request_id'],
+  ),
+  source(
     'service-execution',
     'fixora.service_execution.work_order_created',
     [1],
@@ -367,11 +379,30 @@ export const TIMELINE_SOURCES: readonly TimelineSource[] = Object.freeze([
     [1],
     ['service_request_id', 'work_order_id'],
   ),
+  source(
+    'service-execution',
+    'fixora.service_execution.work_stopped_unfinished',
+    [1],
+    ['service_request_id', 'work_order_id'],
+  ),
+  source(
+    'service-execution',
+    'fixora.service_execution.work_completed_in_ended_visit',
+    [1],
+    ['service_request_id', 'work_order_id'],
+  ),
   source('commerce', 'fixora.commerce.payment_created', [1], ['work_order_id', 'payment_id']),
   source('commerce', 'fixora.commerce.payment_authorized', [1], ['work_order_id', 'payment_id']),
   source(
     'commerce',
     'fixora.commerce.payment_authorization_failed',
+    [1],
+    ['work_order_id', 'payment_id'],
+  ),
+  // G-COM-004-1 step 3 (ADR-0023): the card hold of an ended job was freed
+  source(
+    'commerce',
+    'fixora.commerce.payment_authorization_voided',
     [1],
     ['work_order_id', 'payment_id'],
   ),

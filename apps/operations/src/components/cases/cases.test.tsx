@@ -257,7 +257,7 @@ describe('which commands are offered (D-2): the key and the state the server ans
     for (const shell of [{ staleLists: true }, { readingAgain: true }]) {
       const markup = actionsMarkup(viewOf('IN_PROGRESS', OTHER), { shell });
       const buttons = [
-        ...markup.matchAll(/<button type="button"( disabled="")?>Review and confirm/g),
+        ...markup.matchAll(/<button type="button"( disabled="")?>Review and confirm: /g),
       ];
       expect(buttons.length).toBeGreaterThan(0);
       expect(buttons.every((m) => m[1] !== undefined)).toBe(true);
@@ -270,7 +270,7 @@ describe('the forms (D-2)', () => {
   const noteButton = (markup: string): string => {
     const at = markup.indexOf('data-action="note"');
     const section = markup.slice(at, markup.indexOf('</section>', at));
-    return /<button type="button"( disabled="")?>Review and confirm/.exec(section)?.[1] ?? 'on';
+    return /<button type="button"( disabled="")?>Review and confirm: /.exec(section)?.[1] ?? 'on';
   };
 
   it('a note is free text of 1 to 4000 characters with one that is not whitespace', () => {
@@ -299,7 +299,7 @@ describe('the forms (D-2)', () => {
     const options = [...markup.matchAll(/<option value="([0-9a-f-]+)"/g)].map((m) => m[1]);
     expect(options).toEqual([ME, THIRD]);
     expect(markup).toContain(`>${staffLabel(MINE, ME)}</option>`);
-    expect(staffLabel(MINE, ME)).toBe('11111111 (you): ops_agent');
+    expect(staffLabel(MINE, ME)).toBe('11111111 (you): Ops agent');
   });
 
   it('a failed staff read leaves the picker empty and says why', () => {
@@ -354,7 +354,9 @@ describe('the case as answered (D-1, D-7)', () => {
     expect(markup).toContain('data-testid="case-state">Escalated<');
     expect(markup).toContain('data-testid="case-assignee">11111111 (you)<');
     expect(markup.match(/<tr role="row"><td/g)).toHaveLength(2);
-    expect(markup).toContain('Safety concern (<code>SAFETY_CONCERN</code>)');
+    expect(markup).toContain('<li>Safety concern, by ');
+    // the code is among the details for support, folded away
+    expect(markup.split('<details')[1]).toContain('<code>SAFETY_CONCERN</code>');
     expect(markup).toContain('&lt;img src=x onerror=alert(1)&gt; called the customer');
     expect(markup).not.toContain('<img');
     expect(markup).not.toContain(view.case.subject_id);
@@ -373,7 +375,7 @@ describe('the case as answered (D-1, D-7)', () => {
       },
     };
     expect(markupOf(<CaseDetails view={view} userId={ME} />).markup).toContain(
-      `<a data-testid="claim-link" href="/ops/claims/${claim}">Open the claim workbench</a>`,
+      `<a data-testid="claim-link" href="/ops/claims/${claim}">Open the claim</a>`,
     );
     expect(markupOf(<CaseDetails view={base} userId={ME} />).markup).not.toContain('claim-link');
   });
@@ -391,12 +393,33 @@ describe('the case as answered (D-1, D-7)', () => {
       },
     };
     expect(markupOf(<CaseDetails view={view} userId={ME} />).markup).toContain(
-      `<a data-testid="complaint-link" href="/ops/complaints/${complaintId}">Open the complaint workbench</a>`,
+      `<a data-testid="complaint-link" href="/ops/complaints/${complaintId}">Open the complaint</a>`,
     );
     expect(markupOf(<CaseDetails view={base} userId={ME} />).markup).not.toContain(
       'complaint-link',
     );
   });
+
+  it.each([
+    ['TECHNICIAN', '/ops/credentials/', 'Open the technician'],
+    ['CONTRACTOR', '/ops/credentials/companies/', 'Open the company'],
+  ] as const)(
+    'links a %s case to its credentials for a holder of that page’s key only (G-OPS-006-2)',
+    (type, path, words) => {
+      const subject = '0c1d2e3f-4a5b-4c6d-8e7f-000000910301';
+      const base = viewOf('OPEN');
+      const view: OpsCaseViewResponse = {
+        ...base,
+        case: { ...base.case, case_kind: 'CREDENTIAL', subject_type: type, subject_id: subject },
+      };
+      const facts = (permissions: readonly string[]): string =>
+        markupOf(<CaseDetails view={view} userId={ME} />, { permissions }).markup;
+      expect(facts([CREDENTIAL_REVIEW_PERMISSION])).toContain(
+        `<a data-testid="credentials-link" href="${path}${subject}">${words}</a>`,
+      );
+      expect(facts([])).not.toContain('credentials-link');
+    },
+  );
 
   it('links an INCIDENT case to its incident, a route and no call (G-OPS-004-9)', () => {
     const incidentId = '0c1d2e3f-4a5b-4c6d-8e7f-000000910201';
@@ -415,10 +438,10 @@ describe('the case as answered (D-1, D-7)', () => {
     // an operations agent may assign the case, not open the incident (G-OPS-004-10 D-12)
     const agent = facts(ALL);
     expect(agent).toContain(
-      'Your account cannot open this incident. Under &#x27;Assign to a staff member&#x27;, choose a person marked platform_admin, and tell them yourself: no message is sent.',
+      'Your account cannot open this incident. Under &#x27;Assign to a staff member&#x27;, choose a person marked Platform admin, and tell them yourself: no message is sent.',
     );
     // the words are the ones on the form and in its list
-    expect(staffLabel(member(OTHER, 'platform_admin'), ME)).toMatch(/: platform_admin$/);
+    expect(staffLabel(member(OTHER, 'platform_admin'), ME)).toMatch(/: Platform admin$/);
     // only where the form is there: not without the key to assign or to read staff, nor once it ended
     for (const missing of [OPS_CASE_ASSIGN_PERMISSION, STAFF_USER_READ_PERMISSION]) {
       const without = facts(ALL.filter((key) => key !== missing));
@@ -462,6 +485,13 @@ describe('the case as answered (D-1, D-7)', () => {
       );
     }
     expect(markupOf(<CaseDetails view={base} userId={ME} />).markup).not.toContain('payment-link');
+  });
+
+  it('a case that was never escalated says so among its facts, without a section of its own', () => {
+    const { markup } = markupOf(<CaseDetails view={viewOf('OPEN')} userId={ME} />);
+    expect(markup).toContain('<dt>Escalated</dt><dd>No</dd>');
+    expect(markup).not.toContain('data-section="escalations"');
+    expect(markup).not.toMatch(/G-OPS/);
   });
 
   it('says that the work moves cannot be recorded yet in the states they would apply (G-OPSW-010-1)', () => {

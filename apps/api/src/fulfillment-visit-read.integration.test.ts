@@ -88,6 +88,7 @@ describe('FIX-FUL-007: the visit read model over HTTP', () => {
       readonly appointment?: 'CONFIRMED' | 'EN_ROUTE' | 'ARRIVED' | 'CANCELLED' | null;
       readonly staff?: boolean;
       readonly state?: 'ASSIGNED' | 'SCHEDULED';
+      readonly requester?: string;
     } = {},
   ): Promise<Seeded> {
     visit += 1;
@@ -100,7 +101,13 @@ describe('FIX-FUL-007: the visit read model over HTTP', () => {
       `INSERT INTO fulfillment.service_requests
          (id, requested_at, requester_user_id, property_id, diagnostic_case_id, trade_code, postal_code, state)
        VALUES ($1, now(), $2, $3, $4, 'PLUMBING', '77406', $5)`,
-      [requestId, owner.userId, propertyId, randomUUID(), options.state ?? 'SCHEDULED'],
+      [
+        requestId,
+        options.requester ?? owner.userId,
+        propertyId,
+        randomUUID(),
+        options.state ?? 'SCHEDULED',
+      ],
     );
     await sql(
       `INSERT INTO fulfillment.request_availability_windows (service_request_id, starts_at, ends_at)
@@ -132,7 +139,7 @@ describe('FIX-FUL-007: the visit read model over HTTP', () => {
         `INSERT INTO fulfillment.appointments
            (id, service_request_id, assignment_id, technician_id, state, window_starts_at, window_ends_at,
             en_route_at, arrived_at, cancelled_at)
-         VALUES ($1, $2, $3, $4, $5, now() + $6::int * interval '1 day', now() + $6::int * interval '1 day' + interval '2 hours',
+         VALUES ($1, $2, $3, $4, $5, now() - $6::int * interval '1 day', now() - $6::int * interval '1 day' + interval '2 hours',
                  CASE WHEN $5 IN ('EN_ROUTE', 'ARRIVED') THEN now() END,
                  CASE WHEN $5 = 'ARRIVED' THEN now() END,
                  CASE WHEN $5 = 'CANCELLED' THEN now() END)`,
@@ -152,6 +159,7 @@ describe('FIX-FUL-007: the visit read model over HTTP', () => {
   const techRead = (id: string, who: Person = companyA.tech) =>
     get('getTechnicianAppointment', `/technician/appointments/${id}`, who);
   const ownerPerson = (): Person => ({ principal: owner.principal, userId: owner.userId });
+  const brief = (got: CallResult) => [got.status, got.code];
   const refusalBytes = (got: CallResult): string => {
     const rest = Object.fromEntries(Object.entries(got.body).filter(([key]) => key !== 'meta'));
     return JSON.stringify([got.status, rest]);
@@ -347,6 +355,53 @@ describe('FIX-FUL-007: the visit read model over HTTP', () => {
     expect(await commerceRows()).toBe(before);
   });
 
+  test('G-FUL-002-1: the request offers its cancellation to the person who made it and holds the permission: not to a second owner of the home, not to a member who made it, until that member is an owner', async () => {
+    const reasons = async (requestId: string, who: Person) => {
+      const read = await get('getServiceRequest', `/service-requests/${requestId}`, who);
+      expect(read.status).toBe(200);
+      return (read.data.allowed_actions as { cancel: { reason_codes: string[] } }).cancel
+        .reason_codes;
+    };
+    const cancel = (requestId: string, who: Person) =>
+      a().call({
+        operationId: 'cancelServiceRequest',
+        method: 'POST',
+        path: `/api/v1/service-requests/${requestId}/cancel`,
+        principal: who.principal,
+        key: randomUUID(),
+        body: { reason_code: 'OTHER' },
+      });
+    const second = await world.user();
+    await sql(
+      "INSERT INTO identity.household_members (household_id, user_id, household_role) VALUES ($1, $2, 'owner')",
+      [owner.householdId, second.userId],
+    );
+    const { requestId } = await seed();
+    expect(await reasons(requestId, ownerPerson())).toHaveLength(4);
+    // a second owner holds the permission on the home, but the request is not theirs
+    expect(await reasons(requestId, second)).toEqual([]);
+    expect(brief(await cancel(requestId, second))).toEqual([
+      403,
+      'FULFILLMENT_ACTOR_NOT_PERMITTED',
+    ]);
+
+    // a request a member made: the route answers for the permission this person holds now
+    const third = await world.user();
+    await sql(
+      "INSERT INTO identity.household_members (household_id, user_id, household_role) VALUES ($1, $2, 'member')",
+      [owner.householdId, third.userId],
+    );
+    const own = await seed({ requester: third.userId });
+    expect(await reasons(own.requestId, third)).toEqual([]);
+    expect((await cancel(own.requestId, third)).status).toBe(403);
+    await sql(
+      "UPDATE identity.household_members SET household_role = 'owner' WHERE household_id = $1 AND user_id = $2",
+      [owner.householdId, third.userId],
+    );
+    expect(await reasons(own.requestId, third)).toHaveLength(4);
+    expect((await cancel(own.requestId, third)).status).toBe(200);
+  });
+
   test('the request names its current appointment: none before a visit time, the same one after a cancel; the card needs no address parameter', async () => {
     const unscheduled = await seed({ appointment: null, state: 'ASSIGNED' });
     const before = await get(
@@ -356,6 +411,8 @@ describe('FIX-FUL-007: the visit read model over HTTP', () => {
     );
     expect(before.status).toBe(200);
     expect(before.data.current_appointment_id).toBeNull();
+    // a member of the household reads the request; only the person who made it may cancel it
+    expect(before.data.allowed_actions).toEqual({ cancel: { reason_codes: [] } });
     const seeded = await seed();
     const read = await get(
       'getServiceRequest',
@@ -365,9 +422,12 @@ describe('FIX-FUL-007: the visit read model over HTTP', () => {
     expect(read.data.current_appointment_id).toBe(seeded.appointmentId);
     expect(Object.keys(read.data).sort()).toEqual(
       [
+        'allowed_actions',
         'current_appointment_id',
+        'diagnostic_case_id',
         'id',
         'postal_code',
+        'property_id',
         'state',
         'state_changed_at',
         'trade_code',

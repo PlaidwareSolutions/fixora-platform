@@ -2,6 +2,7 @@ import type { QueryRow, Transaction } from '@fixora/platform-database';
 
 import { assertThat, isCode, isDate, isUuid } from '../../domain/value-objects/checks.js';
 import {
+  type AppointmentState,
   type JobOfferState,
   type ServiceRequestState,
   isServiceRequestState,
@@ -27,6 +28,24 @@ export interface RequestStub {
   readonly id: string;
   readonly state: ServiceRequestState;
   readonly stateChangedAt: Date;
+}
+
+export interface LiveJob {
+  readonly requestId: string;
+  readonly state: ServiceRequestState;
+  readonly stateChangedAt: Date;
+  readonly version: number;
+  readonly tradeCode: string;
+  readonly assignmentId: string;
+  readonly technicianId: string;
+  readonly visitState: AppointmentState | null;
+}
+
+export interface AttemptWithOutcome {
+  readonly serviceRequestId: string;
+  readonly outcomeCode: string;
+  readonly actorUserId: string | null;
+  readonly attemptedAt: Date;
 }
 
 export interface OpenAdmission {
@@ -145,6 +164,23 @@ export interface JobRepository {
       readonly limit: number;
     },
   ): Promise<readonly RequestStub[]>;
+  /**
+   * G-FUL-002-1: every live assignment of a request in the given states with its open visit (the newest
+   * that is in none of `withoutVisitStates`), the oldest request state change first.
+   */
+  listLiveJobs(
+    tx: Transaction,
+    input: {
+      readonly states: readonly ServiceRequestState[];
+      readonly withoutVisitStates: readonly AppointmentState[];
+      readonly limit: number;
+    },
+  ): Promise<readonly LiveJob[]>;
+  /** G-FUL-002-1: the attempt rows with one of these outcome codes, newest first. */
+  listAttemptsWithOutcome(
+    tx: Transaction,
+    input: { readonly outcomeCodes: readonly string[]; readonly limit: number },
+  ): Promise<readonly AttemptWithOutcome[]>;
   /** Deletes up to `limit` stored operation keys recorded at or before `cutoff`; returns how many. */
   expireOperations(tx: Transaction, cutoff: Date, limit: number): Promise<number>;
   /** The oldest stored operation key at or before `cutoff` that is still held, or `null`. */
@@ -178,7 +214,8 @@ const assertStates = (states: readonly string[], operation: string): void => {
  * A request is left out while it waits out its backoff (its latest attempt is a `JOB_ERROR_*` made less
  * than `min(max, base x 2^(consecutive errors - 1))` ago). `$n` is `now`, `$n+1` the base and `$n+2` the
  * cap, in milliseconds. `id` is the request id column of the outer query, always with its table alias:
- * a bare name would be the inner table's own column, and one request would then answer for all.
+ * a bare name would be the inner table's own column, and the row with the highest attempt number of the
+ * whole table would then answer for every request.
  */
 const backoffClause = (id: string, n: number): string => `
   AND NOT EXISTS (
@@ -395,6 +432,84 @@ export function createJobRepository(): JobRepository {
         [[...input.states], input.decisionCode, limit],
       );
       return Object.freeze(rows.map(toStub));
+    },
+
+    async listLiveJobs(tx, input) {
+      const operation = 'listLiveJobs';
+      assertTransaction(tx, operation);
+      assertStates(input.states, operation);
+      const { rows } = await tx.query<
+        QueryRow & {
+          readonly id: string;
+          readonly state: ServiceRequestState;
+          readonly state_changed_at: Date;
+          readonly version: number;
+          readonly trade_code: string;
+          readonly assignment_id: string;
+          readonly technician_id: string;
+          readonly visit_state: AppointmentState | null;
+        }
+      >(
+        `SELECT r.id, r.state, r.state_changed_at, r.version, r.trade_code,
+                a.id AS assignment_id, a.technician_id, v.state AS visit_state
+         FROM fulfillment.service_requests r
+         JOIN fulfillment.assignments a ON a.service_request_id = r.id AND a.ended_at IS NULL
+         LEFT JOIN LATERAL (
+           SELECT p.state FROM fulfillment.appointments p
+           WHERE p.assignment_id = a.id AND NOT p.state = ANY($2::text[])
+           ORDER BY p.created_at DESC, p.id DESC LIMIT 1) v ON true
+         WHERE r.state = ANY($1::text[])
+         ORDER BY r.state_changed_at, r.id LIMIT $3`,
+        [[...input.states], [...input.withoutVisitStates], assertLimit(input.limit, operation)],
+      );
+      return Object.freeze(
+        rows.map((row) =>
+          Object.freeze({
+            requestId: row.id,
+            state: row.state,
+            stateChangedAt: row.state_changed_at,
+            version: row.version,
+            tradeCode: row.trade_code,
+            assignmentId: row.assignment_id,
+            technicianId: row.technician_id,
+            visitState: row.visit_state,
+          }),
+        ),
+      );
+    },
+
+    async listAttemptsWithOutcome(tx, input) {
+      const operation = 'listAttemptsWithOutcome';
+      assertTransaction(tx, operation);
+      assertThat(
+        input.outcomeCodes.length > 0 && input.outcomeCodes.every(isCode),
+        operation,
+        'outcomeCodes',
+        'upper-case codes',
+      );
+      const { rows } = await tx.query<
+        QueryRow & {
+          readonly service_request_id: string;
+          readonly outcome_code: string;
+          readonly actor_user_id: string | null;
+          readonly attempted_at: Date;
+        }
+      >(
+        `SELECT service_request_id, outcome_code, actor_user_id, attempted_at
+         FROM fulfillment.dispatch_attempts WHERE outcome_code = ANY($1::text[])
+         ORDER BY attempted_at DESC, id LIMIT $2`,
+        [[...input.outcomeCodes], assertLimit(input.limit, operation)],
+      );
+      return Object.freeze(
+        rows.map((row) =>
+          Object.freeze({
+            serviceRequestId: row.service_request_id,
+            outcomeCode: row.outcome_code,
+            actorUserId: row.actor_user_id,
+            attemptedAt: row.attempted_at,
+          }),
+        ),
+      );
     },
 
     async expireOperations(tx, cutoff, limit) {

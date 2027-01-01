@@ -12,7 +12,7 @@ import {
 } from '@fixora/platform-database';
 import { EventContractsError, findRepositoryRoot } from '@fixora/platform-events';
 import { createMemorySink } from '@fixora/platform-observability';
-import type { ObjectStore } from '@fixora/platform-storage';
+import type { ListableObjectStore } from '@fixora/platform-storage';
 import { describe, expect, test } from 'vitest';
 
 import { startApi } from './bootstrap.js';
@@ -75,6 +75,88 @@ describe('startApi', () => {
     expect(text).toContain('API_REQUEST_TIMEOUT_MS');
     expect(text).not.toContain('fixture-secret');
   });
+
+  test.each([
+    ['answering', 'production', true, 'INTEGRATION_SCRIPTED_PARTNER'],
+    ['down', 'production', true, 'INTEGRATION_SCRIPTED_PARTNER'],
+    ['on', 'staging', true, 'INTEGRATION_SCRIPTED_PARTNER'],
+    ['answering', 'staging', false, 'INTEGRATION_SECRET_TEST_RECEIVER'],
+  ])(
+    'FIX-VS-012 Part 2b: the scripted partner %s in %s (secret set: %s) is refused before anything opens',
+    async (mode, environment, secret, key) => {
+      let created = 0;
+      const base = {
+        NODE_ENV: 'test',
+        SERVICE_NAME: 'fixora-api',
+        SERVICE_VERSION: 'test',
+        DATABASE_URL: ['postgres://fixture-user', 'fixture-secret@localhost:5432/fixture_db'].join(
+          ':',
+        ), // assembled so no credential URL is in the source
+        PORT: '0',
+        API_BODY_LIMIT_BYTES: '65536',
+        API_REQUEST_TIMEOUT_MS: '5000',
+        API_HEALTH_CHECK_TIMEOUT_MS: '2000',
+        API_CORS_ALLOWED_ORIGINS: 'none',
+      };
+      const error = await startApi({
+        source: {
+          ...base,
+          APP_ENV: environment,
+          INTEGRATION_SCRIPTED_PARTNER: mode,
+          ...(secret
+            ? { INTEGRATION_SECRET_TEST_RECEIVER: 'vs012-receiver-secret-0123456789abcdef-0123' }
+            : {}),
+        },
+        signal: new AbortController().signal,
+        createDatabase: () => {
+          created += 1;
+          throw new Error('not reached');
+        },
+      }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ConfigError);
+      expect((error as ConfigError).findings.map((finding) => finding.key)).toEqual([key]);
+      expect(JSON.stringify((error as ConfigError).findings)).not.toContain('vs012-receiver');
+      expect(created).toBe(0);
+    },
+  );
+
+  test.each([
+    ['production', '00000000-0000-4000-8000-00000000d211'],
+    ['production', 'off'],
+    ['staging', 'everybody'],
+  ])(
+    'FIX-VS-010 plan section 12: in %s the delivery drill for "%s" is refused before anything opens, naming the key and never the value',
+    async (environment, recipient) => {
+      let created = 0;
+      const error = await startApi({
+        source: {
+          APP_ENV: environment,
+          NODE_ENV: 'test',
+          SERVICE_NAME: 'fixora-api',
+          SERVICE_VERSION: 'test',
+          DATABASE_URL: [
+            'postgres://fixture-user',
+            'fixture-secret@localhost:5432/fixture_db',
+          ].join(':'), // assembled so no credential URL is in the source
+          PORT: '0',
+          API_BODY_LIMIT_BYTES: '65536',
+          API_REQUEST_TIMEOUT_MS: '5000',
+          API_HEALTH_CHECK_TIMEOUT_MS: '2000',
+          API_CORS_ALLOWED_ORIGINS: 'none',
+          ENGAGEMENT_DELIVERY_DRILL_RECIPIENT: recipient,
+        },
+        signal: new AbortController().signal,
+        createDatabase: () => {
+          created += 1;
+          throw new Error('not reached');
+        },
+      }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(TypeError);
+      expect((error as TypeError).message).toContain('ENGAGEMENT_DELIVERY_DRILL_RECIPIENT');
+      expect((error as TypeError).message).not.toContain(`${recipient} `);
+      expect(created).toBe(0);
+    },
+  );
 
   test('FIX-HO-001 D5: an AUTH_PROVIDER outside the closed set is refused before opening anything', async () => {
     let created = 0;
@@ -140,7 +222,7 @@ describe('startApi', () => {
             ttl: options.settings.signedUrlTtlSeconds,
             account: options.settings.accountId,
           });
-          return { bucket: options.settings.bucket } as ObjectStore;
+          return { bucket: options.settings.bucket } as ListableObjectStore;
         },
       }).catch((e: unknown) => e);
       return { error, created, fake };
@@ -235,8 +317,15 @@ describe('startApi', () => {
       });
     }
     // no customer photo reaches a provider in production before its signed terms (OD-W2-09)
+    // and none is read there on a day's limit nobody decided
     expect(await run({ ...on, APP_ENV: 'production' })).toEqual({
-      keys: ['LABEL_READING_PROVIDER'],
+      keys: [
+        'LABEL_READING_DAILY_LIMIT',
+        'LABEL_READING_DAILY_SPEND_LIMIT_MICRO_USD',
+        'LABEL_READING_HOME_DAILY_LIMIT',
+        'LABEL_READING_PERSON_DAILY_LIMIT',
+        'LABEL_READING_PROVIDER',
+      ],
       opened: false,
     });
   });
@@ -427,7 +516,8 @@ describe('FIX-ID-006 Part C activation: the privacy export is composed only with
           signRead: unused,
           inspect: unused,
           delete: unused,
-        } as unknown as ObjectStore;
+          list: unused,
+        } as unknown as ListableObjectStore;
       },
     }).catch((e: unknown) => e);
     return { error, fake };

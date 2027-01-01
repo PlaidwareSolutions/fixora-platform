@@ -6,6 +6,7 @@ import { useEffect } from 'react';
 import { Protected } from '../../../components/protected';
 import { StateView } from '../../../components/state-view';
 import { useServices } from '../../../lib/app-context';
+import { stateToSay } from '../../../lib/commands';
 import { ROUTES } from '../../../lib/routes';
 import { useCommand, useLoad } from '../../../lib/use-server';
 
@@ -39,7 +40,7 @@ function CreateHousehold() {
   if (context === undefined) return <StateView state="loading" />;
   const create = () => {
     void creation
-      .submit((intent) =>
+      .submit({}, (intent) =>
         api.call('createHousehold', {
           idempotencyKey: intent.idempotencyKey,
           correlationId: intent.correlationId,
@@ -63,7 +64,8 @@ function CreateHousehold() {
       <p>Your household holds your homes and the people who share them. You will be its owner.</p>
       {creation.outcome !== undefined && !creation.outcome.ok ? (
         <StateView
-          state={creation.outcome.state}
+          state={stateToSay(creation.outcome)}
+          change
           reference={creation.outcome.failure.correlationId}
           retryAfterMs={creation.outcome.retryAfterMs}
           onRetry={create}

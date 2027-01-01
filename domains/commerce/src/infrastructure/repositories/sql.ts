@@ -65,6 +65,7 @@ export const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set([
   'payouts_payee_amount_key',
   'payouts_provider_reference_key',
   'payouts_provider_reference_fixed',
+  'payouts_paid_after_failed_fixed',
   'payout_adjustments_pkey',
   'provider_events_pkey',
   'provider_events_provider_event_key',
@@ -84,6 +85,16 @@ export const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set([
   'provider_call_intents_pkey',
   // FIX-COM-005 (migration 0151): one open request to charge a payment
   'provider_call_intents_open_capture_key',
+  // FIX-COM-005 box 4 (migration 0169): one open decision about a kept hold, one request for each, and one
+  // release that stands; a decision or a read confirmed twice
+  'provider_call_intents_release_key',
+  'provider_call_intents_decision_key',
+  'kept_hold_decisions_pkey',
+  'kept_hold_decisions_open_key',
+  'false_charge_reviews_pkey',
+  // FIX-COM-005 box 4: a second statement about how an alert ended
+  'item_settlements_open_key',
+  'payout_outcome_reviews_pkey',
   // FIX-COM-004 Part 2 (migration 0092): a provider event's fact recorded twice
   'provider_event_facts_pkey',
   'provider_event_fact_amounts_pkey',
@@ -249,3 +260,8 @@ export const amountOf = (text: string, currency: string): Money =>
 
 /** The currency column of a row, already held to the supported set by its CHECKs. */
 export const currencyOf = (text: string): CurrencyCode => currencyCode(text);
+
+/** Every request that the payout report names, one row each, also a null one. */
+export const REQUESTS_NAMED = (fact: string): string =>
+  `(VALUES (${fact}.ask_operation_id), (${fact}.echoed_operation_id),
+     (CASE WHEN ${fact}.named_request <> 'UNCLEAR' THEN ${fact}.named_request::uuid END))`;

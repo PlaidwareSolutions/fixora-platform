@@ -42,6 +42,13 @@ describe('claim refusals (D-8)', () => {
     expect(titles.size).toBe(cases.length);
   });
 
+  it('the shared refusals name no case and no list on a claim, a complaint or an incident', () => {
+    for (const id of ['conflict', 'state_changed', 'not_found', 'refused'] as const) {
+      const { title, body } = claimCopy(id);
+      expect(`${title} ${body}`, id).not.toMatch(/\bcase\b|\blist\b/i);
+    }
+  });
+
   it('each complaint and incident code has its own id, effect and text (Part 2 D-17)', () => {
     const cases: [string, string, string][] = [
       ['COMPLAINT_NOT_FOUND', 'complaint_not_found', 'refetch'],

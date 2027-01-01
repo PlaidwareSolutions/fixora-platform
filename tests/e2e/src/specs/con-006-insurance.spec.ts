@@ -169,9 +169,9 @@ test('AC: expiry shows from the server, only insurance is listed, and a recorded
   await expect(page).toHaveURL(/\/insurance$/);
   await expect(page.getByRole('heading', { name: 'Insurance', level: 1 })).toBeVisible();
   await expect(page.getByTestId('insurance-row')).toHaveCount(1);
-  await expect(page.getByTestId('insurance-expiry')).toHaveText('expires Jan 1, 2001');
+  await expect(page.getByTestId('insurance-expiry')).toHaveText('Expires Jan 1, 2001');
   // the app computes no expiry state: the status is the server's
-  await expect(page.getByTestId('insurance-status')).toHaveText('Submitted');
+  await expect(page.getByTestId('insurance-status')).toHaveText('Waiting for review');
   // in the open: a person sees it without opening anything
   await expect(page.getByTestId('insurance-note')).toBeVisible();
   await expect(page.getByTestId('insurance-note')).toContainText('has not published');
@@ -201,6 +201,37 @@ test('AC: expiry shows from the server, only insurance is listed, and a recorded
   ]);
   await expect(page.getByText(/\bapproved\b|minimum/i)).toHaveCount(0);
   await checkAccessibility();
+});
+
+test('insurance whose answer is lost: the list is read again and shows it, and the page says to look there first', async ({
+  page,
+}) => {
+  const rows: unknown[] = [];
+  await mockContext(page, 'contractor_admin');
+  await mockList(page, rows);
+  await page.route(RECORD, async (route) => {
+    rows.push(credential(C2));
+    return answer(route, 500, {
+      error: { code: 'INTERNAL_UNEXPECTED', message: 'x', retryable: false, details: {} },
+      meta,
+    });
+  });
+  await signIn(page);
+  await page
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: 'Insurance' })
+    .click();
+  await openForm(page);
+  await page.getByLabel('Insurance code').fill('FIXTURE_POLICY');
+  await page.getByLabel('Insurance company').fill('Fixture Mutual');
+  await page.getByLabel('Policy number').fill('FX-1');
+  await page.getByLabel('Policy starts on').fill('2026-01-01');
+  await page.getByRole('button', { name: 'Record insurance' }).click();
+  const said = page.getByTestId('command-failure');
+  await expect(said).toContainText('We could not confirm whether this was added');
+  await expect(said).toContainText('Check the list above before you send it again.');
+  await expect(page.getByTestId('insurance-row')).toHaveCount(1);
+  await expect(page.getByLabel('Policy number')).toHaveValue('FX-1');
 });
 
 test('a policy is renewed with its own code sent unchanged; Cancel gives the focus back', async ({
@@ -239,6 +270,41 @@ test('a policy is renewed with its own code sent unchanged; Cancel gives the foc
   await expect(page.getByLabel('Insurance company')).toHaveValue('Draft Mutual');
   expect(posted).toHaveLength(1);
   expect(posted[0]).toMatchObject({ credential_code: 'FIXTURE_POLICY', policy_number: 'FX-2' });
+});
+
+test('a renewed policy whose answer is lost: the list is read again and shows it, and the form stays as it was', async ({
+  page,
+}) => {
+  const rows: unknown[] = [credential(C1, { status: 'EXPIRING' })];
+  const keys: (string | undefined)[] = [];
+  await mockContext(page, 'contractor_admin');
+  await mockList(page, rows);
+  await page.route(RECORD, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    keys.push(route.request().headers()['idempotency-key']);
+    // carried out, its answer lost
+    if (keys.length > 1) return answer(route, 201, { data: rows[1], meta });
+    rows.push(credential(C2));
+    return answer(route, 500, refusal('INTERNAL_UNEXPECTED'));
+  });
+  await signIn(page);
+  await page.goto('/insurance');
+  await page.getByRole('button', { name: 'Renew Fixture policy' }).first().click();
+  const form = page.getByRole('form', { name: 'Renew Fixture policy' });
+  await form.getByLabel('Insurance company').fill('Fixture Mutual');
+  await form.getByLabel('Policy number').fill('FX-2');
+  await form.getByLabel('Policy starts on').fill('2027-01-01');
+  await form.getByRole('button', { name: 'Record insurance' }).click();
+  const said = page.getByTestId('command-failure');
+  await expect(said).toContainText('We could not confirm whether this was added');
+  await expect(said).toContainText('Check the list above before you send it again.');
+  await expect(page.getByTestId('insurance-row')).toHaveCount(2);
+  await expect(form.getByLabel('Policy number')).toHaveValue('FX-2');
+  await form.getByRole('button', { name: 'Record insurance' }).click();
+  await expect(page.getByTestId('saved')).toBeVisible();
+  await expect(page.getByTestId('insurance-row')).toHaveCount(2);
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toBe(keys[1]);
 });
 
 test('every keyboard stop inside a date field shows the focus, the calendar button included', async ({

@@ -9,3 +9,6 @@ export const CANCEL_FREE =
   'You can cancel until your technician is on the way, and you are not charged for it.';
 export const CANCEL_VISIT_ONLY = 'This cancels the visit only: your request stays open.';
 export const CANCEL_CLOSED = 'This visit can no longer be cancelled here.';
+/** What cancelling the visit alone does, beside the button that opens its form. */
+export const VISIT_MEANS =
+  'Cancelling the appointment ends this visit only. Your request stays open.';

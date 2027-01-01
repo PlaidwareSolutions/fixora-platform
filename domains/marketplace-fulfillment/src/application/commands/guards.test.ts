@@ -61,6 +61,8 @@ describe('G-6: no number of a founder decision is written in the application or 
     '31536000',
     '1000000',
     '20',
+    // the technician list: how long one page may check its technicians (milliseconds, below the request limit)
+    '2000',
   ]);
   test('every numeric literal is a structural one', () => {
     for (const { name, text } of [...files('application'), ...files('policies')]) {
@@ -101,7 +103,9 @@ describe('G-1: every state-changing command hands its transitions to the sink', 
         .map((m) => m[1])
         // read-side helpers shared by the commands, not commands (FIX-FUL-007: `availabilityOf`, read by
         // the visit allowance exactly as the reschedule reads it)
-        .filter((name) => !/View$|^assessNow$|^availabilityOf$/.test(name ?? '')),
+        .filter(
+          (name) => !/View$|^assessNow$|^assessForTechnician$|^availabilityOf$/.test(name ?? ''),
+        ),
     );
     expect(exported.sort()).toEqual(
       [

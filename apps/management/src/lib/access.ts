@@ -112,6 +112,15 @@ export const AUDIT_READ_PERMISSION = 'audit-event.read';
 export const FEATURE_FLAG_READ_PERMISSION = 'feature-flag.read';
 
 /**
+ * The support contact page's key (FIX-MGMT-008 Part 2): `business-setting.read`
+ * (`listBusinessSettings`), held by the platform administrator role only. Writing and deciding a
+ * change need their own keys; each route authorises again.
+ */
+export const BUSINESS_SETTING_READ_PERMISSION = 'business-setting.read';
+export const BUSINESS_SETTING_DRAFT_PERMISSION = 'business-setting.draft';
+export const BUSINESS_SETTING_DECIDE_PERMISSION = 'business-setting.decide';
+
+/**
  * The AI versions screen's key (FIX-MGMT-007 D-1; FIX-DIAG-011, migration 0132): `ai-rollout.read`
  * (`listAiRollouts`, `listAiVersions`), held by the platform administrator role only. Register,
  * propose and decide check their own keys (`src/lib/ai/versions.ts`); each route authorises again.
@@ -155,6 +164,17 @@ export const NAVIGATION: readonly NavEntry[] = Object.freeze([
     label: 'Trades and skills',
     path: '/manage/trades',
     permission: TRADE_MANAGE_PERMISSION,
+  }),
+  // FIX-MGMT-008: a price is one version of a policy (the shell's entry key reads it) for one trade
+  Object.freeze({
+    label: 'Lowest job prices',
+    path: '/manage/pricing',
+    permission: TRADE_MANAGE_PERMISSION,
+  }),
+  Object.freeze({
+    label: 'Support contact',
+    path: '/manage/config',
+    permission: BUSINESS_SETTING_READ_PERMISSION,
   }),
   Object.freeze({
     label: 'Partners and integrations',

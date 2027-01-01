@@ -47,7 +47,7 @@
 4. How the scripted partner is selected in the API composition (configuration key or test option) and whether the harness needs an opt-in like FIX-VS-004's `fulfillmentReal`; if so, it is test-support only, absent by default.
 5. The items-needing-a-person query and its resolve command.
 
-## 5. Part 2 checklist (not started)
+## 5. Part 2 checklist (built up to the Staging run: Part 2a in section 6, Part 2b in section 7; the run itself is open)
 
 Management browser behind ADR-0015 and the staff factor; the same journey through FIX-MGMT-009 against Staging with no mocked server; the scripted partner forced down while a homeowner journey already proven on Staging runs; failed deliveries end in a recorded manual resolution; run record with actor, time, correlation id and outcome per step; no secret visible after creation; test data only.
 
@@ -116,3 +116,56 @@ Every job run is held to its exact summary (`acknowledged`, `retrying`, `failed_
 | m-8: "nothing written" compared a few counts | A hash of every row of every Ecosystem table |
 
 **Not done here, still open for Part 2:** the partner adapter composed in `fixora-worker` by configuration; the Management browser and Staging run; the jobs on the worker's schedule; the forced outage during a homeowner journey on Staging. The requirement is IN PROGRESS, not DONE.
+
+### Part 2a, the repository half of Part 2 (2026-12-28)
+
+Tests and test support only. No production code, route, table, event, configuration or price changed. **The requirement stays IN PROGRESS.**
+
+| Section 5 asks for | Built here | Still open |
+| --- | --- | --- |
+| The Management browser, no mocked server | `tests/e2e/src/specs/vs-012-partner-outage.spec.ts`: the built Management app, its own server, the real API composition and PostgreSQL. Staff do every step on the partner page: partner, integration, endpoint (a private address is refused first), credential reference, test, entitlement, activation, test delivery | The same on Staging, behind the real sign-in and Cloudflare Access |
+| The partner down while a homeowner's journey runs | The same file. One delivery and one health check are kept waiting inside the partner. Meanwhile a visit is booked, offered, accepted, scheduled, and followed by the homeowner on the real screen up to the technician's arrival. It ends exactly like the visit made with the partner healthy | The journey on Staging |
+| Failed deliveries end in a recorded manual resolution | The delivery fails for good after its attempts. A person finds the item on the page and resolves it with a code. It is not sent again, and the integration does not move by itself | The run record on Staging |
+| The jobs on the worker's schedule | `apps/worker/src/ecosystem-schedule.integration.test.ts`: the deployed worker with its real intervals runs all six jobs; two lanes side by side send each delivery once, and raise one item each for the delivery and the health check | A partner composed in the deployed worker: a plan of its own |
+
+**Stand-ins.** The partner is the scripted one (OD-W10-03 A), inside the API composition, with the worker's own consumers and jobs on a real scheduler. Only the timings are shorter: rounds of 300 ms and three attempts. The sign-in provider's backend is the stand-in every browser test uses. No network call leaves the machine.
+
+**A fact shown by the first worker test.** The deployed worker composes no partner, so a waiting delivery stays waiting: not attempted, not failed, not lost. It goes out once a lane with a partner runs.
+
+**Broken by hand, each caught:** the item for a person is not raised (worker and browser test); one of the six jobs is not on the worker's schedule (worker test).
+
+**Rollback:** revert; only tests and this document change.
+
+## 7. Part 2b: the test partner in the deployed programs, off (plan, written before the build)
+
+**Tier:** HIGH (a signed way in from outside, and a new outbound call of a deployed program). An independent reviewer reads it before it leaves draft.
+**Goal:** the Staging run needs a partner in the deployed `fixora-worker` and a receiver on the deployed `fixora-api`. FIX-ECO-004 (D-11) and FIX-ECO-006 (D-3, D-17) left both to this part. It ships **off**, and nothing is set on any environment by this pull request.
+**Basis:** OD-W10-03 A (the scripted partner only, never in Production), OD-W10-06 A (a secret is known by its variable's name), OD-W10-16 A (the jobs in `fixora-worker`; the receiver adds no service). No new decision is taken.
+
+| ID | Topic | Adopted | Rejected |
+| --- | --- | --- | --- |
+| B-1 | The switch | One setting, `INTEGRATION_SCRIPTED_PARTNER`: `off` (the default), `answering`, `down`. Both programs read the same section. An unknown value stops the start; it never falls back to `off` | Two booleans, which allow a combination that means nothing |
+| B-2 | Production | Any value but `off` stops the start before anything opens, and the manifest rules refuse it. The composition check of FIX-ECO-006 (D-14) stays as the second lock | A warning |
+| B-3 | The secret | `INTEGRATION_SECRET_TEST_RECEIVER`, set by the owner on both services. The repository holds its name only. With the switch on, a missing or short value stops the start; the message names the variable, never the value | A generated value: the two programs could not share it |
+| B-4 | The partner | `answering` sends each delivery through the real transport, with its destination guard and signature, and answers a probe as healthy. `down` sends nothing and answers every call as a time-out | The test script queues of `./scripted`: an empty queue throws, so a deployed program cannot use them |
+| B-5 | The receiver | `POST /webhooks/integrations/fixora-test-receiver` on `fixora-api` exists only while the switch is on. It checks the signature before any statement, and records only the receipt marker. While off, the address answers 404 as today | A route that always exists and refuses |
+| B-6 | While off | Same composition, same routes, same log lines as before. While on, one extra warning line at the start of each program, with the mode and no address | A new field in the start line |
+| B-7 | A forced outage | The owner changes the switch to `down` on both services and redeploys. The deployed retry times stay: six attempts over about 8.6 hours, so the run starts the outage the day before | A shorter retry setting for Staging: it would not prove the deployed one |
+| B-8 | Manifests | `off` in all three environments, for both services. The secret's name has its slot on Development and Staging only. `verify` reports a missing secret while the switch is on | Leaving the switch out: the state would not be visible |
+
+**Not in this part:** the Staging run itself, any value on Staging, any table, migration, contract, route of the staff API, screen or price.
+
+**Tests:** the settings (default, unknown value, Production for each value, missing or short secret); the partner in both modes; the deployed worker with the switch on (sent once, signed, confirmed) and with `down` (retrying, nothing sent); the deployed API off (404, same start line) and on (unsigned refused, signed taken, a repeat recorded once); the manifest rules. Each rule is broken by hand once.
+
+**Run steps:** `docs/runbooks/partner-staging-run.md`, with an empty run record. Nothing in it is filled in before the run.
+
+**Rollback:** set the switch to `off` and redeploy, or revert; no data is changed.
+
+### As built (2026-12-28)
+
+- **The switch and the partner:** `platform/integrations/src/stand-in.ts`, read by both programs. The secret's name is one more optional sealed setting.
+- **Found by the worker test:** the test receiver read the body of a partner's callback, not the body Fixora sends, so it would have refused every delivery. Fixed in the receiver alone: the signature and its time window first, as before, then the partner contract, version 1, through the contract's own check. A callback body is refused there. The shared verifier, the contract and what Fixora sends are unchanged (FIX-ECO-006 plan, D-17, correction).
+- **The release gate register** lists the switch and its Production refusal under PR-04.
+- **One test changed its rule:** "the bootstrap composes no partner" now asks that it composes one only behind the switch; what the switch does is proven over HTTP.
+- **Not proven here:** a call over the real network. The worker test replaces the lookup and the connection only; the guard, the signature, the body and the outcome are the real ones.
+- **Broken by hand, each caught by a test (13):** the default is on; an unknown value is taken; Production is allowed; the secret is not required; a short secret is taken; `down` sends; the receiver is open while off; the body is read before the signature; the contract check is skipped; the Production manifest rule is gone; an unknown manifest value passes; the sealed secret is asked for in one mode only; the Staging manifest is on.

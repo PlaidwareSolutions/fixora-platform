@@ -60,11 +60,35 @@ export const PRECONDITIONS = Object.freeze([
   'EXPIRY_NOT_AFTER_OFFER',
   // FIX-FUL-008 (OD-FUL-008-01): a takeover while the visit is under way is refused
   'VISIT_UNDER_WAY',
+  // G-FUL-002-1 step 1, `EndVisitUnderWay`: no visit is on the way or arrived (the takeover is the way)
+  'VISIT_NOT_UNDER_WAY',
+  // G-FUL-007-1: "on the way" is said on the visit's own day, never before it
+  'VISIT_DAY_NOT_REACHED',
+  // the work has started, or a stop that staff confirmed ended it: sending somebody else is refused
+  'WORK_STARTED',
+  'WORK_COMPLETED',
+  'STOP_CONFIRMED',
+  // closing needs the stop that staff confirmed after a rejected change
+  'STOP_NOT_CONFIRMED',
+  // G-FUL-002-1, Q7a, `CloseServiceRequestBeforeWork`: too few tries to reach the homeowner, too little
+  // waiting since the first, no version of the rule in force, or no recorded wish of the homeowner
+  'CONTACT_ATTEMPTS_TOO_FEW',
+  'CONTACT_ATTEMPTS_TOO_RECENT',
+  'CONTACT_RULE_NOT_SET',
+  'HOMEOWNER_DID_NOT_ASK',
+  // G-ID-009-4: the question to the homeowner in the app
+  'QUESTION_OPEN',
+  'QUESTION_NOT_FOUND',
+  'QUESTION_OVER',
+  'QUESTION_WORDING_NOT_SET',
 ] as const);
 export type Precondition = (typeof PRECONDITIONS)[number];
 
-export function precondition(name: Precondition): AppError {
-  return new AppError(FULFILLMENT_PRECONDITION_NOT_MET, { details: { precondition: name } });
+/** `nextStep` names who can go on, where the caller cannot; a client shows its own words for it. */
+export function precondition(name: Precondition, nextStep?: 'CONTACT_FIXORA'): AppError {
+  return new AppError(FULFILLMENT_PRECONDITION_NOT_MET, {
+    details: { precondition: name, ...(nextStep === undefined ? {} : { next_step: nextStep }) },
+  });
 }
 
 /** Callers pass loaded aggregates; anything else is a programming error (the `TypeError` pattern). */

@@ -38,6 +38,37 @@ export function readCaseRequests(data: unknown): readonly CaseRequest[] {
   return Object.freeze(out);
 }
 
+/** An open request the server named in its refusal; what the list does not say of it is not guessed. */
+export interface OpenRequest {
+  readonly id: string;
+  readonly state: string | undefined;
+  /** Since when it is in that state. */
+  readonly since: string | undefined;
+}
+
+/** The person's own open requests of the case, by the ids the server named, from the same list. */
+export async function loadOpenRequests(
+  api: Pick<ApiClient, 'call'>,
+  of: { readonly propertyId: string; readonly caseId: string; readonly ids: readonly string[] },
+  correlationId: string,
+): Promise<LoadAnswer<readonly OpenRequest[]>> {
+  const listed = await api.call('listCaseServiceRequests', {
+    query: { property_id: of.propertyId, diagnostic_case_id: of.caseId },
+    correlationId,
+  });
+  if (!listed.ok) return listed;
+  const states = new Map(readCaseRequests(listed.data).map((one) => [one.id, one.state]));
+  const since = new Map(
+    listed.data.service_requests.map((one) => [one.id, one.state_changed_at] as const),
+  );
+  return {
+    ok: true,
+    data: Object.freeze(
+      of.ids.map((id) => Object.freeze({ id, state: states.get(id), since: since.get(id) })),
+    ),
+  };
+}
+
 export async function loadBooking(
   api: Pick<ApiClient, 'call'>,
   caseId: string,
