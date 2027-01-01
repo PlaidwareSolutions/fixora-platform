@@ -491,6 +491,7 @@ function TimesPassedNote({ mayCancel, caseId }: TimesPassed) {
               <Link className="in-text" href={ROUTES.diagnoseResult(caseId)}>
                 Open your result
               </Link>
+              . If that is not possible, start a new diagnosis.
             </p>
           )}
         </>

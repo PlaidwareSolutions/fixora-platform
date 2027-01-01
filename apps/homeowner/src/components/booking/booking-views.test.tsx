@@ -249,6 +249,7 @@ describe('outcomes and refusals', () => {
       expect(html).toContain('cancel this request and send a new one');
       expect(html).toContain(CANCEL_FREE);
       expect(html).toContain('href="/diagnose/result?case=c-1"');
+      expect(html).toContain('If that is not possible, start a new diagnosis.');
       expect(html).not.toMatch(/Once it is|If a new time is set|No visit time is set/);
     }
     // a member of the household cannot cancel it: they are told who can, and nothing about a charge
