@@ -381,7 +381,9 @@ test('Alternative Flows: a homeowner with no property is sent to property onboar
   const principal = await signInAs('homeowner');
   await createHouseholdFor(principal);
   await page.goto('/diagnose');
-  await expect(page).toHaveURL(/\/property\/onboard$/);
+  await expect(page).toHaveURL(/\/property\/onboard\?for=diagnosis$/);
+  // the page that opens instead says why
+  await expect(page.getByText('A diagnosis is about one home, so add yours first.')).toBeVisible();
 });
 
 test('with no session the diagnose screens make no diagnosis call', async ({ page }) => {

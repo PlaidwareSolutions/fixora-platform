@@ -35,6 +35,8 @@ export const ROUTES = Object.freeze({
   support: '/support',
   /** FIX-HO-002's entry ("add your home"). */
   propertyOnboarding: '/property/onboard',
+  /** The same page, for a person who wanted to start a diagnosis and has no home yet: it says why. */
+  propertyOnboardingFirst: '/property/onboard?for=diagnosis',
   /** FIX-HO-002: the equipment step; works for any property the household can read. */
   propertyOnboardEquipment: (propertyId: string) =>
     `/property/onboard/equipment?property=${encodeURIComponent(propertyId)}`,

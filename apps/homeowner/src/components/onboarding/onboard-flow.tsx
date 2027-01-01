@@ -3,7 +3,7 @@
 import type { PropertyResponse } from '@fixora/api-client';
 import { classifyFailure, createCorrelation } from '@fixora/api-client';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
@@ -42,10 +42,15 @@ import { CreatedView, OutOfAreaView } from './outcome-views';
 
 type Phase = 'form' | 'out' | 'created';
 
+/** Said to a person who pressed "Start a diagnosis" and has no home yet. */
+const FOR_DIAGNOSIS =
+  'A diagnosis is about one home, so add yours first. Then you can start the diagnosis. We use the address to find out whether Fixora serves it.';
+
 /** `/property/onboard`: address, zone check, create, the out-of-area choices (FIX-HO-002 D2, D3, D6). */
 export function OnboardFlow() {
   const { api, session, reporter } = useServices();
   const router = useRouter();
+  const forDiagnosis = useSearchParams().get('for') === 'diagnosis';
   const { result, retry } = useLoad(
     (correlationId) => api.call('getCurrentUserContext', { correlationId }),
     'me',
@@ -322,6 +327,7 @@ export function OnboardFlow() {
 
   return (
     <AddressFormView
+      {...(forDiagnosis ? { lead: FOR_DIAGNOSIS } : {})}
       fields={fields}
       errors={errors}
       busy={busy}

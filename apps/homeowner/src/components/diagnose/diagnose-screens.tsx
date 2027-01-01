@@ -100,7 +100,7 @@ function StartScreen() {
   const none = properties?.length === 0 && linked === '';
   useEffect(() => {
     // a homeowner with no home is sent to onboarding (Alternative Flows)
-    if (none) router.replace(ROUTES.propertyOnboarding);
+    if (none) router.replace(ROUTES.propertyOnboardingFirst);
   }, [none, router]);
 
   if (result.phase === 'loading' || none) return <StateView state="loading" />;
