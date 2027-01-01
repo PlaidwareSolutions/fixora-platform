@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type CalendarVisit, calendarVisits } from '../../lib/calendar/days';
 import { render, testServices } from '../../lib/test-services';
@@ -35,7 +35,20 @@ const show = (visits: readonly CalendarVisit[], today: string, notRead = false):
     />,
   );
 
+beforeEach(() => {
+  vi.useFakeTimers({ now: new Date('2026-01-05T12:00:00Z'), toFake: ['Date'] });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('the calendar page', () => {
+  it('a visit whose time is over is not shown as one still to come', () => {
+    expect(show(VISITS, '2026-01-08')).toMatch(/data-tone="good">Visit scheduled</);
+    vi.setSystemTime(new Date('2026-01-08T18:00:00Z'));
+    expect(show(VISITS, '2026-01-08')).toMatch(/class="chip">Visit time has passed</);
+  });
+
   it('opens on the visit, with its window in the zone the server names, and says what a copy is', () => {
     const html = show(VISITS, '2026-01-05');
     expect(html).toMatch(/aria-live="polite">Thursday, January 8</);

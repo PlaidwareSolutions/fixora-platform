@@ -1,6 +1,6 @@
 import type { Outcome } from '../booking/request-view';
 import type { WorkOutcome } from '../service-work/work-status';
-import type { AppointmentOutcome } from '../tracking/appointment-view';
+import { type AppointmentOutcome, type ArrivalWindow, isOver } from '../tracking/appointment-view';
 
 /**
  * The words of the open-services rows on the home and Services pages. A row says in short what the
@@ -52,13 +52,16 @@ export interface StatusInput {
   readonly outcome: Outcome;
   readonly visit?: AppointmentOutcome | undefined;
   readonly work?: WorkOutcome | undefined;
+  readonly window?: ArrivalWindow | undefined;
 }
 
 /** The furthest thing the server states: the work, else the visit, else the request. */
-export function statusWords({ outcome, visit, work }: StatusInput): string {
+export function statusWords({ outcome, visit, work, window }: StatusInput): string {
   if (outcome !== 'assigned' && outcome !== 'scheduled') return REQUEST[outcome];
   return (
     (work === undefined ? undefined : WORK[work]) ??
+    // a visit whose time is over and for which nobody set out is not one still to come
+    (visit === 'scheduled' && isOver(window) ? 'Visit time has passed' : undefined) ??
     (visit === undefined ? undefined : VISIT[visit]) ??
     REQUEST[outcome]
   );
