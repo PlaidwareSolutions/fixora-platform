@@ -189,24 +189,15 @@ const lines = Object.entries(REGISTER);
 const kindsOf = (left: readonly Leftover[]): NeedleKind[] =>
   NEEDLE_KINDS.filter((kind) => left.some((entry) => entry.kind === kind));
 /**
- * Who answers an erasure (G-SVC-DEL-2): a domain whose own pass erases (`runErasurePasses` runs each),
- * Trust & Risk, which decides, or a domain that reports what it still holds. Together they are every
+ * Who answers an erasure (G-SVC-DEL-2): a domain whose own pass erases (`erasurePasses`, each of which
+ * the drill runs), Trust & Risk, which decides, or a domain that reports what it still holds. Together they are every
  * domain directory, so a new domain fails the drill until it is one of them.
  */
-const ERASING_DOMAINS = [
-  'customer-identity',
-  'diagnosis-ai',
-  'home-intelligence',
-  'engagement',
-  'growth',
-  'intelligence',
-] as const;
 const DECIDING_DOMAIN = 'trust-risk';
 const DOMAINS = readdirSync(new URL('../../../domains/', import.meta.url), { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
   .map(({ name }) => name)
   .sort();
-const HELD_DOMAIN_COUNT = DOMAINS.length - ERASING_DOMAINS.length - 1;
 
 const expected = (keep: (entry: Leftover) => boolean): Expected =>
   Object.fromEntries(
@@ -500,16 +491,18 @@ describe('FIX-PROD-005: the privacy drill', () => {
       }),
     );
   /** Every participant's own erasure pass, as the runbook's operator would run them. */
-  async function runErasurePasses(): Promise<Record<string, number>> {
-    const batchSize = 50;
-    return unit(async () => ({
-      identity: (
+  const batchSize = 50;
+  /** The one list of the erasing domains: a name stands here only with its pass, and every pass is run. */
+  const erasurePasses: Readonly<Record<string, () => Promise<number>>> = {
+    'customer-identity': async () =>
+      (
         await identity().runErasureHardDeletePass({
           actor: system(ERASURE_HARD_DELETE_ACTOR_KEY),
           batchSize,
         })
       ).erased,
-      diagnosis: (
+    'diagnosis-ai': async () =>
+      (
         await runHardDeletePass(
           { ...domainDeps(), database: h().database },
           {
@@ -520,16 +513,25 @@ describe('FIX-PROD-005: the privacy drill', () => {
           },
         )
       ).deleted,
-      home: (
+    'home-intelligence': async () =>
+      (
         await runWaitlistHardDeletePass(
           { ...domainDeps(), database: h().database },
           { actor: system(WAITLIST_HARD_DELETE_ACTOR_KEY), batchSize },
         )
       ).deleted,
-      engagement: (await engagement().runErasureHardDeletePass({ batchSize })).erased,
-      growth: (await growth().runErasureHardDeletePass({ batchSize })).erased,
-      intelligence: (await intelligence().runErasureHardDeletePass({ batchSize })).erased,
-    }));
+    engagement: async () => (await engagement().runErasureHardDeletePass({ batchSize })).erased,
+    growth: async () => (await growth().runErasureHardDeletePass({ batchSize })).erased,
+    intelligence: async () => (await intelligence().runErasureHardDeletePass({ batchSize })).erased,
+  };
+  const erasingDomains = Object.keys(erasurePasses);
+
+  async function runErasurePasses(): Promise<Record<string, number>> {
+    return unit(async () => {
+      const erased: Record<string, number> = {};
+      for (const [domain, pass] of Object.entries(erasurePasses)) erased[domain] = await pass();
+      return erased;
+    });
   }
 
   async function activateVetoWindow(): Promise<void> {
@@ -1052,9 +1054,9 @@ describe('FIX-PROD-005: the privacy drill', () => {
     await makeDeletionDue();
     expect(await passWindow()).toMatchObject({ cleared: 0 });
     expect(await runErasurePasses()).toEqual({
-      identity: 0,
-      diagnosis: 0,
-      home: 0,
+      'customer-identity': 0,
+      'diagnosis-ai': 0,
+      'home-intelligence': 0,
       engagement: 0,
       growth: 0,
       intelligence: 0,
@@ -1102,21 +1104,24 @@ describe('FIX-PROD-005: the privacy drill', () => {
         ORDER BY 1`,
       [me.userId],
     );
-    // the held run before this one and the run that erased: each reporter answers every generation
+    // the held run before this one and the run that erased: each reporter answers both
     const generations = [...new Set(reports.map(({ generation }) => generation))];
-    expect(generations.length).toBeGreaterThan(0);
+    expect(generations).toHaveLength(2);
+    const left = Object.keys(await found(me));
     for (const generation of generations) {
-      const answered = reports.filter((r) => r.generation === generation).map((r) => r.domain);
-      expect([...answered, ...ERASING_DOMAINS, DECIDING_DOMAIN].sort()).toEqual(DOMAINS);
+      const own = reports.filter((r) => r.generation === generation);
+      expect([...own.map((r) => r.domain), ...erasingDomains, DECIDING_DOMAIN].sort()).toEqual(
+        DOMAINS,
+      );
+      // what is left in a table of a reporting domain is a table that this run's report names
+      const named = new Set(own.flatMap(({ tables }) => tables.map(({ table }) => table)));
+      const schemas = new Set([...named].map((table) => table.split('.')[0]));
+      schemas.delete('platform');
+      expect(schemas.size).toBeGreaterThanOrEqual(own.length);
+      const held = left.filter((place) => schemas.has(place.split('.')[0]));
+      expect(held.length).toBeGreaterThan(0);
+      expect(held.filter((table) => !named.has(table))).toEqual([]);
     }
-    // what is left in a table of a reporting domain is a table its report names
-    const named = new Set(reports.flatMap(({ tables }) => tables.map(({ table }) => table)));
-    const schemas = new Set([...named].map((table) => table.split('.')[0]));
-    schemas.delete('platform');
-    expect(schemas.size).toBeGreaterThanOrEqual(HELD_DOMAIN_COUNT);
-    const left = Object.keys(await found(me)).filter((place) => schemas.has(place.split('.')[0]));
-    expect(left.length).toBeGreaterThan(0);
-    expect(left.filter((table) => !named.has(table))).toEqual([]);
   });
 
   test('the search reports leftovers planted on purpose: a table, a hashed value in Redis, a file', async () => {
@@ -1239,9 +1244,9 @@ describe('FIX-PROD-005: the privacy drill', () => {
     };
   }
   const nothingErased = {
-    identity: 0,
-    diagnosis: 0,
-    home: 0,
+    'customer-identity': 0,
+    'diagnosis-ai': 0,
+    'home-intelligence': 0,
     engagement: 0,
     growth: 0,
     intelligence: 0,
