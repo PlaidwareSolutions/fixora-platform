@@ -9,6 +9,7 @@ const facts = (over: Partial<StepFacts> = {}): StepFacts => ({
   visit: { appointmentId: ID, outcome: 'scheduled' },
   work: 'none',
   stage: 'none',
+  timesPassed: false,
   ...over,
 });
 const now = (over: Partial<StepFacts> = {}) =>
@@ -83,6 +84,17 @@ describe('requestSteps', () => {
     expect(requestSteps(facts({ ...early, work: undefined }), true)).toEqual([]);
     // before that there is no work order to read
     expect(now({ ...early, request: 'matching', work: undefined })).toBe('looking');
+  });
+
+  it('lists nothing once no visit can be set any more', () => {
+    for (const request of ['assigned', 'scheduled'] as const)
+      expect(
+        requestSteps(
+          facts({ request, currentAppointmentId: undefined, visit: undefined, timesPassed: true }),
+          true,
+        ),
+        request,
+      ).toEqual([]);
   });
 
   it('lists nothing where no usual step follows or none is proven', () => {

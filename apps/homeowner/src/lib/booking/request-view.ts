@@ -25,6 +25,11 @@ export interface RequestView {
   /** True only when the server says outright that there is none (`null`): never for a missing or malformed value. */
   readonly noAppointment: boolean;
   /**
+   * The server says that no visit can be set any more: a technician has the job, none is booked and every
+   * time the household gave is over. Worked out by the server's clock only, never here.
+   */
+  readonly timesPassed: boolean;
+  /**
    * The reasons this person may give for cancelling the whole request now, as the server lists them
    * (G-FUL-002-1 step 1b). Empty when it lists none, or nothing readable: then nothing is offered.
    */
@@ -109,6 +114,7 @@ export function readRequest(raw: unknown): RequestView | undefined {
     caseId: uuidOf(record.diagnostic_case_id),
     currentAppointmentId: uuidOf(current),
     noAppointment: current === null,
+    timesPassed: Object.hasOwn(record, 'times_passed') && record.times_passed === true,
     cancelReasons: Object.hasOwn(record, 'allowed_actions')
       ? readCancelReasons(record.allowed_actions)
       : [],
