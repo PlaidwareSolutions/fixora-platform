@@ -989,6 +989,10 @@ function settingActions(live, ids, manifest) {
  */
 function selfDeploying(live, manifest) {
   if (manifest.environment.name !== PRODUCTION) return [];
+  // a new, empty project: no service in the list, and none in the configuration
+  if (isObject(live.config) && (live.config.services ?? null) === null && live.list.length === 0) {
+    return [];
+  }
   if (!isObject(live.config) || !isObject(live.config.services)) {
     return [{ service: 'environment', message: 'its configuration cannot be read (G-DEP-008-3)' }];
   }
@@ -1028,7 +1032,7 @@ function refuseSelfDeploying(live, manifest, after) {
 }
 
 /**
- * The code services of Production whose repository is not connected. `apply` never connects one:
+ * The code services of Production for which Railway shows no repository, or another one. `apply` never connects one:
  * `railway service source connect` also creates a deployment trigger (its own help says so), and a
  * trigger would release without the owner's approval (G-DEP-008-3). A person does it with
  * FIX-DEP-003 Part 2, on the real project.
@@ -1045,7 +1049,7 @@ function sourcesByHand(live, manifest) {
 }
 
 const BY_HAND =
-  'source is not connected: in Production apply connects none, because connecting lets Railway deploy by itself; a person connects it without a branch trigger, the workers after fixora-api (FIX-DEP-003 Part 2, G-DEP-008-3)';
+  'Railway shows no source: in Production apply connects none, because connecting lets Railway deploy by itself; a person first looks in the dashboard whether one is connected, and only if not connects it without a branch trigger, the workers after fixora-api (FIX-DEP-003 Part 2, G-DEP-008-3)';
 const SELF_DEPLOYING =
   'A commit could reach Production without the approval: a person disconnects the source (railway service source disconnect --service <name>) or reads what Railway answered, then runs apply again';
 

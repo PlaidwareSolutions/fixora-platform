@@ -382,7 +382,7 @@ function fakeRailway(state, options = {}) {
       state.services.push({ id, name });
       // Created in the workspace's default region, whose key Railway records as `sfo`.
       const deploy = { multiRegionConfig: { sfo: { numReplicas: 1 } } };
-      state.config.services[id] = database
+      (state.config.services ??= {})[id] = database
         ? {
             source: { image: TEMPLATE_IMAGE[database] },
             deploy,
@@ -4613,12 +4613,12 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
     test('plan and apply connect no source, and say who does', () => {
       const plan = direct('plan', emptyState());
       assert.equal(plan.code, 0, plan.output);
-      assert.match(plan.output, /NOTE .*fixora-api.*source is not connected/);
+      assert.match(plan.output, /NOTE .*fixora-api.*Railway shows no source/);
       assert.doesNotMatch(plan.output, /PLAN .*(source connect|checkSuites|"branch")/);
       const state = emptyState();
       const applied = direct('apply', state);
       assert.equal(applied.code, 1, applied.output);
-      assert.match(applied.output, /INCOMPLETE .*source is not connected: in Production apply/);
+      assert.match(applied.output, /INCOMPLETE .*Railway shows no source: in Production apply/);
       for (const name of CODE) assert.match(applied.output, new RegExp(`INCOMPLETE .*${name}`));
       assert.ok(applied.writes.length > 0);
       assert.deepEqual(connects(applied.writes), []);
@@ -4718,8 +4718,8 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
         (state) => (state.config.services['svc-hidden'] = {}),
         /not in the service list/,
       ],
-      ...[null, 'text', []].map((value) => [
-        `cannot be seen: the services are ${JSON.stringify(value)}`,
+      ...[undefined, null, 'text', []].map((value) => [
+        `cannot be seen: the services are ${String(JSON.stringify(value))}`,
         'environment',
         (state) => (state.config.services = value),
         /its configuration cannot be read/,
@@ -4760,7 +4760,7 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
         serviceConfig(state, 'operations-web').source = source;
         const applied = direct('apply', state);
         assert.equal(applied.code, 1, applied.error?.message);
-        assert.match(applied.output, /INCOMPLETE operations-web: source is not connected/);
+        assert.match(applied.output, /INCOMPLETE operations-web: Railway shows no source/);
       }
       const state = connected();
       const gone = state.services.findIndex((service) => service.name === 'management-web');
@@ -4768,7 +4768,22 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
       state.services.splice(gone, 1);
       const applied = direct('apply', state);
       assert.match(applied.output, /APPLY created management-web/, applied.error?.message);
-      assert.match(applied.output, /INCOMPLETE management-web: source is not connected/);
+      assert.match(applied.output, /INCOMPLETE management-web: Railway shows no source/);
+    });
+
+    test('a new, empty project may leave the services out; any other unreadable answer stops it too', () => {
+      for (const config of [{}, { services: null }, { services: {} }]) {
+        const applied = direct('apply', { ...emptyState(), config });
+        assert.equal(applied.code, 1, applied.error?.message);
+        assert.match(applied.output, /APPLY created fixora-api/);
+        assert.match(applied.output, /INCOMPLETE .*Railway shows no source/);
+      }
+      for (const config of [null, 'text', [], { services: 'text' }, { services: [] }]) {
+        const applied = direct('apply', { ...emptyState(), config });
+        assert.equal(applied.error?.exitCode, 1, JSON.stringify(config));
+        assert.match(applied.error.message, /^environment: its configuration cannot be read/);
+        assert.deepEqual(applied.writes, []);
+      }
     });
 
     test('a branch that appears while apply writes is found on the last read, and apply does not say that nothing was changed', () => {

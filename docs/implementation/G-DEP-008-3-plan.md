@@ -28,8 +28,11 @@ region, budget, OD-W11-05), so nothing was ever exposed.
 Nothing was tried on Railway. FIX-DEP-003 Part 2 (its H-8) has to show: a repository connected without a
 trigger; whether Railway then reports no branch; that a green commit on `main` starts nothing; and a
 release by name, the first included. If Railway reports a branch, or any key not listed in S-2, even without a trigger, `verify` and
-`apply` refuse, and the rule is decided again with that fact. A trigger that the environment
-configuration does not show would not be seen by these checks.
+`apply` refuse, and the rule is decided again with that fact. These checks judge
+`source` only. A trigger that Railway shows elsewhere (for example `triggers` or `deploymentTriggers` in a
+service's settings, `deploy.autoDeploy`, or `triggers` beside `services`) is ignored, and one that the
+configuration does not show at all cannot be seen. Nobody knows yet whether Railway uses such keys; H-8
+records it. A project without any service may leave `services` out; with one in the list that is a finding.
 
 ## 4. Proof
 
