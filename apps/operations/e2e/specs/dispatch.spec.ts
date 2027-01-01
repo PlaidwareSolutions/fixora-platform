@@ -334,7 +334,7 @@ test('the customer’s times have passed: the takeover never sends staff to assi
     await expect(page.getByTestId('request-reason')).toContainText('times have passed');
     await expect(notice).toContainText('no technician can set a visit: do not assign another one');
     await expect(notice).toContainText(
-      'If no work order shows started or completed work, the customer can cancel the request and send a new one.',
+      'If no work order shows started, completed or cancelled work, the customer can cancel the request and send a new one.',
     );
     // where it sends the person: both steps are on this page. The assign form is not taken away
     await expect(panel(page, 'record-contact')).toBeVisible();
@@ -379,7 +379,7 @@ test('the times are over while a question waits: the customer is not asked again
   await recordTry(page, 'Phone call', 'Reached: they still want the work');
   await decided(
     page,
-    'If no work order shows started or completed work, the customer can cancel the request and send a new one.',
+    'If no work order shows started, completed or cancelled work, the customer can cancel the request and send a new one.',
   );
   await expect(page.locator('main')).not.toContainText('Assign a technician.');
   await recordTry(page, 'Phone call', 'Reached: they asked Fixora to close the request');

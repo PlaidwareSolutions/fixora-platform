@@ -1144,6 +1144,7 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
     // the homeowner's answer adds whether work was ever started; the staff's does not
     const orders = (answer: typeof forOwner) =>
       (answer.body as { data: { work_orders: Record<string, unknown>[] } }).data.work_orders;
+    expect(orders(forStaff).filter((one) => 'work_start' in one)).toEqual([]);
     expect(orders(forOwner)).toEqual(
       orders(forStaff).map((one) => ({ ...one, work_start: 'STARTED' })),
     );

@@ -33,7 +33,7 @@ When the homeowner's times have passed, their page advises "cancel and send a ne
 ## Known limits
 
 - A cancelled work order from before the column, without recorded work, stays NOT_KNOWN. Its homeowner gets the shorter note, or none while the request waits for a person, as before.
-- Staff read the list without the field. Their page says what to do with a cancelled work order.
+- Staff read the list without the field. Their page says that a cancelled work order does not tell whether work had started, and to ask the lead first.
 - What the cancel form says about cost is not changed here.
 
 ## Release order

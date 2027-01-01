@@ -473,7 +473,7 @@ const AFTER_TRY: Readonly<Record<ContactOutcome, string>> = Object.freeze({
  * the work orders reads there that it may not, and has to ask.
  */
 const NEW_REQUEST =
-  'If no work order shows started or completed work, the customer can cancel the request and send a new one. If one does, do not advise that: tell your lead. If you cannot see the work orders, first ask a colleague who can.';
+  'If no work order shows started, completed or cancelled work, the customer can cancel the request and send a new one. If one does, ask your lead first: a cancelled one does not tell whether work had started. If you cannot see the work orders, ask a colleague who can.';
 /** The same once the customer's times are over: a technician cannot help any more. */
 const AFTER_TRY_OVER: Readonly<Record<ContactOutcome, string>> = Object.freeze({
   NOT_REACHED:
