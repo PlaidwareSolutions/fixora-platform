@@ -8,6 +8,8 @@ A published event that one consumer did not apply is never delivered to it again
 
 Use it after the cause is fixed (the database is back, the worker that reads the version is deployed). Do not edit any table by hand.
 
+**`last_error_code` `EVENT_JOB_STALLED`: the worker lost this event four times while it was being processed.** Its process ended, was paused for long, or could not reach Redis for long. Often the event itself is the cause. It can also be a healthy event that was processed at the same time, so look for other records with the same code and time. Find the line `fixora-worker ended by ...` in the log of that time first, and deploy the fix. No such line: look at the host for an end by memory or a new version, and at Redis for that time. Ask for the redelivery only after that. A record whose `job_type` begins with `ai-media:` cannot be delivered again with this command; the photo or video is marked failed, and the case goes to a reviewer as it is.
+
 ## Who and what you need
 
 - **Who:** a staff member holding `event.redeliver` (`platform_admin` only), signed in with two factor kinds within the last 15 minutes (a staff power action). Reading the outcome needs `job-failure.read` (`platform_admin` only).

@@ -4,7 +4,7 @@ import { type Logger, describeError } from '@fixora/platform-observability';
 import { isRecord } from '@fixora/shared-types';
 import { DelayedError, type Job, Worker } from 'bullmq';
 
-import { EVENT_CONSUMER_TIMEOUT, REDIS_COMMAND_FAILED } from './errors.js';
+import { EVENT_CONSUMER_TIMEOUT, EVENT_JOB_STALLED, REDIS_COMMAND_FAILED } from './errors.js';
 import type { QueueConnection } from './queue-connection.js';
 import { DEFAULT_EVENT_QUEUE, type QueueName, isQueueName, queuePrefix } from './topology.js';
 
@@ -25,9 +25,11 @@ import { DEFAULT_EVENT_QUEUE, type QueueName, isQueueName, queuePrefix } from '.
  *   and counts as an attempt. The abandoned promise is caught (no unhandled rejection); the caller
  *   bounds its own transaction (`SET LOCAL statement_timeout`), and a late commit is safe because
  *   consumers are idempotent.
- * - **Stalls.** The lock lasts twice the timeout. A job past BullMQ's stall limit (set to the
- *   attempt count) fails on its next pickup without reaching `process`; the `failed` listener hands
- *   exactly those to `onExhausted`, since every other outcome completes or is delayed.
+ * - **Stalls.** The lock lasts twice the timeout. A job whose lock ended while it was in hand (its
+ *   process ended, or could not reach Redis) is a stall. The first `MAX_STALLED_COUNT` are delivered
+ *   again; one more, and the job fails on its next pickup without reaching `process`. The `failed`
+ *   listener hands it to `onExhausted` with `EVENT_JOB_STALLED`. A stall is counted over the life of
+ *   the job and an ordinary failure is none (`docs/implementation/queue-stall-limit-plan.md`).
  * - **Retention.** Completed and failed jobs are removed after `jobRetentionMs`, but BullMQ does so only
  *   when another job of the queue finishes; `createFinishedJobCleaner` holds the limit on a quiet queue.
  */
@@ -79,6 +81,12 @@ export interface EventJobWorker {
   /** Closes the worker; idempotent. */
   close(): Promise<void>;
 }
+
+/**
+ * How often a job may lose its worker and still be delivered again. Never more than the attempts.
+ * The reasons for 3 are in `docs/implementation/queue-stall-limit-plan.md`, section 4.
+ */
+export const MAX_STALLED_COUNT = 3;
 
 const DELAY_TRIES = 3;
 const DELAY_RETRY_PAUSE_MS = 100;
@@ -218,7 +226,7 @@ export function createEventJobWorker(options: EventJobWorkerOptions): EventJobWo
     ...(options.stalledIntervalMs === undefined
       ? {}
       : { stalledInterval: options.stalledIntervalMs }),
-    maxStalledCount: settings.maxAttempts,
+    maxStalledCount: Math.min(MAX_STALLED_COUNT, settings.maxAttempts),
     removeOnComplete: { age: Math.ceil(settings.jobRetentionMs / 1000) },
     removeOnFail: { age: Math.ceil(settings.jobRetentionMs / 1000) },
   });
@@ -228,11 +236,13 @@ export function createEventJobWorker(options: EventJobWorkerOptions): EventJobWo
       ...describeError(new AppError(REDIS_COMMAND_FAILED, { cause: error })),
     });
   });
-  // only BullMQ's own failures arrive here (the stall limit): every processed job completes
+  // a job past the stall limit (BullMQ marks it with a deferred failure), or one that could be
+  // neither completed nor delayed: every other processed job completes
   worker.on('failed', (job: Job | undefined, error: Error) => {
     if (job === undefined) return;
+    const cause = job.deferredFailure ? new AppError(EVENT_JOB_STALLED, { cause: error }) : error;
     options
-      .onExhausted(view(job, Math.max(job.attemptsStarted, 1)), error)
+      .onExhausted(view(job, Math.max(job.attemptsStarted, 1)), cause)
       .catch((recordError: unknown) => {
         logger.error('event worker could not record an exhausted job', {
           queue,

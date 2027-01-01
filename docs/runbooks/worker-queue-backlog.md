@@ -17,7 +17,8 @@ A business command writes its event to `platform.outbox_events` in the same tran
 `fixora-worker` dispatcher publishes it as an `event.dispatch` job to one of four BullMQ queues,
 `core-jobs`, `ai-media`, `notifications`, `payments` (prefix `fixora:<environment>:queue`). A
 publish that keeps failing is **parked** after `OUTBOX_DISPATCH_MAX_ATTEMPTS`; a consumer that keeps
-failing writes the job to `platform.job_failures` after `EVENT_CONSUMER_MAX_ATTEMPTS`. The two
+failing writes the job to `platform.job_failures` after `EVENT_CONSUMER_MAX_ATTEMPTS`. A job that ends the
+process each time is written there after four ends, with the code `EVENT_JOB_STALLED` (`event-redelivery.md`). The two
 diagnosis events (a case submitted, media uploaded) get a job on `core-jobs`, for the case timeline,
 and one on `ai-media`, for the AI worker, which waits there while processing is off. A job that Redis
 lost is sent again within about a minute, on the queue that lost it.
