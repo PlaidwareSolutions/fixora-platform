@@ -453,7 +453,7 @@ function NoOffer({ offer }: { readonly offer: Exclude<Offer, { kind: 'starts' }>
       <p>{body}</p>
       {offer.kind === 'no_homeowner_time' ? (
         // true only together with the staff list of such jobs (ASSIGNED_TIMES_PASSED)
-        <p>Fixora staff can see this job on their list. You do not need to do anything here.</p>
+        <p>Fixora staff are shown jobs like this one. You do not need to do anything here.</p>
       ) : offer.kind === 'all_busy' ? (
         <p>
           <Link href={ROUTES.schedule} data-testid="visit-to-schedule">

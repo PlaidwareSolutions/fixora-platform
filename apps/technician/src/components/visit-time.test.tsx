@@ -99,11 +99,11 @@ describe('the visit-time form (lead ruling items 1 to 3)', () => {
     },
   );
 
-  it('times that are over: staff can see the job, so the technician is sent nowhere', () => {
+  it('times that are over: staff are shown the job, so the technician is sent nowhere', () => {
     const out = html(form({ offer: { kind: 'no_homeowner_time' } }));
-    expect(out).toContain('Fixora staff can see this job on their list.');
+    expect(out).toContain('Fixora staff are shown jobs like this one.');
     expect(out).not.toContain('Contact Fixora');
-    expect(html(form({ offer: { kind: 'no_overlap' } }))).not.toContain('Fixora staff can see');
+    expect(html(form({ offer: { kind: 'no_overlap' } }))).not.toContain('Fixora staff are shown');
   });
 
   it('a window refusal returns to the choice with the reason said; outside availability links to it, or with two companies repeats the note instead', () => {
