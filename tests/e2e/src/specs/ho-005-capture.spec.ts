@@ -153,7 +153,7 @@ test('AC-01 to AC-04, AC-07, AC-10: consent, people, record on the fake camera, 
   await page.getByRole('button', { name: 'Continue' }).click();
 
   // people in frame: the server's text; nothing is recorded until the person confirms
-  await expect(page.getByRole('heading', { name: 'People in the picture' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'People in the picture' })).toBeFocused();
   // the consent is recorded with the wording set and version the person read
   const recorded = await api<{
     history: { consent_type: string; policy_or_terms_version?: string }[];
@@ -199,6 +199,7 @@ test('AC-01 to AC-04, AC-07, AC-10: consent, people, record on the fake camera, 
   const send = page.getByRole('button', { name: 'Send my case' });
   await send.dblclick();
   await expect(page.getByTestId('capture-sent')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your case was sent' })).toBeFocused();
   expect(seen.requests.filter((r) => r.url.endsWith('/submit'))).toHaveLength(1);
   // the server's wording for the returned outcome (review): not a stop, not an all-clear
   await expect(page.getByTestId('capture-sent')).toHaveAttribute('data-outcome', 'review');

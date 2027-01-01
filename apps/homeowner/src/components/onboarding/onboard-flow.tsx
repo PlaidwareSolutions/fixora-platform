@@ -37,7 +37,7 @@ import { FIRST_TASK_EVENTS } from '../../lib/reporting';
 import { ROUTES } from '../../lib/routes';
 import { useLoad } from '../../lib/use-server';
 import { StateView } from '../state-view';
-import { AddressFormView } from './address-form';
+import { AddressFormView, focusAddressError } from './address-form';
 import { CreatedView, OutOfAreaView } from './outcome-views';
 
 type Phase = 'form' | 'out' | 'created';
@@ -150,7 +150,10 @@ export function OnboardFlow() {
   const submit = async (): Promise<void> => {
     const found = validateAddress(fields);
     setErrors(found);
-    if (Object.keys(found).length > 0) return;
+    if (Object.keys(found).length > 0) {
+      focusAddressError(found);
+      return;
+    }
     setZoneFailure(undefined);
     patch({ createFailure: undefined, areaServed: false });
     setChecking(true);

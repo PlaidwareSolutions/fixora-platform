@@ -30,7 +30,7 @@ import { useLoad } from '../../lib/use-server';
 import { Protected } from '../protected';
 import { ResumeCases } from '../status/resume-cases';
 import { StateView, type ViewState } from '../state-view';
-import { OutcomeScreen, QuestionsView, SentView, StartView } from './diagnose-views';
+import { OutcomeScreen, QuestionsView, SentView, StartView, focusQuestion } from './diagnose-views';
 import { CaseState } from './case-state';
 
 /** The diagnostic intake screens (FIX-HO-004 D5 to D9): thin glue over the flow and the views. */
@@ -199,6 +199,8 @@ function IntakeScreen({ caseId }: { readonly caseId: string }) {
   const [latest, setLatest] = useState<DiagnosticCaseResponse | undefined>(undefined);
   const [outcome, setOutcome] = useState<OutcomeView | undefined>(undefined);
   const resumed = useRef(false);
+  // the person went on from here: what takes the form's place has the focus (not on a page load)
+  const [moved, setMoved] = useState(false);
 
   const set = loadedQuestions.result.phase === 'success' ? loadedQuestions.result.data : undefined;
   const serverCase = loadedCase.result.phase === 'success' ? loadedCase.result.data : undefined;
@@ -295,11 +297,13 @@ function IntakeScreen({ caseId }: { readonly caseId: string }) {
       <>
         <OutcomeScreen
           view={outcome}
+          focusOnMount={moved}
           captureHref={outcome.kind === 'stop' ? undefined : ROUTES.diagnoseCapture(caseId)}
           {...(outcome.kind === 'stop' || outcome.kind === 'neutral'
             ? {}
             : {
                 onEdit: () => {
+                  setMoved(true);
                   setOutcome(undefined);
                   setStep('intake');
                 },
@@ -331,7 +335,11 @@ function IntakeScreen({ caseId }: { readonly caseId: string }) {
       setFailure(undefined);
       const lacking = missingRequired(set.questions, shown, draft, saved);
       setMissing(lacking);
-      if (lacking.length > 0) return;
+      if (lacking.length > 0) {
+        focusQuestion(lacking[0]);
+        return;
+      }
+      setMoved(true);
       setBusy(true);
       const changes = changesOf(set.questions, shown, draft, saved);
       const result = await flow.saveAnswers(caseId, current.version, changes);
@@ -381,6 +389,7 @@ function IntakeScreen({ caseId }: { readonly caseId: string }) {
           void proceed();
         }}
         busy={busy}
+        focusOnMount={moved}
         actionLabel="Save and continue"
         onBack={
           index === 0

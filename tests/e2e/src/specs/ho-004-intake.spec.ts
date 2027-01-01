@@ -52,7 +52,7 @@ async function startCase(page: Page): Promise<void> {
 async function answerIntake(page: Page): Promise<void> {
   await page.getByLabel(PROBLEM).fill(ANSWER);
   await page.getByRole('button', { name: 'Save and continue' }).click();
-  await expect(page.getByRole('heading', { name: 'Safety questions' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Safety questions' })).toBeFocused();
 }
 
 async function answerSafety(page: Page): Promise<void> {
@@ -100,6 +100,12 @@ test('AC-01, AC-02, AC-07, AC-08: start, answer, reload mid-way, check; the outc
   // a required safety question left empty is refused on the page, associated with its field
   await page.getByRole('button', { name: 'Save and continue' }).click();
   await expect(page.getByTestId('field-error').first()).toBeVisible();
+  await expect(
+    page
+      .getByRole('group', { name: /If there is danger right now/ })
+      .getByRole('radio')
+      .first(),
+  ).toBeFocused();
   await checkAccessibility();
   await answerSafety(page);
   await page.getByRole('button', { name: 'Save and continue' }).click();
@@ -107,6 +113,7 @@ test('AC-01, AC-02, AC-07, AC-08: start, answer, reload mid-way, check; the outc
   // no active safety policy: the server stored a `review`; shown as the server's outcome, not a stop
   const outcome = page.getByTestId('outcome-held');
   await expect(outcome).toBeVisible();
+  await expect(outcome.getByRole('heading', { name: 'Please read this' })).toBeFocused();
   await expect(page.getByTestId('outcome-held')).toHaveAttribute('data-outcome', 'review');
   await expect(page.getByTestId('outcome-notice')).toContainText(
     /No result is shown for this case until a person has reviewed it.*call 911 or the gas company.*\(Placeholder\)$/,

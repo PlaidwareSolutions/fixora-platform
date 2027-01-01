@@ -119,6 +119,14 @@ const LABEL = { photo: 'Photo', video: 'Video', audio: 'Narration' } as const;
 const NOT_WITHDRAWN =
   'We could not confirm that your consent was withdrawn. You can withdraw it again below. Files that Fixora had not received were removed from this page.';
 
+/** Every view of this page has one `h1`; it takes the focus when its step replaced another. */
+function focusPageHeading(): void {
+  const heading = document.querySelector<HTMLElement>('main h1');
+  if (heading === null) return;
+  heading.tabIndex = -1;
+  heading.focus();
+}
+
 const sizeText = (bytes: number): string =>
   bytes >= 1_000_000
     ? `${(bytes / 1_000_000).toFixed(1)} MB`
@@ -259,6 +267,28 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per load, on the first readable draft
   }, [current?.status, questions]);
+
+  // a step that takes the place of the one before it: the pressed button is gone with it, so the new
+  // heading has the focus and is in view (never on a page load)
+  const stage: string | undefined =
+    sent !== undefined
+      ? 'sent'
+      : current === undefined || requirements === undefined || consents === undefined
+        ? undefined
+        : currentStep({
+            requirements,
+            storageConfigured: settings.storageOrigin !== undefined,
+            consents,
+            answers: current.intake_answers,
+          });
+  const shownStage = stage === 'consent' && declined ? 'declined' : stage;
+  const stageBefore = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (shownStage === undefined) return;
+    const before = stageBefore.current;
+    stageBefore.current = shownStage;
+    if (before !== undefined && before !== shownStage) focusPageHeading();
+  }, [shownStage]);
 
   // files not sent yet live in this page only, so the browser asks before they are lost
   const unsent =

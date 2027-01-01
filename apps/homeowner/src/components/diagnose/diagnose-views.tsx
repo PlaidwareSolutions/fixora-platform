@@ -5,6 +5,7 @@ import { type Question, type Values, isStatement } from '../../lib/diagnose/answ
 import type { OutcomeView } from '../../lib/diagnose/outcome';
 import type { PickerItem } from '../../lib/property-dashboard/views';
 import { ROUTES } from '../../lib/routes';
+import { useStepFocus } from '../booking/booking-views';
 import { StepsBar } from '../steps-bar';
 
 /**
@@ -147,6 +148,7 @@ export function QuestionsView({
   busy,
   actionLabel,
   onBack,
+  focusOnMount = false,
 }: {
   readonly heading: string;
   readonly step: number;
@@ -159,7 +161,11 @@ export function QuestionsView({
   readonly busy: boolean;
   readonly actionLabel: string;
   readonly onBack?: (() => void) | undefined;
+  /** True when the person came here from another step of this page, whose button is gone. */
+  readonly focusOnMount?: boolean;
 }) {
+  // the next step takes the place of the pressed button: its heading has the focus and is in view
+  const title = useStepFocus(String(step), focusOnMount);
   return (
     <form
       className="card form-page"
@@ -170,7 +176,9 @@ export function QuestionsView({
       noValidate
     >
       <StepsBar now={step} of={steps} />
-      <h1>{heading}</h1>
+      <h1 ref={title} tabIndex={-1}>
+        {heading}
+      </h1>
       <p className="lead">
         Step {step} of {steps}. Your answers are saved when you continue. Text you have not saved is
         lost if you reload this page.
@@ -200,6 +208,14 @@ export function QuestionsView({
   );
 }
 
+/** The field of a question that was not answered: its text box, or the chosen or first answer. */
+export function focusQuestion(key: string | undefined): void {
+  if (key === undefined) return;
+  const fields = [...document.getElementsByName(`q-${key}`)];
+  const chosen = fields.find((field) => field instanceof HTMLInputElement && field.checked);
+  (chosen ?? fields[0])?.focus();
+}
+
 /**
  * The result of the server's safety check, as the server stated it; the client adds no verdict
  * (AC-04). A stop shows the server's sentence only (no raw outcome code in view; it stays in
@@ -210,16 +226,22 @@ export function OutcomeScreen({
   view,
   captureHref,
   onEdit,
+  focusOnMount = false,
 }: {
   readonly view: OutcomeView;
   readonly captureHref?: string | undefined;
   readonly onEdit?: () => void;
+  /** True when it answers what the person just sent from this page, whose button is gone. */
+  readonly focusOnMount?: boolean;
 }) {
+  const title = useStepFocus('outcome', focusOnMount);
   if (view.kind === 'neutral') {
     return (
       <section className="card narrow" data-testid="outcome-neutral" role="status">
         <span className="icon-chip" data-icon="help" aria-hidden="true" />
-        <h1>We could not show a result</h1>
+        <h1 ref={title} tabIndex={-1}>
+          We could not show a result
+        </h1>
         <p>This step could not be completed on this page. Please contact support.</p>
         <p>
           <Link href={ROUTES.support}>Contact support</Link>
@@ -237,7 +259,9 @@ export function OutcomeScreen({
     >
       {/* never a shield or a tick: a case that is held or goes on is not said to be safe */}
       <span className="icon-chip" data-icon={stop ? 'alert' : 'message'} aria-hidden="true" />
-      <h1>Please read this</h1>
+      <h1 ref={title} tabIndex={-1}>
+        Please read this
+      </h1>
       <p className="words" data-testid="outcome-notice">
         {view.notice}
       </p>
