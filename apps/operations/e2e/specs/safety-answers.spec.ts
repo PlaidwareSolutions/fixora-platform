@@ -83,7 +83,7 @@ for (const [who, me] of [
     await page.clock.runFor(MINUTE);
     await expect(notice(page)).toContainText('Urgent: safety answer');
     await expect(page.getByTestId('safety-answers-waiting')).toHaveText(
-      '1 case has a yes to a safety question and no reviewer has taken it. Look at it first. The newest was sent 20 Nov 2026, 08:30 UTC.',
+      '1 case has a yes to a safety question and no reviewer has taken it. Look at it first. The newest was sent Nov 20, 2026, 2:30 AM CST.',
     );
     await expect(spoken(page)).toContainText('Urgent: safety answer. 1 case');
     const said = await spoken(page).elementHandle({ timeout: 5_000 });

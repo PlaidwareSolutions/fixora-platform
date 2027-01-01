@@ -78,6 +78,13 @@ test.describe('the markets screen (FIX-MGMT-002)', () => {
         .getByRole('list', { name: 'Communities of Fixture region' })
         .getByText('Fixture community'),
     ).toBeVisible();
+    // the identifier a campaign's audience asks for
+    const region = page.locator(`[data-region="${REGION_ID}"]`);
+    await expect(region.getByText(`Region identifier: ${REGION_ID}`)).toBeVisible();
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await region.getByRole('button', { name: 'Copy the region identifier' }).click();
+    await expect(region.getByRole('status')).toHaveText('Copied.');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(REGION_ID);
     await expect(page.getByTestId('no-create')).toBeVisible();
     await expect(page.getByTestId('no-demand')).toBeVisible();
     await expect(page.getByRole('button', { name: /create|activate/i })).toHaveCount(0);
@@ -319,6 +326,127 @@ test.describe('the markets screen (FIX-MGMT-002)', () => {
     await expect(page.locator('[data-action]')).toHaveCount(0);
     expect(posts(gs)).toEqual([]);
   });
+
+  test('after a change the focus stays in the form, and a person who moved on is not moved', async ({
+    page,
+  }) => {
+    const gs = new GeographyStub();
+    await enter(page, gs);
+    await ready(page);
+    const region = page.locator(`[data-region="${REGION_ID}"]`);
+    const form = panel(page, `region-name-${REGION_ID}`);
+    gs.listDelayMs = 700;
+
+    // the name is saved, so the button has nothing to change: the line of the form has the focus
+    await region.getByLabel('Name of region "Fixture region"').fill('Renamed region');
+    await review(page, `region-name-${REGION_ID}`);
+    await form.getByRole('button', { name: /^Confirm: / }).press('Enter');
+    await expect(page.getByTestId('outcome')).toContainText('It is now "Renamed region"');
+    await expect(region.getByRole('heading', { level: 3, name: 'Renamed region' })).toBeVisible();
+    await expect(form.locator('summary').first()).toBeFocused();
+    await expect(page.getByTestId('outcome')).toBeInViewport();
+
+    // the button of the next form can be used again: it has the focus
+    const state = panel(page, `region-state-${REGION_ID}`);
+    await review(page, `region-state-${REGION_ID}`);
+    await state.getByRole('button', { name: /^Confirm: / }).press('Enter');
+    await expect(region.getByTestId('region-status')).toHaveText('Open');
+    await expect(state.getByRole('button', { name: 'Review and confirm' })).toBeFocused();
+
+    // typed on in another form, which is a new one once the region is read again
+    await review(page, `region-state-${REGION_ID}`);
+    await state.getByRole('button', { name: /^Confirm: / }).press('Enter');
+    const name = region.getByLabel('Name of region "Renamed region"');
+    await name.fill('Next name');
+    await expect(region.getByTestId('region-status')).toHaveText('Closed');
+    await expect(name).toBeFocused();
+    await expect(name).toHaveValue('Next name');
+
+    // lower on the page the answer at the top does not pull the person away from their field
+    await page.setViewportSize({ width: 1280, height: 500 });
+    await review(page, `region-state-${REGION_ID}`);
+    await state.getByRole('button', { name: /^Confirm: / }).press('Enter');
+    await name.focus();
+    const top = () => name.evaluate((el) => el.getBoundingClientRect().top);
+    const before = await top();
+    await expect(region.getByTestId('region-status')).toHaveText('Open');
+    await expect(page.getByTestId('outcome')).toContainText('The region is open');
+    await expect(name).toBeFocused();
+    // longer than a smooth scroll takes
+    await page.waitForTimeout(600);
+    expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(2);
+    await expect(page.getByTestId('outcome')).not.toBeInViewport();
+    expect(gs.violations).toEqual([]);
+  });
+
+  for (const after of [0, 20, 60, undefined]) {
+    const when =
+      after === undefined ? 'nobody enters a field' : `a field entered ${String(after)} ms`;
+    test(`${when} after the answer: the page does not go on moving`, async ({ page }) => {
+      const gs = new GeographyStub();
+      await enter(page, gs);
+      await ready(page);
+      // the region is read again, and its forms built anew, while the page is watched
+      gs.listDelayMs = 700;
+      await page.setViewportSize({ width: 1280, height: 500 });
+      await openPanel(page, `region-name-${REGION_ID}`);
+      await review(page, `region-state-${REGION_ID}`);
+      const field = page.getByLabel('Name of region "Fixture region"');
+      const seen = await field.evaluate(
+        async ({ id: name }, [id, wait]) => {
+          // looked up each time: the form is a new one after the read
+          const top = (): number =>
+            document.getElementById(name)?.getBoundingClientRect().top ?? NaN;
+          const frame = (): Promise<unknown> => new Promise((next) => requestAnimationFrame(next));
+          const confirm = [...document.querySelectorAll('button')].find(
+            (one) =>
+              one.closest('[data-action]')?.getAttribute('data-action') === id &&
+              one.textContent.startsWith('Confirm: '),
+          );
+          // the moment of the answer itself, not the next look at the page
+          const answered = new Promise<void>((resolve) => {
+            const watch = new MutationObserver(() => {
+              if (document.querySelector('[data-testid="outcome"]') === null) return;
+              watch.disconnect();
+              resolve();
+            });
+            watch.observe(document.body, { childList: true, subtree: true });
+          });
+          confirm?.click();
+          await answered;
+          if (wait === undefined) {
+            for (let n = 0; n < 4; n += 1) await frame();
+          } else {
+            if (wait > 0) await new Promise((next) => setTimeout(next, wait));
+            document.getElementById(name)?.focus();
+            await frame();
+          }
+          const before = top();
+          let most = 0;
+          // longer than a smooth scroll and the read take
+          for (const end = performance.now() + 1_500; performance.now() < end; await frame())
+            most = Math.max(most, Math.abs(top() - before));
+          return most;
+        },
+        [`region-state-${REGION_ID}`, after] as const,
+      );
+      // at rest: nothing is left to pull at a mouse, a finger, a key or the person's own scroll
+      expect(seen).toBeLessThanOrEqual(2);
+      const outcome = page.getByTestId('outcome');
+      await expect(outcome).toHaveAttribute('role', 'status');
+      await expect(outcome).toContainText('The region is open');
+      if (after === undefined) {
+        await expect(outcome).toBeInViewport();
+      } else {
+        await expect(field).toBeFocused();
+        await expect(field).toBeInViewport();
+        // still there for the person who goes up to it
+        await outcome.scrollIntoViewIfNeeded();
+        await expect(outcome).toBeInViewport();
+      }
+      expect(gs.violations).toEqual([]);
+    });
+  }
 
   test('a person admitted to the shell without geography.read sees the refusal and no read is sent', async ({
     page,

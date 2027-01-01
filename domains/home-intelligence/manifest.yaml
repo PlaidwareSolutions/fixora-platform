@@ -92,6 +92,8 @@ operations:
     - ListMaintenanceRecords
     # Amendment 2026-11-28 (FIX-SVC-008 D-11): the equipment an assigned technician may name
     - ListEquipmentForTechnician
+    # Amendment 2026-12-28 (OD-W4-09): the address of a job, one line, behind a switch
+    - GetServiceAddressForTechnician
   # Section 16
   jobs:
     - MaintenanceDueScan

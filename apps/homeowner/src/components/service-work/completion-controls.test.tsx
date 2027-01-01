@@ -23,6 +23,7 @@ import { PLACEHOLDER } from '../placeholder';
 const noop = () => undefined;
 const signoff = (over: Partial<SignoffSectionProps> = {}): SignoffSectionProps => ({
   offered: true,
+  signed: false,
   confirming: false,
   busy: false,
   onChoose: noop,
@@ -74,6 +75,15 @@ describe('FIX-HO-014 H-6: the sign-off control', () => {
     expect(on).toContain(SIGNOFF_INTERIM_LABEL);
     expect(on).toContain(SIGNOFF_WORDS.statement);
     expect(on).toContain('role="note"');
+  });
+
+  it('after the sign-off it says that they signed off, not that none is offered', () => {
+    const html = renderToStaticMarkup(
+      <SignoffSection {...signoff({ offered: false, signed: true })} />,
+    );
+    expect(html).toContain(SIGNOFF_WORDS.signed);
+    expect(html).not.toContain(SIGNOFF_WORDS.notOffered);
+    expect(html).not.toMatch(/<button|INTERIM/);
   });
 
   it('the first tap opens the in-place confirm state and sends nothing; the confirm sends; Go back sends nothing', () => {
@@ -203,7 +213,7 @@ describe('FIX-HO-014 H-6, H-8: what the page says after an answer', () => {
       ACTION_WORDS.recorded.concern,
     );
     expect(noticeWords({ kind: 'result', result: { kind: 'conflict' } })).toBe(
-      ACTION_WORDS.conflict,
+      'Nothing was recorded. The work changed in the meantime. This page now shows what Fixora has on record. Check it, then try again.',
     );
     expect(noticeWords({ kind: 'result', result: { kind: 'not_approved' } })).toBe(
       ACTION_WORDS.notApproved,
@@ -223,6 +233,15 @@ describe('FIX-HO-014 H-6, H-8: what the page says after an answer', () => {
     expect(html).not.toContain('role="status"');
     expect(html).toContain(`id="${IDS.notice}"`);
     expect(html).toContain('tabindex="-1"');
+    const notRead = renderToStaticMarkup(
+      <ActionNoticeView
+        notice={{ kind: 'result', result: { kind: 'conflict' } }}
+        reads={{ failed: true, running: false }}
+      />,
+    );
+    expect(notRead).toContain('Nothing was recorded.');
+    expect(notRead).toContain('could not be read just now');
+    expect(notRead).not.toContain('now shows');
     expect(renderToStaticMarkup(<ActionNoticeView notice={undefined} />)).not.toContain('<p');
     const stepUp = renderToStaticMarkup(<ActionStepUp />);
     expect(stepUp).toContain('role="alert"');

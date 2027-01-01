@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
+import { object } from './recorder.test-support.js';
 import { main } from './smoke.js';
 
 /**
@@ -49,13 +50,40 @@ describe('the sandbox smoke run gate', () => {
   test('a live key is refused before anything is sent, and never echoed', async () => {
     const { err, fetchSpy } = capture();
     const live = parts('rk', 'live');
+    for (const flags of [[], ['--hold-raises']]) {
+      expect(
+        await main(['--require-credentials', ...flags], {
+          STRIPE_SMOKE_SECRET_KEY: live,
+          STRIPE_SMOKE_WEBHOOK_SECRET: 'whsec_Fixture1234',
+        }),
+      ).toBe(1);
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(err.join('')).not.toContain(live);
+  });
+
+  test('a new account without its hosted link is a failed run, never a pass', async () => {
+    const { out, fetchSpy } = capture();
+    const answers = [
+      object('account_v2'),
+      { payments: { payouts: { schedule: { interval: 'daily' } } } },
+    ];
+    fetchSpy.mockImplementation(() =>
+      Promise.resolve(
+        new Response(JSON.stringify(answers.shift()), {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'request-id': 'req_Fixture1234' },
+        }),
+      ),
+    );
     expect(
       await main(['--require-credentials'], {
-        STRIPE_SMOKE_SECRET_KEY: live,
+        STRIPE_SMOKE_SECRET_KEY: parts('rk', 'test'),
         STRIPE_SMOKE_WEBHOOK_SECRET: 'whsec_Fixture1234',
       }),
     ).toBe(1);
-    expect(fetchSpy).not.toHaveBeenCalled();
-    expect(err.join('')).not.toContain(live);
+    expect(out.join('')).toContain('account, no link');
+    expect(out.join('')).toContain('"status": "FAILED"');
+    expect(out.join('')).not.toContain('PASSED');
   });
 });

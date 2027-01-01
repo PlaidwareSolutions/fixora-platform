@@ -108,6 +108,8 @@ describe('FIX-COM-004 D-3: the record table', () => {
       ['failPayoutRelease', PAYOUT_FAILED],
       ['confirmPayoutPaid', PAYOUT_PAID],
       ['failReleasedPayout', PAYOUT_FAILED],
+      ['failPaidPayout', PAYOUT_FAILED],
+      ['confirmFailedPayoutPaid', PAYOUT_PAID],
     ]);
     expect(EVENT_OF_RECORD['Payment:confirmAuthorization']).toEqual({
       by: BY_FACT,
@@ -147,7 +149,7 @@ describe('FIX-COM-004 D-3: the record table', () => {
     await expect(run(readers)).rejects.toThrow(TypeError);
   });
 
-  test('each fact announces one of the eight registered events', () => {
+  test('each fact announces one registered event', () => {
     expect(
       Object.values(EVENT_OF_FACT)
         .map((e) => e.constant)
@@ -156,6 +158,8 @@ describe('FIX-COM-004 D-3: the record table', () => {
       // FIX-COM-002 Part 12: a dispute the provider reported, opened or closed
       'DISPUTE_OPENED',
       'DISPUTE_RESOLVED',
+      // FIX-CON-013 Part 3
+      'PAYEE_SETUP_REQUESTED',
       'PAYMENT_AUTHORIZED',
       'PAYMENT_CAPTURED',
       'PAYMENT_CAPTURE_FAILED',
@@ -164,6 +168,28 @@ describe('FIX-COM-004 D-3: the record table', () => {
       'REFUND_COMPLETED',
       'REFUND_REQUESTED',
     ]);
+  });
+
+  test('FIX-CON-013: a request for a payment setup is announced with the company and the instant, and nothing else', async () => {
+    const [event, ...more] = await eventsOfChange(readersFor(paymentIn('CREATED')), tx, [], {
+      operation: 'RecordPayeeSetupPerson',
+      actor: USER,
+      facts: [{ kind: 'PAYEE_SETUP_REQUESTED', payeeOrganizationId: PAYEE_ID, requestedAt: at }],
+    });
+    expect(more).toEqual([]);
+    expect(event).toMatchObject({
+      event_type: 'fixora.commerce.payee_setup_requested',
+      event_version: 1,
+      aggregate_type: 'Payee',
+      aggregate_id: PAYEE_ID,
+      actor_type: 'user',
+      actor_id: USER.id,
+      occurred_at: at,
+    });
+    expect(event?.payload).toEqual({
+      payee_organization_id: PAYEE_ID,
+      requested_at: at.toISOString(),
+    });
   });
 
   test('a record the table does not list is a TypeError', async () => {

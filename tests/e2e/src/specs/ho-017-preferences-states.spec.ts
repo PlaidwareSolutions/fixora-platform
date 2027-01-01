@@ -255,11 +255,49 @@ test('D-21: a 409 re-reads and says nothing was changed', async ({ page, signInA
   await service.getByTestId('preference-toggle').click();
   await service.getByTestId('preference-confirm-send').click();
   await expect(page.getByTestId('preference-outcome')).toHaveText(
-    'Nothing was changed. This page now shows what Fixora holds.',
+    'Nothing was changed. This page now shows what Fixora has on record.',
   );
   await expect(service).toHaveAttribute('data-enabled', 'true');
   expect(stub.reads).toBeGreaterThan(reads);
 });
+
+for (const [title, put, topic, said] of [
+  [
+    'a 409',
+    { status: 409, code: 'IDEMPOTENCY_KEY_REUSED' },
+    'service_updates',
+    'Nothing was changed. The newest details could not be read just now. Try again in a moment.',
+  ],
+  [
+    'a refused switch-on',
+    { status: 422, code: 'IDENTITY_MARKETING_CONSENT_REQUIRED' },
+    'account_notices',
+    'Fixora did not switch this on, so nothing was changed. The newest details could not be read just now. Try again in a moment.',
+  ],
+] as const) {
+  test(`D-21: ${title} while the choices cannot be read again: the page never says that it shows the newest`, async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const stub = await install(page, { put });
+    await open(page);
+    const row = choiceOn(page, topic);
+    await row.getByTestId('preference-toggle').click();
+    stub.readFailure = { status: 503, code: 'DATABASE_UNAVAILABLE' };
+    await row.getByTestId('preference-confirm-send').click();
+    await expect(page.getByTestId('preferences-stale')).toBeVisible();
+    await expect(page.getByTestId('preference-outcome')).toHaveText(said);
+    // read again: now the page shows it, and says so
+    stub.readFailure = undefined;
+    await page.getByTestId('preferences-stale').getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByTestId('preferences-stale')).toHaveCount(0);
+    await expect(page.locator('#preferences-heading')).toBeFocused();
+    await expect(page.getByTestId('preference-outcome')).toContainText(
+      'This page now shows what Fixora has on record.',
+    );
+  });
+}
 
 test('D-21, D-24: a change sent offline fails in place, nothing is queued, and the retry reuses the key', async ({
   page,
@@ -315,4 +353,37 @@ test('no choice stated: the page says so and offers nothing', async ({ page, sig
   await open(page);
   await expect(page.getByTestId('preferences-none')).toBeVisible();
   await expect(page.getByTestId('preference-toggle')).toHaveCount(0);
+});
+
+test('choices that cannot be read again: every press of Try again is answered, also when nothing newer comes', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page);
+  await open(page);
+  await expect(page.getByTestId('preference-choice')).toHaveCount(3);
+  stub.readFailure = { status: 503, code: 'DATABASE_UNAVAILABLE' };
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  const note = page.getByTestId('preferences-stale');
+  await expect(note).toBeVisible();
+  // no answer of a change came before: the note itself says what the press does
+  let release = (): void => undefined;
+  const held = new Promise<void>((done) => {
+    release = done;
+  });
+  await page.route(`${API_ORIGIN}/api/v1/me/communication-preferences`, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  const again = note.getByRole('button', { name: 'Try again' });
+  const said = note.getByTestId('try-again-said');
+  await again.click();
+  await expect(said).toHaveText('Reading the newest details.');
+  await expect(again).toHaveAttribute('aria-disabled', 'true');
+  release();
+  await expect(said).toHaveText('Nothing new yet. Try again in a moment.');
+  stub.readFailure = undefined;
+  await again.click();
+  await expect(note).toHaveCount(0);
 });

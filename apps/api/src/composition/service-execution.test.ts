@@ -52,6 +52,7 @@ describe('the Service Execution composition', () => {
                 requesterUserId: ID(7),
                 serviceRegionId: null,
                 postalCode: '77406',
+                tradeCode: 'PLUMBING',
                 geographyScope: { geography: { country: 'US', state: 'US-TX' } },
               }
             : undefined,
@@ -76,6 +77,8 @@ describe('the Service Execution composition', () => {
       requesterUserId: ID(7),
       // G-SVC-006-1: a minimum price of the job's area applies to the job
       geography: { country: 'US', state: 'US-TX' },
+      // C-10: so does one of its trade
+      tradeCode: 'PLUMBING',
     });
     expect(await port.request(ID(9))).toBeNull();
   });
@@ -91,6 +94,7 @@ describe('the Service Execution composition', () => {
             propertyId: ID(5),
             requesterUserId: ID(7),
             geographyScope: geographyScope,
+            tradeCode: 'PLUMBING',
           }),
       });
       expect(await port.request(ID(2))).toMatchObject({ geography: null });
@@ -151,16 +155,23 @@ describe('the Service Execution composition', () => {
     expect(() => composeServiceApplication({ logger })).toThrow(/outbox is required/);
   });
 
-  test('OD-SVC-003-04 option D: the property-access adapter passes Customer & Identity property ids through; a failure propagates', async () => {
+  test('OD-SVC-003-04 option D: the property-access adapter passes Customer & Identity property and organization ids through; a failure propagates', async () => {
     const port = createServicePropertyAccessAdapter({
       getPropertyAccess: (userId: string) =>
         userId === ID(9)
           ? Promise.reject(new Error('identity down'))
           : Promise.resolve({ userId, propertyIds: userId === ID(1) ? [ID(5), ID(6)] : [] }),
+      getOrganizationMemberships: (userId: string) =>
+        userId === ID(9)
+          ? Promise.reject(new Error('identity down'))
+          : Promise.resolve({ userId, organizationIds: userId === ID(1) ? [ID(7)] : [] }),
     });
     expect(await port.propertyIdsOfUser(ID(1))).toEqual([ID(5), ID(6)]);
     expect(await port.propertyIdsOfUser(ID(2))).toEqual([]);
     await expect(port.propertyIdsOfUser(ID(9))).rejects.toThrow('identity down');
+    expect(await port.organizationIdsOfUser(ID(1))).toEqual([ID(7)]);
+    expect(await port.organizationIdsOfUser(ID(2))).toEqual([]);
+    await expect(port.organizationIdsOfUser(ID(9))).rejects.toThrow('identity down');
   });
 
   test('founder round 25: the bootstrap composes the provisional close reasons and the property-access port over the decision-pool facade', async () => {
@@ -171,6 +182,8 @@ describe('the Service Execution composition', () => {
     const deps = service.slice(0, service.indexOf('});'));
     expect(deps).toMatch(/propertyAccess: createServicePropertyAccessAdapter\(identityFacade\),/);
     expect(deps).toMatch(/closeReasons: PROVISIONAL_CLOSE_REASONS,/);
+    // C-10: without the trade of the job a minimum for one trade refuses every price
+    expect(deps).toMatch(/trades: createServiceTradeAdapter\(fulfillmentSupply\),/);
     expect(source).toMatch(
       /const identityFacade = createCustomerIdentityFacade\(\{ database: decisionDatabase \}\);/,
     );

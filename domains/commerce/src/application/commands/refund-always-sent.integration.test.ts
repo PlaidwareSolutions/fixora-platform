@@ -25,12 +25,12 @@ import {
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import type { CommerceApplication } from '../../contracts/application.js';
 import {
   appRejection,
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import {
+  closeAlert,
   type Job,
   type World,
   STAFF,
@@ -43,6 +43,8 @@ import {
   seedJob,
   seedProfile,
   usd,
+  seenUnpaid,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
 import { requestInTheWay } from './earlier-requests.js';
 
@@ -142,6 +144,7 @@ describe('G-COM-002-23: a refund is always sent', () => {
 
   const refund = async (id: string, minor: number) => {
     const { version } = await paymentOf(id);
+    await inTx((tx) => seenUnpaid(tx, id));
     return inTx((tx) =>
       app.commands.refundPayment(tx, {
         actor: person(STAFF),
@@ -214,6 +217,23 @@ describe('G-COM-002-23: a refund is always sent', () => {
     fake.scripts.refund.script(answer('SUCCEEDED', reference, BigInt(minor)));
     return app.providerCalls.advance(followUpOf(asked));
   };
+  /**
+   * Twelve payments whose first refund the provider refused and that staff asked for again, for a race that is run
+   * once on each. They are made at the same time: one after the other took most of the time of such a test.
+   */
+  async function forTwelveRaces() {
+    const made = await Promise.all(
+      Array.from({ length: 12 }, async () => {
+        const { id } = await captured();
+        const first = followUpOf(await refund(id, 12_000));
+        fake.scripts.refund.script(scriptedFailure(PROVIDER_REJECTED, 'refund'));
+        await app.providerCalls.advance(first);
+        return { id, first, second: followUpOf(await refund(id, 12_000)) };
+      }),
+    );
+    expect(fake.scripts.refund.callCount).toBe(made.length);
+    return made;
+  }
   /** The provider reports the refund of this request; `beforeCommit` runs while the report is held. */
   async function report(
     operationId: string | null,
@@ -300,6 +320,7 @@ describe('G-COM-002-23: a refund is always sent', () => {
     await app.providerCalls.advance(followUpOf(second));
     const retry = async (asked: typeof old) => {
       const { version } = await paymentOf(id);
+      await inTx((tx) => seenUnpaid(tx, id));
       return inTx((tx) =>
         app.commands.retryDeclinedRefund(tx, {
           actor: person(STAFF),
@@ -317,7 +338,7 @@ describe('G-COM-002-23: a refund is always sent', () => {
     const held = await paymentOf(id);
     const item = held.reconciliation_items.find((i) => i.kind === 'WORK_ORDER_NOT_CHARGEABLE');
     await inTx((tx) =>
-      app.commands.resolveReconciliationItem(tx, {
+      closeAlert(app, tx, {
         actor: person(STAFF),
         paymentId: id,
         reconciliationItemId: item?.id,
@@ -382,7 +403,7 @@ describe('G-COM-002-23: a refund is always sent', () => {
       for (const item of (await paymentOf(id)).reconciliation_items) {
         if (item.status !== 'OPEN') continue;
         await inTx((tx) =>
-          app.commands.resolveReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(STAFF),
             paymentId: id,
             reconciliationItemId: item.id,
@@ -432,7 +453,7 @@ describe('G-COM-002-23: a refund is always sent', () => {
           [],
         )) {
           await inTx((tx) =>
-            app.commands.resolveUnmatchedReconciliationItem(tx, {
+            closeAlert(app, tx, {
               actor: person(STAFF),
               reconciliationItemId: itemId,
               reason: 'looked at it',
@@ -469,16 +490,19 @@ describe('G-COM-002-23: a refund is always sent', () => {
     );
 
     test('at the same moment, many times: sent only when the send came first, and then a person is told', async () => {
-      for (let round = 0; round < 12; round += 1) {
-        const { id, first, second, before } = await askedAgain('REFUSED');
+      for (const [round, { id, first, second }] of (await forTwelveRaces()).entries()) {
+        fake.scripts.refund.reset();
+        fake.scripts.refund.script(answer('SUCCEEDED', 're_2', 12_000n));
+        // the report is recorded faster than the refund is sent: in half of the rounds it starts later
+        const later = round % 2 === 0 ? 0 : round * 3;
         const [sent] = await Promise.all([
           app.providerCalls.advance(second),
-          report(first.operationId, 12_000),
+          new Promise((done) => setTimeout(done, later)).then(() =>
+            report(first.operationId, 12_000),
+          ),
         ]);
-        const calls = fake.scripts.refund.callCount - before;
-        expect(calls).toBe(sent.kind === 'APPLIED' ? 1 : 0);
+        expect(fake.scripts.refund.callCount).toBe(sent.kind === 'APPLIED' ? 1 : 0);
         expect((await itemsOf(id)).map((i) => i.kind)).toContain('PROVIDER_ANSWER_CONFLICT');
-        fake.scripts.refund.reset();
       }
     });
 
@@ -516,7 +540,7 @@ describe('G-COM-002-23: a refund is always sent', () => {
       for (const item of (await paymentOf(id)).reconciliation_items) {
         if (item.status !== 'OPEN') continue;
         await inTx((tx) =>
-          app.commands.resolveReconciliationItem(tx, {
+          closeAlert(app, tx, {
             actor: person(STAFF),
             paymentId: id,
             reconciliationItemId: item.id,
@@ -641,10 +665,10 @@ describe('G-COM-002-23: a refund is always sent', () => {
     });
 
     /**
-     * G-COM-002-29, not solved: nothing says it was paid, and nobody can give the money back in Fixora. It
-     * fails closed. This test shows the state as it is; whoever solves it changes it.
+     * G-COM-002-29: closing the items proves nothing, so the amount goes on counting. Two people end it with
+     * the provider's record (`CONFIRM_NOT_TAKEN`): `refund-shown.integration`, "tried twice and never taken".
      */
-    test('tried twice, and every item closed: the amount is stuck, with nothing open', async () => {
+    test('tried twice, and every item closed: closing alone does not free the amount', async () => {
       const { id } = await captured();
       const first = await refund(id, 12_000);
       fake.scripts.refund.script(
@@ -749,18 +773,15 @@ describe('G-COM-002-23: a refund is always sent', () => {
     });
 
     test('the report and the second send at the same moment, many times: sent exactly once', async () => {
-      for (let round = 0; round < 12; round += 1) {
-        const { first, id } = await ended('REFUSED');
-        const second = followUpOf(await refund(id, 12_000));
-        const before = fake.scripts.refund.callCount;
+      for (const { id, first, second } of await forTwelveRaces()) {
+        fake.scripts.refund.reset();
         fake.scripts.refund.script(answer('SUCCEEDED', `re_${randomUUID()}`, 12_000n));
         await Promise.all([
           app.providerCalls.advance(second),
           report(first.operationId, 12_000, 'DECLINED'),
         ]);
-        expect(fake.scripts.refund.callCount - before).toBe(1);
+        expect(fake.scripts.refund.callCount).toBe(1);
         expect((await paymentOf(id)).state).toBe('PARTIALLY_REFUNDED');
-        fake.scripts.refund.reset();
       }
     });
   });
@@ -806,7 +827,7 @@ describe('G-COM-002-23: a refund is always sent', () => {
     expect(await itemsOf(id)).toEqual([{ kind: 'WORK_ORDER_NOT_CHARGEABLE', status: 'OPEN' }]);
     const [item] = (await paymentOf(id)).reconciliation_items;
     await inTx((tx) =>
-      app.commands.resolveReconciliationItem(tx, {
+      closeAlert(app, tx, {
         actor: person(STAFF),
         paymentId: id,
         reconciliationItemId: item?.id,

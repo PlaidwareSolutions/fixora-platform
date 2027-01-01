@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import type { DeliveryAttempt, Notification } from '../aggregates/model.js';
+import { NOTIFICATION_CATALOGUE } from '../value-objects/catalogue.js';
 import {
   DELIVERY_OUTCOMES,
   NOTIFICATION_STATES,
@@ -98,6 +99,32 @@ describe('invariant 2: the recheck before delivery; no notice is essential (OD-W
     expect(eligibility(eligibleFacts({ suppressions: [suppression('EMAIL')] }))).toEqual({
       eligible: true,
     });
+  });
+
+  test('FIX-CON-013: only the notice about a payment setup goes out whatever the preference; every other type needs it, and every other check still stops this one', () => {
+    const undecided = [preference({ enabled: false }), preference({ enabled: null }), null];
+    for (const { notificationType } of NOTIFICATION_CATALOGUE) {
+      const n = { ...notification('QUEUED'), notificationType };
+      for (const fact of undecided) {
+        expect(eligibility(eligibleFacts({ preference: fact }), n), notificationType).toEqual(
+          notificationType === 'PAYEE_SETUP_REQUESTED'
+            ? { eligible: true }
+            : { eligible: false, reason: 'PREFERENCE_NOT_ENABLED' },
+        );
+      }
+    }
+    const setup = { ...notification('QUEUED'), notificationType: 'PAYEE_SETUP_REQUESTED' };
+    // staff suppressed the person
+    expect(eligibility(eligibleFacts({ suppressions: [suppression('IN_APP')] }), setup)).toEqual({
+      eligible: false,
+      reason: 'SUPPRESSED',
+    });
+    // a closed or suspended account (Customer & Identity: NOT_GRANTED), and an unknown answer
+    for (const granted of [false, null]) {
+      expect(
+        eligibility(eligibleFacts({ consent: consent({ granted, basis: null }) }), setup),
+      ).toEqual({ eligible: false, reason: 'CONSENT_NOT_GRANTED' });
+    }
   });
 
   test('consent that is not granted, unknown or missing refuses', () => {

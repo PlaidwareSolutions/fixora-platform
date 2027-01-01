@@ -243,7 +243,7 @@ export async function inviteTechnician(
     await publishEvents(runtime, tx, [
       technicianInvitedEvent(eventContext(actor, created.createdAt), created),
     ]);
-    return { outcome: 'created', aggregateId: id, data: toTechnicianView(created, false) };
+    return { outcome: 'created', aggregateId: id, data: toTechnicianView(created, null) };
   });
 }
 

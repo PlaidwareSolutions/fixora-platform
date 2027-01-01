@@ -1,6 +1,7 @@
 import { type Locator, type Page, expect } from '@playwright/test';
 
 import { MARKET_ID } from '../geography-stub';
+import { RETIRED_TRADE_ID, TRADE_ID } from '../trades-stub';
 import { axe, expectConsoleErrors, signInWithEmailCode, stub, test, openAll } from '../fixtures';
 import {
   DECISION_ID,
@@ -8,6 +9,7 @@ import {
   LEGACY,
   POLICY_ADMIN_ME,
   POLICY_READER_ME,
+  POLICY_TRADE_ME,
   PoliciesStub,
   V1_ID,
   VETO,
@@ -78,6 +80,43 @@ test.describe('the policy screens (FIX-MGMT-004)', () => {
     expect(ps.violations).toEqual([]);
   });
 
+  test('the list names the versions activated and never says that one applies now: one has ended, one starts later', async ({
+    page,
+  }) => {
+    const ps = new PoliciesStub();
+    const v1 = ps.policy(VETO)?.versions[0];
+    if (v1 === undefined) throw new Error('fixture');
+    v1.effective_to = '2026-11-21T10:00:00.000Z';
+    ps.policy(FLAGS)?.versions.push({
+      ...v1,
+      policy_version_id: '60000000-0000-4000-8000-000000000060',
+      policy_version: 'v7',
+      effective_from: '2099-01-01T00:00:00.000Z',
+      effective_to: null,
+    });
+    const stubs = await stub(page, POLICY_ADMIN_ME);
+    stubs.handler = ps.handler;
+    await page.goto('/manage/policies');
+    await signInWithEmailCode(page);
+    for (const chip of [page.getByText('Activated: v1'), page.getByText('Activated: v7')]) {
+      await expect(chip).toBeVisible();
+      // the look of "in force" belongs to a version that is
+      await expect(chip).not.toHaveAttribute('data-tone');
+    }
+    // two: how many, in the same plain look
+    ps.policy(VETO)?.versions.push({
+      ...v1,
+      policy_version_id: '60000000-0000-4000-8000-000000000061',
+      policy_version: 'v2',
+      effective_from: v1.effective_to,
+      effective_to: null,
+    });
+    await page.reload();
+    const both = page.getByText('2 versions activated');
+    await expect(both).toBeVisible();
+    await expect(both).not.toHaveAttribute('data-tone');
+  });
+
   test("a policy's versions with state, scope and window; values on request; nothing editable (AC-2); axe", async ({
     page,
   }) => {
@@ -87,7 +126,7 @@ test.describe('the policy screens (FIX-MGMT-004)', () => {
     const row = page.locator('[data-version="v1"]');
     await expect(row.getByTestId('version-state')).toHaveText('Active');
     await expect(row).toContainText('Global (everywhere)');
-    await expect(row).toContainText('20 Nov 2026, 10:00 UTC to no end');
+    await expect(row).toContainText('Nov 20, 2026, 4:00 AM CST to no end');
     await row.getByRole('button', { name: 'Show the values of v1' }).click();
     await expect(page.getByTestId(`values-${V1_ID}`)).toContainText('Veto window, in hours');
     await expect(row.locator('[data-codes]')).toContainText('vetoWindowHours');
@@ -130,6 +169,59 @@ test.describe('the policy screens (FIX-MGMT-004)', () => {
       ],
     ]);
     expect(ps.violations).toEqual([]);
+  });
+
+  test('C-10: a policy that takes trades offers the active ones beside the place, and never widens a version of one trade; axe', async ({
+    page,
+  }) => {
+    const ps = new PoliciesStub();
+    const veto = ps.policy(VETO);
+    if (veto === undefined) throw new Error('no fixture policy');
+    veto.tradeScopes = true;
+    await enter(page, ps, at(VETO), POLICY_TRADE_ME);
+    await ready(page, VETO);
+    const trade = page.getByLabel('Which trade it is for');
+    await expect(trade.locator('option')).toHaveText(['Every trade', 'Plumbing']);
+    await page.getByLabel('Value of veto window, in hours').fill('48');
+    await page.getByLabel('Where this version applies').selectOption('market');
+    await page.getByLabel('Market', { exact: true }).selectOption(MARKET_ID);
+    await trade.selectOption(TRADE_ID);
+    const statement = await review(page);
+    await expect(statement.getByTestId(`${ID}-scope-text`)).toHaveText(
+      'market Fixture market, only for the trade Plumbing',
+    );
+    await axe(page);
+    await confirm(page);
+    await expect(page.getByTestId('outcome')).toContainText('Draft v2 was created');
+    expect(posts(ps).map((r) => r.body)).toEqual([
+      { scope: { market: MARKET_ID, trade: TRADE_ID }, values: { vetoWindowHours: 48 } },
+    ]);
+    const v2 = page.locator('[data-version="v2"]');
+    await expect(v2).toContainText('only for the trade Plumbing');
+
+    // a version of a trade retired since: the new draft asks, it never reads "every trade"
+    const stored = veto.versions.find((v) => v.policy_version === 'v2');
+    if (stored === undefined) throw new Error('v2 was not stored');
+    stored.scope = { ...stored.scope, trade: RETIRED_TRADE_ID };
+    await page.getByRole('button', { name: 'Refresh' }).first().click();
+    await expect(v2).toContainText('only for the trade Old trade');
+    await v2.getByRole('button', { name: 'Show the values of v2' }).click();
+    await v2.getByRole('button', { name: 'Start a new draft from v2' }).click();
+    await expect(page.getByTestId(`${ID}-source-trade`)).toBeVisible();
+    await expect(page.getByText('Choose a trade, or every trade.', { exact: true })).toBeVisible();
+    await expect(panel(page).getByRole('button', { name: 'Review and confirm' })).toBeDisabled();
+    await axe(page);
+    await trade.selectOption({ label: 'Every trade' });
+    await expect(panel(page).getByRole('button', { name: 'Review and confirm' })).toBeEnabled();
+    expect(ps.violations).toEqual([]);
+  });
+
+  test('a policy that takes no trades offers none and reads none', async ({ page }) => {
+    const ps = new PoliciesStub();
+    await enter(page, ps, at(VETO), POLICY_TRADE_ME);
+    await ready(page, VETO);
+    await expect(page.getByLabel('Which trade it is for')).toHaveCount(0);
+    expect(ps.requestsTo(/manage\/trades/)).toEqual([]);
   });
 
   test('a rollback is a new draft started from an earlier version: filled from it, named, sent as a new draft; the earlier version unchanged (FIX-MGMT-014 D-5); axe', async ({
@@ -277,7 +369,9 @@ test.describe('the policy screens (FIX-MGMT-004)', () => {
     await page.getByLabel('Service region').selectOption({ index: 1 });
     await review(page);
     await confirm(page);
-    await expect(page.getByText('No market or region with that identifier exists.')).toBeVisible();
+    await expect(
+      page.getByText('No market, region or active trade with that identifier exists.'),
+    ).toBeVisible();
     expect(ps.policy(VETO)?.versions).toHaveLength(1);
   });
 

@@ -73,6 +73,17 @@ export const REFERRAL_READ = declare({
   description: "Read one's own referral share link and its state (GetReferral).",
 });
 
+/**
+ * FIX-VS-010 plan section 12: the drill's own key, seeded by Customer & Identity's migration
+ * `identity-delivery-drill-permission` for `platform_admin` alone. The key grants nothing where the
+ * drill is off, and it can never be on in Production.
+ */
+export const NOTIFICATION_DELIVERY_DRILL = declare({
+  key: 'notification.delivery-drill',
+  description:
+    'Make one waiting in-app message to the one named test customer fail, in a test environment only (staff; FailNotificationForDrill).',
+});
+
 export const ENGAGEMENT_PERMISSIONS: readonly EngagementPermission[] = Object.freeze([
   NOTIFICATION_READ,
   NOTIFICATION_MARK_READ,
@@ -83,4 +94,5 @@ export const ENGAGEMENT_PERMISSIONS: readonly EngagementPermission[] = Object.fr
   REVIEW_SUBMIT,
   REFERRAL_CREATE,
   REFERRAL_READ,
+  NOTIFICATION_DELIVERY_DRILL,
 ]);

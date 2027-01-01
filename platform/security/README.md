@@ -36,6 +36,9 @@ if (decision.outcome === 'limited') {
   `allowed`; beyond it the answer is `limited` with `retryAfterSeconds = max(1, ceil(pttl / 1000))`.
   A fixed window lets up to twice the limit through across a window boundary (risk 4). An idempotent
   replay is a request like any other and counts.
+- **Looking without counting.** `limiter.remaining(bucket, identity)` answers how many more requests the
+  window lets through. It reserves nothing: only `hit` lets a request through. It is for a caller with two
+  counts that must not use up the first when the second is already over (FIX-DIAG-013, D-44).
 - **Key.** `fixora:{environment}:rate-limit:{bucket}:{digest}`, where the digest is the SHA-256 of
   `provider`, NUL, `subject` in lower-case hex. No raw identity reaches Redis, and the separator keeps
   two identities from sharing a digest input. The `rate-limit` purpose of `@fixora/platform-queues`

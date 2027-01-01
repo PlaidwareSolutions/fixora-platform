@@ -517,7 +517,7 @@ describe('FIX-TECH-021: the price of a change', () => {
         },
       },
     });
-    expect(below).toContain('The lowest total Fixora accepts for a job is $50.00.');
+    expect(below).toContain('The lowest total Fixora accepts for this job is $50.00.');
     expect(below).toContain('(Placeholder)');
     expect(below).toContain('value="49.99"');
     const none = render(ready(view()), {
@@ -525,7 +525,7 @@ describe('FIX-TECH-021: the price of a change', () => {
       outcome: { kind: 'settled', settled: { kind: 'request_minimum_unusable' } },
     });
     expect(none).toContain(
-      'The lowest price for a job needs a correction by Fixora, so nothing was saved.',
+      'The lowest price for this job needs a correction by Fixora, so nothing was saved.',
     );
   });
 });

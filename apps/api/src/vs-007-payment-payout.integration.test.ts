@@ -38,6 +38,7 @@ import {
   publishedCase,
   setUpDiagnosisActors,
 } from './test-support/diagnosis-actors.js';
+import { scopeSeenFor } from './test-support/commerce-payouts.js';
 import { ADDRESS } from './test-support/home-api.js';
 import {
   type CallResult,
@@ -51,6 +52,7 @@ import { LEAKING_VALUES, keptKeyShapes } from './test-support/kept-secrets.js';
 import { FIXTURE_CODE, type Person, SupplyWorld } from './test-support/supply-world.js';
 import { type WorkerProcess, createWorkerProcess } from './test-support/worker-process.js';
 import { SAMPLE_MINIMUM_PRICE } from './test-support/minimum-price.js';
+import { visitDayHasCome } from './test-support/visit-day.js';
 
 /**
  * FIX-VS-007 Part 1 (plan `docs/implementation/FIX-VS-007-plan.md`): the server-side proof of the
@@ -138,7 +140,12 @@ interface PaymentView {
   readonly authorizations: readonly { sequence_number: number; amount: unknown }[];
   readonly refunds: readonly { id: string; state: string; amount: unknown }[];
   readonly fee_splits: readonly Record<string, unknown>[];
-  readonly intents: readonly { operation_id: string; command: string; resolution: string | null }[];
+  readonly intents: readonly {
+    operation_id: string;
+    command: string;
+    resolution: string | null;
+    refund_id: string | null;
+  }[];
   readonly reconciliation_items: readonly {
     id: string;
     kind: string;
@@ -180,6 +187,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
   };
   let world: SupplyWorld;
   let staff: Person;
+  let staff2: Person;
   let diagnosis: DiagnosisActors;
   let owner: { principal: Principal; userId: string };
   let member: { principal: Principal; userId: string };
@@ -291,6 +299,12 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     name: 'named-engineer (staff)',
     userId: staff.userId,
   });
+  /** Somebody who had no part in any payment here. */
+  const secondStaff = (): Who => ({
+    principal: staff2.principal,
+    name: 'named-engineer 2 (staff)',
+    userId: staff2.userId,
+  });
   const techActor = (technicianId: string): Who => {
     const found = roster.get(technicianId);
     if (found === undefined) throw new Error(`no technician ${technicianId} in the roster`);
@@ -311,6 +325,13 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
   };
   const refused = (result: CallResult, status: number, code: string): void => {
     expect([result.status, result.code], JSON.stringify(result.body)).toEqual([status, code]);
+  };
+  /** A release refused because the payout is not eligible, and not because of the person who asks. */
+  const notEligible = (result: CallResult): void => {
+    refused(result, 409, 'COMMERCE_INVALID_STATE_TRANSITION');
+    expect(result.body).toMatchObject({
+      error: { details: { aggregate: 'Payout', from: 'NOT_ELIGIBLE' } },
+    });
   };
   const ok = (result: CallResult, status = 200): void => {
     expect([result.status, result.code], JSON.stringify(result.body)).toEqual([status, undefined]);
@@ -504,6 +525,9 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     };
   };
 
+  /** Every request booked so far: one case is booked several times, and each booking names the earlier ones. */
+  const bookedRequests: string[] = [];
+
   /**
    * Book, match, offer, accept, schedule, en route, arrive (FIX-VS-004), then the work order the
    * worker's consumer creates: accept and confirm the scope with its price. The card is held here
@@ -523,10 +547,12 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
         trade_code: 'PLUMBING',
         urgency: 'STANDARD',
         availability_windows: [window],
+        known_request_ids: bookedRequests,
       },
     );
     ok(booked, 201);
     const requestId = (booked.data.request as { id: string }).id;
+    bookedRequests.push(requestId);
     let offerId = '';
     for (const [operationId, suffix] of [
       ['startMatching', 'start-matching'],
@@ -568,6 +594,8 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     );
     ok(scheduled, 201);
     const appointmentId = (scheduled.data.appointment as { id: string }).id;
+    // the journey's own `sql` only reads
+    await visitDayHasCome((text, values) => world.sql(text, values), appointmentId);
     for (const [operationId, suffix] of [
       ['markTechnicianEnRoute', 'en-route'],
       ['markTechnicianArrived', 'arrived'],
@@ -789,11 +817,12 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     act(
       `${job.name}: homeowner lets Fixora hold the price`,
       homeowner1(),
-      'authorizePayment',
+      'authorizePaymentV2',
       'POST',
-      `/payments/${job.paymentId}/authorize`,
+      `/payments/${job.paymentId}/authorize/v2`,
       {
         expected_version: (await paymentOf(job)).version,
+        scope_version_id: await scopeSeenFor(a(), job.paymentId),
         payment_method_reference: reference('pm'),
       },
     );
@@ -992,6 +1021,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     world = new SupplyWorld(a());
     await world.start();
     staff = world.reviewer;
+    staff2 = await world.staffUser();
     const control = a().supply.control;
     control.requirements = 'real';
     control.block = 'real';
@@ -1050,6 +1080,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
           verifier: createTestWebhookVerifier({ secret: WEBHOOK_SECRET }),
           database: a().database,
           recorder: commerce().providerWebhooks.recorder,
+          payeeChanged: commerce().payeeStatus.askAfterReport,
         }),
       ),
       logger: createLogger({
@@ -1135,6 +1166,9 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     await technician(companyB, 'technician-B2');
     await setCoverage([ZIP_COVERED]);
     expect(roster.size).toBe(4);
+    // whoever sets a company up releases none of its payouts (OD-COM-002-06): another staff member does it
+    const { principal, userId } = await world.staffUser();
+    const setupPerson: Who = { principal, userId, name: 'setup person (staff)' };
     for (const company of [companyA, companyB]) {
       const account = reference('acct');
       accounts.set(company.id, account);
@@ -1151,7 +1185,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
       ok(
         await act(
           'staff set up a company to be paid',
-          engineer(),
+          setupPerson,
           'startPayeeOnboarding',
           'POST',
           `/manage/payees/${company.id}/onboarding`,
@@ -1187,10 +1221,13 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
       act(
         'A: homeowner lets Fixora raise the hold',
         homeowner1(),
-        'adjustAuthorization',
+        'adjustAuthorizationV2',
         'POST',
-        `/payments/${A.paymentId}/adjust-authorization`,
-        { expected_version: (await paymentOf(A)).version },
+        `/payments/${A.paymentId}/adjust-authorization/v2`,
+        {
+          expected_version: (await paymentOf(A)).version,
+          scope_version_id: await scopeSeenFor(a(), A.paymentId),
+        },
       );
     const asked = await onWorkOrder(
       A,
@@ -1312,7 +1349,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     expect(byHand.data).toMatchObject({
       eligibility: { eligible: false, reasons: ['CLAIM_OPEN'] },
     });
-    expect((await onPayout(A, 'releasePayout', '/release')).status).toBe(409);
+    notEligible(await onPayout(A, 'releasePayout', '/release'));
 
     await withdraw(first);
     await until('the worker to lift the first hold', async () => (await openHolds()).length === 1);
@@ -1368,9 +1405,9 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     const listed = await act(
       "A: contractor's administrator reads the payout report",
       admin(A),
-      'listContractorPayouts',
+      'listContractorPayoutsV2',
       'GET',
-      `/contractors/${companyOf(A).id}/payouts`,
+      `/contractors/${companyOf(A).id}/payouts/v2`,
     );
     ok(listed);
     expect(listed.data.payouts).toEqual([
@@ -1468,7 +1505,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     const payouts = fake.scripts.createPayout.callCount;
     await evaluated();
     expect((await payoutOf(B)).state).toBe('NOT_ELIGIBLE');
-    expect((await onPayout(B, 'releasePayout', '/release')).status).toBe(409);
+    notEligible(await onPayout(B, 'releasePayout', '/release'));
     expect(fake.scripts.createPayout.callCount).toBe(payouts);
   });
 
@@ -1660,20 +1697,43 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     );
   }
 
-  /** The one open item of the job, closed by a person who looked at the provider's record. */
-  async function closeOpenItem(job: Job): Promise<void> {
+  /** The one open item of the job says that money may be in the wrong place: one person states what the provider shows, and another one confirms it. */
+  async function endedByTwo(job: Job): Promise<void> {
     const item = only(
       (await paymentOf(job)).reconciliation_items.filter((one) => one.status === 'OPEN'),
     );
-    ok(
+    const step = (what: string, who: Who, body: Record<string, unknown>) =>
+      act(
+        `${job.name}: ${what}`,
+        who,
+        'settleReconciliationItemOutside',
+        'POST',
+        `/manage/reconciliation-items/${item.id}/settle-outside`,
+        { expected_version: item.version, reason: REASON, ...body },
+      );
+    refused(
       await act(
-        `${job.name}: staff close the item after looking at the provider`,
+        `${job.name}: one staff member alone cannot close the item`,
         engineer(),
         'resolveReconciliationItem',
         'POST',
         `/manage/payments/${job.paymentId}/reconciliation-items/${item.id}/resolve`,
         { expected_version: item.version, reason: REASON },
       ),
+      409,
+      'COMMERCE_RECONCILIATION_NOT_APPLICABLE',
+    );
+    const stated = await step('staff state what the provider shows', engineer(), {
+      action: 'STATE',
+      finding: 'REPORT_WAS_WRONG',
+    });
+    ok(stated);
+    const { statement } = stated.data.reconciliation_item as { statement: { id: string } };
+    ok(
+      await step('a second staff member confirms it', secondStaff(), {
+        action: 'CONFIRM',
+        statement_id: statement.id,
+      }),
     );
   }
   test('8a. forced failure: a charge whose answer is lost, a sent payout the provider reports failed and a second payout whose answer is lost; staff find each and end it, the card is charged once and the contractor is paid once', async () => {
@@ -1800,7 +1860,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     await expect.poll(async () => (await shown())?.found).toBe('PAID');
     ok(await confirm((await shown())?.id));
     await payoutIn(E, 'PAID');
-    await closeOpenItem(E);
+    await endedByTwo(E);
     expect(await openItems()).toEqual([]);
     expect(fake.scripts.createPayout.callCount).toBe(payouts + 2);
   });
@@ -1824,12 +1884,14 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     await expect.poll(openItems, { timeout: 20_000 }).toEqual(['PROVIDER_OUTCOME_UNKNOWN:OPEN']);
     expect((await paymentOf(F)).state).toBe('CAPTURED');
     await onStaffList(F, 'PROVIDER_OUTCOME_UNKNOWN');
-    await reconciled(F, 'REFUND', reference('re'), 2_000);
+    const paid = reference('re');
+    await reconciled(F, 'REFUND', paid, 2_000);
     await paymentIn(F, 'PARTIALLY_REFUNDED');
     expect(await openItems()).toEqual([]);
 
     const rest = FIRST - 2_000;
-    fake.scripts.refund.script(succeed(declined(reference('re'))));
+    const no = reference('re');
+    fake.scripts.refund.script(succeed(declined(no)));
     ok(await refund(rest), 202);
     await expect.poll(openItems, { timeout: 20_000 }).toEqual(['PROVIDER_DECLINED:OPEN']);
     // never shown as refunded
@@ -1847,8 +1909,50 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
         (one) => JSON.stringify(one.amount) === JSON.stringify(usd(rest)),
       ),
     );
+    // the provider's "declined" is no proof: its record of every refund of this payment is looked at first
+    const again = () => onPayment(F, 'retryDeclinedRefund', `/refunds/${refused.id}/retry`);
+    const early = await again();
+    expect([early.status, JSON.stringify(early.body)]).toEqual([
+      409,
+      expect.stringContaining('EARLIER_REFUND_NOT_CHECKED'),
+    ]);
+    const { operation_id: asked } = only(
+      (await paymentOf(F)).intents.filter((one) => one.refund_id === refused.id),
+    );
+    fake.scripts.getPaymentStatus.script(
+      succeed({
+        found: true,
+        subject: 'REFUND',
+        status: 'DECLINED',
+        providerReference: no,
+        amount: null,
+        occurredAt: new Date(),
+      }),
+    );
+    fake.scripts.listRefunds.script(
+      succeed({
+        complete: true,
+        refunds: [
+          { providerReference: paid, status: 'SUCCEEDED', amount: money(2_000n, 'USD') },
+          { providerReference: no, status: 'DECLINED', amount: money(BigInt(rest), 'USD') },
+        ],
+      }),
+    );
+    ok(
+      await onPayment(F, 'reconcilePayment', '/reconcile', { operation_id: asked, action: 'READ' }),
+      202,
+    );
+    await until(
+      'the check of the declined refund to be kept',
+      async () =>
+        (
+          await sql('SELECT 1 FROM commerce.refund_checks WHERE operation_id = $1 AND clear', [
+            asked,
+          ])
+        ).length === 1,
+    );
     fake.scripts.refund.script(succeed(taken(reference('re'), rest)));
-    ok(await onPayment(F, 'retryDeclinedRefund', `/refunds/${refused.id}/retry`), 202);
+    ok(await again(), 202);
     await paymentIn(F, 'REFUNDED');
     expect(await openItems()).toEqual([]);
     expect(fake.scripts.refund.callCount).toBe(refunds + 3);
@@ -1877,7 +1981,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
       );
       expect(closed.length, job.name).toBeGreaterThan(0);
       for (const one of closed) {
-        expect(one.by, `${job.name} ${one.kind}`).toBe(staff.userId);
+        expect([staff.userId, staff2.userId], `${job.name} ${one.kind}`).toContain(one.by);
         expect(one.steps, `${job.name} ${one.kind}`).toBeGreaterThan(0);
       }
       const now = JSON.parse(await fingerprint(job)) as {
@@ -1961,16 +2065,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
       (await paymentOf(D)).reconciliation_items.filter((one) => one.status === 'OPEN'),
     );
     await onStaffList(D, item.kind);
-    ok(
-      await act(
-        'D: staff close the difference after looking at the provider',
-        engineer(),
-        'resolveReconciliationItem',
-        'POST',
-        `/manage/payments/${D.paymentId}/reconciliation-items/${item.id}/resolve`,
-        { expected_version: item.version, reason: REASON },
-      ),
-    );
+    await endedByTwo(D);
     expect(await money0()).toBe(before);
     expect(fake.scripts.capture.callCount).toBe(charges + 1);
     // the reconciliation ends with nothing open anywhere
@@ -1993,16 +2088,20 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
       ['createPayment', 'POST', `/work-orders/${D.workOrderId}/payments`, {}],
       ['preparePaymentEntry', 'POST', `/payments/${D.paymentId}/payment-entry`, {}],
       [
-        'authorizePayment',
+        'authorizePaymentV2',
         'POST',
-        `/payments/${D.paymentId}/authorize`,
-        { expected_version: 1, payment_method_reference: 'pm_vs007_refused' },
+        `/payments/${D.paymentId}/authorize/v2`,
+        {
+          expected_version: 1,
+          scope_version_id: await scopeSeenFor(a(), D.paymentId),
+          payment_method_reference: 'pm_vs007_refused',
+        },
       ],
       [
-        'adjustAuthorization',
+        'adjustAuthorizationV2',
         'POST',
-        `/payments/${D.paymentId}/adjust-authorization`,
-        { expected_version: 1 },
+        `/payments/${D.paymentId}/adjust-authorization/v2`,
+        { expected_version: 1, scope_version_id: await scopeSeenFor(a(), D.paymentId) },
       ],
       [
         'capturePaymentV2',
@@ -2043,9 +2142,9 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     // the payout report belongs to the company's administrator, the earnings to its technicians
     const company = companyOf(A).id;
     for (const [who, operationId, path] of [
-      [otherAdmin(A), 'listContractorPayouts', `/contractors/${company}/payouts`],
-      [t(A), 'listContractorPayouts', `/contractors/${company}/payouts`],
-      [homeowner1(), 'listContractorPayouts', `/contractors/${company}/payouts`],
+      [otherAdmin(A), 'listContractorPayoutsV2', `/contractors/${company}/payouts/v2`],
+      [t(A), 'listContractorPayoutsV2', `/contractors/${company}/payouts/v2`],
+      [homeowner1(), 'listContractorPayoutsV2', `/contractors/${company}/payouts/v2`],
       [
         techActor(foreignOf(A.technicianId)),
         'getMyEarnings',
@@ -2073,15 +2172,22 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
 
   const MONEY_STEPS: Readonly<Record<string, string>> = {
     createPayment: 'payment.create',
-    authorizePayment: 'payment.authorize',
-    adjustAuthorization: 'payment.authorization.adjust',
+    authorizePaymentV2: 'payment.authorize',
+    adjustAuthorizationV2: 'payment.authorization.adjust',
     capturePaymentV2: 'payment.capture',
     retryDeclinedCapture: 'payment.capture.retry',
     refundPayment: 'payment.refund',
     releasePayout: 'payout.release',
     retryFailedPayout: 'payout.release.retry',
     retryDeclinedRefund: 'payment.refund.retry',
-    resolveReconciliationItem: 'payment.reconciliation-item.resolve',
+  };
+  /** An item that two people end: the statement and the confirmation leave a row each; one person alone leaves none. */
+  const itemStep = ({ operation, step }: Evidence): string | undefined => {
+    if (operation === 'resolveReconciliationItem') return 'payment.reconciliation-item.resolve';
+    if (operation !== 'settleReconciliationItemOutside') return undefined;
+    return step.endsWith('confirms it')
+      ? 'payment.reconciliation-item.resolve'
+      : 'payment.reconciliation-item.state-outside';
   };
   test('11. the audit trail and the events: every money step left exactly one audit row naming who did it and why; a refused one left none; every event was published by the worker', async () => {
     scenario = '11 audit and events';
@@ -2098,7 +2204,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
       const action =
         reconciling !== undefined && step.status !== null && step.status < 300
           ? `${reconciling}.reconcile.${step.status === 202 ? 'read' : 'confirm'}`
-          : MONEY_STEPS[step.operation];
+          : (MONEY_STEPS[step.operation] ?? itemStep(step));
       if (action === undefined || step.status === null) continue;
       const found = await rowsOf(step.correlation_id, action);
       if (step.status >= 300) {
@@ -2115,7 +2221,12 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
       }
     }
     expect([...checked].sort()).toEqual(
-      [...Object.keys(MONEY_STEPS), 'reconcilePayment', 'reconcilePayout'].sort(),
+      [
+        ...Object.keys(MONEY_STEPS),
+        'reconcilePayment',
+        'reconcilePayout',
+        'settleReconciliationItemOutside',
+      ].sort(),
     );
 
     // `recorded_at` has whole milliseconds and `id` is random, so two events of one change can tie:

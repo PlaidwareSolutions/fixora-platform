@@ -9,12 +9,12 @@ const KNOWN: Readonly<Record<string, string>> = Object.freeze({
   WORKERS_COMPENSATION: "Workers' compensation insurance",
 });
 
-/** Words written in capitals, and the spelling this app uses for a licence. */
+/** Words written in capitals, and the spelling this app uses for a license. */
 const SPELLED: Readonly<Record<string, string>> = Object.freeze({
   hvac: 'HVAC',
   id: 'ID',
   zip: 'ZIP',
-  license: 'licence',
+  licence: 'license',
 });
 
 export function codeWords(code: string): string {

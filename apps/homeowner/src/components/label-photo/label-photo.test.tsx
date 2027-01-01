@@ -52,7 +52,15 @@ describe('the label photo panel (FIX-HO-023)', () => {
     { kind: 'consent' },
     { kind: 'read', picture, found: { model: { value: 'M', unsure: false } } },
     ...(
-      ['unreadable', 'no_numbers', 'refused_picture', 'offline', 'too_many', 'failed'] as const
+      [
+        'unreadable',
+        'no_numbers',
+        'refused_picture',
+        'offline',
+        'too_many',
+        'day_full',
+        'failed',
+      ] as const
     ).map((problem: LabelProblem) => ({ kind: 'problem' as const, problem })),
   ])('offers typing in every state that is not finished (%#)', (phase) => {
     expect(view(phase)).toContain('Type the numbers instead');
@@ -61,6 +69,14 @@ describe('the label photo panel (FIX-HO-023)', () => {
   it('offers no other photo while there have been too many, and says how long to wait', () => {
     const html = view({ kind: 'problem', problem: 'too_many', retryAfterMs: 90_000 });
     expect(html).toContain('in about 2 minutes');
+    expect(html).not.toContain('Take another photo');
+    expect(html).not.toContain('Try again<');
+  });
+
+  it('says that there are no more photos today, and offers none', () => {
+    const html = view({ kind: 'problem', problem: 'day_full' });
+    expect(html).toContain('No more photos today');
+    expect(html).toContain('again in a day');
     expect(html).not.toContain('Take another photo');
     expect(html).not.toContain('Try again<');
   });
@@ -110,7 +126,12 @@ describe('where the photo is offered', () => {
   const form = (item: EquipmentResponse, using = services) =>
     render(
       using,
-      <IdentifyEquipment propertyId="p" equipment={item} version={1} onSaved={nothing} />,
+      <IdentifyEquipment
+        propertyId="p"
+        equipment={item}
+        version={1}
+        onReread={() => Promise.resolve()}
+      />,
     );
 
   it('nowhere while the setting is off: the form is complete with typing alone', () => {

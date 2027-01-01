@@ -52,6 +52,8 @@ export function EquipmentStepView({
   pending = [],
   nothingTyped = false,
   headingRef,
+  justAdded,
+  addedRef,
   onDifferentItem,
   systemNotice,
   equipmentNotice,
@@ -73,6 +75,9 @@ export function EquipmentStepView({
   /** The button of an unfinished item was pressed with no number to save. */
   readonly nothingTyped?: boolean;
   readonly headingRef?: Ref<HTMLHeadingElement>;
+  /** What the last press added: a heading, because it takes the focus and is read out. */
+  readonly justAdded?: string | undefined;
+  readonly addedRef?: Ref<HTMLHeadingElement>;
   /** Leaves the unfinished item as it is, in the list, and starts an empty form. */
   readonly onDifferentItem?: () => void;
   readonly systemNotice?: ReactNode;
@@ -109,9 +114,14 @@ export function EquipmentStepView({
           ? 'Add a system if yours is not listed, then the item that belongs to it.'
           : 'This step is optional. You can skip it and add equipment later.'}
       </p>
-      {added ? (
+      {added || justAdded !== undefined ? (
         <section aria-labelledby="added-heading">
           <h2 id="added-heading">Added so far</h2>
+          {justAdded === undefined ? null : (
+            <h3 ref={addedRef} tabIndex={-1} data-testid="just-added">
+              {justAdded}
+            </h3>
+          )}
           <ul data-testid="added-list" className="plain-rows">
             {twin.systems.map((system) => (
               <li key={system.system_id}>
@@ -150,7 +160,12 @@ export function EquipmentStepView({
           </select>
         </p>
         {systemNotice}
-        <button className={added ? 'secondary' : undefined} type="submit" disabled={busy}>
+        <button
+          id="system-save"
+          className={added ? 'secondary' : undefined}
+          type="submit"
+          disabled={busy}
+        >
           Add system
         </button>
       </form>

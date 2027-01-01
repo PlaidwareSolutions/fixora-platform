@@ -49,7 +49,7 @@ test('AC-01, AC-07, AC-12: an address in the open zone is saved, access arrives,
   await checkAccessibility();
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByTestId('created')).toBeVisible();
-  await expect(page.getByTestId('property-status')).toHaveText('Saved as a draft');
+  await expect(page.getByTestId('property-status')).toHaveText('Saved');
   await expect(page.getByTestId('market-name')).not.toBeEmpty();
   await expect(page.getByRole('link', { name: 'Add equipment details' })).toBeVisible();
   await checkAccessibility();
@@ -69,7 +69,7 @@ test('AC-01, AC-07, AC-12: an address in the open zone is saved, access arrives,
   await expect(page.locator('section.state')).toHaveCount(0);
   await page.getByRole('button', { name: 'Finish' }).click();
   await expect(page.getByTestId('done')).toBeVisible();
-  await expect(page.getByTestId('property-status')).toHaveText('Saved as a draft');
+  await expect(page.getByTestId('property-status')).toHaveText('Saved');
   await checkAccessibility();
 
   // what was recorded is the user's own report (AC-07), and the property is still a draft (D4)
@@ -144,6 +144,7 @@ async function equipmentStep(page: Page, owner: TestPrincipal) {
     press: (name: string) => page.getByRole('button', { name, exact: true }).click(),
     unfinished: page.getByRole('heading', { name: 'Finish adding: Furnace' }),
     fresh: page.getByRole('heading', { name: 'Add equipment', exact: true }),
+    added: (text: string) => page.getByRole('heading', { name: text, exact: true }),
   };
 }
 
@@ -187,9 +188,54 @@ test('AC-07: an item whose number could not be saved is shown as unfinished, and
   await page.keyboard.press('Enter');
   await expect(at.fresh).toBeVisible();
   await expect(at.serial).toHaveValue('');
+  await expect(at.added('Equipment added: Furnace')).toBeFocused();
   await expect(at.kind).toBeEnabled();
   expect(await at.items()).toEqual(['furnace FX-100 SN-201']);
   expect(at.saved).toEqual(['FX-100', 'SN-201']);
+});
+
+test('AC-07, AC-12: what was added is said by the heading that takes the focus, each time', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  const at = await equipmentStep(page, await signInAs('homeowner'));
+  const said = page.getByTestId('just-added');
+  await expect(said).toHaveCount(0);
+  await page.getByLabel('Kind of system').selectOption('plumbing');
+  await page.getByRole('button', { name: 'Add system' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(at.added('System added: Plumbing')).toBeFocused();
+  await checkAccessibility();
+  await at.press('Add equipment');
+  await expect(at.added('Equipment added: Water softener')).toBeFocused();
+
+  // the same kind once more, sent from a field: the words are the same and are read again
+  await at.model.fill('FX-1');
+  await page.keyboard.press('Enter');
+  await expect(at.model).toHaveValue('');
+  await expect(at.added('Equipment added: Water softener')).toBeFocused();
+  await expect(at.list.getByText('Equipment: Water softener')).toHaveCount(2);
+
+  // a failure says nothing was added
+  await at.serial.fill('SN-BAD');
+  await at.press('Add equipment');
+  await expect(page.getByRole('button', { name: 'Save the serial number' })).toBeFocused();
+  await expect(said).toHaveCount(0);
+  await at.press('Add a different item');
+  await expect(at.fresh).toBeFocused();
+
+  // who has gone on to another field stays there
+  const late = Promise.withResolvers<undefined>();
+  await page.route('**/api/v1/properties/*/systems', async (route) => {
+    await late.promise;
+    return route.continue();
+  });
+  await at.press('Add system');
+  await at.model.focus();
+  late.resolve(undefined);
+  await expect(at.added('System added: Plumbing')).toBeVisible();
+  await expect(at.model).toBeFocused();
 });
 
 test('AC-07: the unfinished item keeps the kind that fitted its system, not the one chosen before', async ({
@@ -394,6 +440,111 @@ test('AC-07: an item whose request never arrived is added once, also after the h
   expect(await at.items()).toEqual(['furnace FX-700 -']);
 });
 
+/** While `held`, the newest state of the home waits; `sent` is the version of each change that went out. */
+async function heldReads(page: Page, change: 'systems' | 'equipment') {
+  const at = {
+    held: false,
+    waiting: 0,
+    fail: false,
+    sent: [] as number[],
+    release: (): void => undefined,
+  };
+  const open = new Promise<void>((resolve) => {
+    at.release = resolve;
+  });
+  await page.route('**/api/v1/properties/*/twin', async (route) => {
+    if (!at.held) return route.continue();
+    at.waiting += 1;
+    await open;
+    return at.fail ? route.abort('connectionreset') : route.continue();
+  });
+  await page.route(`**/api/v1/properties/*/${change}`, (route) => {
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON() as { expected_version: number };
+      at.sent.push(body.expected_version);
+    }
+    return route.continue();
+  });
+  return at;
+}
+
+for (const [name, change] of [
+  ['Add system', 'systems'],
+  ['Add equipment', 'equipment'],
+] as const) {
+  test(`AC-07: "${name}" refused as out of date can be pressed again only with the new version`, async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    const owner = await signInAs('homeowner');
+    const at = await equipmentStep(page, owner);
+    await expect(at.fresh).toBeVisible();
+    const reads = await heldReads(page, change);
+    const elsewhere = await api(owner, 'POST', `/properties/${at.propertyId}/systems`, {
+      expected_version: 2,
+      category_key: 'plumbing',
+    });
+    expect(elsewhere.status).toBe(201);
+    reads.held = true;
+    const button = page.getByRole('button', { name, exact: true });
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => reads.waiting).toBeGreaterThan(0);
+    // the page has had time to show the refusal; a quick second press, by any way
+    await page.waitForTimeout(500);
+    await button.evaluate((element: HTMLButtonElement) => {
+      element.click();
+    });
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    await expect(button).toBeDisabled();
+    expect(reads.sent).toEqual([2]);
+    // the button is off: the page says why, once
+    const why = page.getByText('Your home changed in the meantime. Reading it again.');
+    await expect(why).toHaveCount(1);
+    await expect(page.getByRole('status').filter({ has: why })).toBeVisible();
+    await checkAccessibility();
+
+    reads.release();
+    await expect(page.locator('section.state[data-state="conflict"]')).toBeVisible();
+    await expect(why).toHaveCount(0);
+    await expect(at.list).toContainText('Plumbing');
+    await expect(button).toBeFocused();
+    await checkAccessibility();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('section.state')).toHaveCount(0);
+    await expect.poll(() => reads.sent).toEqual([2, 3]);
+  });
+}
+
+test('AC-07: when the home cannot be read again after a refusal the page says that, and nothing goes out before it can', async ({
+  page,
+  signInAs,
+}) => {
+  const owner = await signInAs('homeowner');
+  const at = await equipmentStep(page, owner);
+  await expect(at.fresh).toBeVisible();
+  const reads = await heldReads(page, 'systems');
+  const elsewhere = await api(owner, 'POST', `/properties/${at.propertyId}/systems`, {
+    expected_version: 2,
+    category_key: 'plumbing',
+  });
+  expect(elsewhere.status).toBe(201);
+  reads.held = true;
+  reads.fail = true;
+  await at.press('Add system');
+  await expect.poll(() => reads.waiting).toBeGreaterThan(0);
+  reads.release();
+  await expect(page.getByRole('button', { name: 'Add system' })).toHaveCount(0);
+  await expect(page.locator('section.state')).toHaveCount(1);
+  await expect(page.locator('section.state')).not.toHaveAttribute('data-state', 'conflict');
+  reads.held = false;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(at.list).toContainText('Plumbing');
+  await at.press('Add system');
+  await expect.poll(() => reads.sent).toEqual([2, 3]);
+});
+
 test('AC-07: skipping the equipment step writes nothing after the creation', async ({
   page,
   signInAs,
@@ -449,6 +600,12 @@ test('AC-02, AC-03, AC-04, AC-12: out of area, the waitlist needs its own consen
   await checkAccessibility();
   await page.getByRole('button', { name: /Leave the waitlist/ }).click();
   await expect(page.getByTestId('no-entries')).toBeVisible();
+  // the pressed button is gone: what happened takes the focus, so it is heard
+  await expect(page.getByTestId('just-left')).toBeFocused();
+  await expect(page.getByTestId('just-left')).toHaveText(
+    `You are no longer on the waitlist for ZIP ${FIXTURE_ZIPS.uncovered}.`,
+  );
+  await checkAccessibility();
   // leaving does not change the consent (AC-04)
   await expect(page.getByTestId('consent-state')).toContainText('You agreed');
 
@@ -459,6 +616,7 @@ test('AC-02, AC-03, AC-04, AC-12: out of area, the waitlist needs its own consen
   await page.getByRole('button', { name: 'Withdraw my consent' }).click();
   await expect(page.getByTestId('no-entries')).toBeVisible();
   await expect(page.getByTestId('consent-state')).toContainText('You have not agreed');
+  await expect(page.getByTestId('consent-state')).toBeFocused();
   const after = await getEffectiveConsent(principal);
   expect(after.find((c) => c.consent_type === 'waitlist')?.status).toBe('WITHDRAWN');
   const entries = await api<{ entries: unknown[] }>(principal, 'GET', '/waitlist-entries');

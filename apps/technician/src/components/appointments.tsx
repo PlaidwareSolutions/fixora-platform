@@ -7,22 +7,20 @@ import { useServices } from '../lib/app-context';
 import { type AppointmentView, stateCopy } from '../lib/appointments';
 import { POLL_INTERVAL_MS } from '../lib/offers';
 import { ROUTES } from '../lib/routes';
+import { clockHere } from '../lib/time';
 import { type VisitsRead, useVisits } from '../lib/use-visits';
 import { type JobsRead, tradeText } from '../lib/visits';
-import { type Zone, UTC_ZONE } from '../lib/zoned-time';
+import { type Zone, deviceZone } from '../lib/zoned-time';
 import { StateView } from './state-view';
 import { TimeRange } from './time-range';
 
-/** When this device read the visits: its own clock, as on the other pages. */
-const CLOCK = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
-
 /**
- * The server's window of an appointment, in the zone the server stated (FIX-TECH-020) or in UTC, or
- * the plain statement that it has none.
+ * The server's window of an appointment, in the zone the server stated (FIX-TECH-020) or in the one
+ * of this device, or the plain statement that it has none.
  */
 export function WindowText({
   appointment,
-  zone = UTC_ZONE,
+  zone = deviceZone(),
 }: {
   readonly appointment: AppointmentView;
   readonly zone?: Zone;
@@ -63,7 +61,7 @@ export function AppointmentCard({
   appointment,
   tradeCode = null,
   postalCode = null,
-  zone = UTC_ZONE,
+  zone = deviceZone(),
 }: {
   readonly appointment: AppointmentView;
   readonly tradeCode?: string | null;
@@ -105,13 +103,13 @@ export function AppointmentCard({
 export function VisitsFreshness({ read }: { readonly read: VisitsRead }) {
   return (
     <div className="freshness">
-      <p data-testid="last-updated">Last updated {CLOCK.format(read.updatedAt)}</p>
+      <p data-testid="last-updated">Last updated {clockHere(read.updatedAt)}</p>
       <button type="button" className="quiet" onClick={read.refresh} disabled={read.refreshing}>
         {read.refreshing ? 'Refreshing' : 'Refresh'}
       </button>
       {read.failedAt === null ? null : (
         <p className="notice" role="status" data-testid="refresh-failed">
-          Could not refresh at {CLOCK.format(read.failedAt)}. Showing the last answer.
+          Could not refresh at {clockHere(read.failedAt)}. Showing the last answer.
         </p>
       )}
     </div>
@@ -136,22 +134,28 @@ export function ScheduleBlocked() {
   );
 }
 
-const AREA_TIMES =
-  "Times are in the time zone of each visit's area, or in UTC when Fixora states none.";
-const JOBS_NOTE: Readonly<Record<JobsRead, string>> = {
-  read: AREA_TIMES,
-  kept: `${AREA_TIMES} Your job list, which states the time zones, trades and ZIP codes, could not be read again, so they are from the last time it was.`,
-  waiting: 'Times are in UTC until your job list, which states the time zones, has been read.',
-  failed: 'Times are in UTC: your job list, which states the time zones, could not be read.',
-  refused:
-    'Times are in UTC: Fixora is not showing you your job list, which states the time zones, right now.',
-};
+function jobsNote(jobs: JobsRead): string {
+  const here = `${deviceZone().label}, the time zone of this device`;
+  const area = `Times are in the time zone of each visit's area, or in ${here}, when Fixora states none.`;
+  switch (jobs) {
+    case 'read':
+      return area;
+    case 'kept':
+      return `${area} Your job list, which states the time zones, trades and ZIP codes, could not be read again, so they are from the last time it was.`;
+    case 'waiting':
+      return `Times are in ${here}, until your job list, which states the time zones, has been read.`;
+    case 'failed':
+      return `Times are in ${here}: your job list, which states the time zones, could not be read.`;
+    case 'refused':
+      return `Times are in ${here}: Fixora is not showing you your job list, which states the time zones, right now.`;
+  }
+}
 
 /** Which zone the times are in, and how fresh the page is. */
 export function VisitsNote({ jobs }: { readonly jobs: JobsRead }) {
   return (
     <p className="footnote" data-testid="pull-note">
-      {JOBS_NOTE[jobs]} This page checks again every {String(POLL_INTERVAL_MS / 1000)} seconds while
+      {jobsNote(jobs)} This page checks again every {String(POLL_INTERVAL_MS / 1000)} seconds while
       it is open.
     </p>
   );

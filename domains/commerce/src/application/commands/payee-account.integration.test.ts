@@ -25,9 +25,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import type { CommerceApplication, RecoverPayeeAccountInput } from '../../contracts/application.js';
 import {
   appRejection,
+  seedReleaseOf,
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import {
+  closeAlert,
   type CommandHooks,
   SEEN_BEFORE,
   SETTLED_MEANWHILE,
@@ -235,7 +237,7 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
   }
   const close = (reconciliationItemId: string, version: number, by = STAFF) =>
     inTx((tx) =>
-      app.commands.resolveUnmatchedReconciliationItem(tx, {
+      closeAlert(app, tx, {
         actor: person(by),
         reconciliationItemId,
         reason: 'looked at the provider',
@@ -266,10 +268,15 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
 
   test('the item is announced, and the staff list names its company', async () => {
     const one = await held();
-    expect(world.recorded).toEqual([
-      expect.objectContaining({
-        facts: [{ kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: one.itemId }],
-      }),
+    expect(world.recorded.map(({ facts }) => facts)).toEqual([
+      // FIX-CON-013 Part 3: the request itself, before the provider was asked
+      [
+        expect.objectContaining({
+          kind: 'PAYEE_SETUP_REQUESTED',
+          payeeOrganizationId: one.company,
+        }),
+      ],
+      [{ kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: one.itemId }],
     ]);
     const { items: shown } = await app.queries.listReconciliationItems('OPEN');
     expect(shown.find((item) => item.id === one.itemId)).toMatchObject({
@@ -309,6 +316,61 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
     expect(JSON.stringify([audit, looked])).not.toContain('acct_');
   });
 
+  describe('the company has its account by now, and this older request is still open', () => {
+    const own = () => `acct_own_${randomUUID()}`;
+    const recordHeld = async (itemId: string) =>
+      (await app.queries.listReconciliationItems('OPEN')).items.find((item) => item.id === itemId)
+        ?.record_held;
+
+    test('closing its item ends it at once, without another start of the setup', async () => {
+      const one = await held();
+      expect(await recordHeld(one.itemId)).toBe(false);
+      // no account yet: closing would leave the company held with nothing showing it
+      expect((await appRejection(close(one.itemId, 1))).details).toEqual({ reason: 'INTENT_OPEN' });
+      const first = own();
+      await storeWithoutCall(one.company, first);
+      expect(await recordHeld(one.itemId)).toBe(true);
+      await close(one.itemId, 1);
+      expect((await asks(one.company)).map((ask) => ask.resolution)).toEqual(['RECORDED']);
+      expect(await items(one.company)).toEqual([
+        expect.objectContaining({ id: one.itemId, status: 'RESOLVED', resolved_by_user_id: STAFF }),
+      ]);
+      expect(await stored(one.company)).toEqual([first]);
+      expect(await audited(one.company)).toContain('payee.onboarding.close');
+      expect(fake.scripts.onboardPayee.callCount).toBe(1);
+    });
+
+    test('not while its answer may still come', async () => {
+      const one = await held();
+      const first = own();
+      let meanwhile: unknown;
+      duringCall = async () => {
+        await storeWithoutCall(one.company, first);
+        meanwhile = (await appRejection(close(one.itemId, 1))).details;
+      };
+      fake.scripts.onboardPayee.script(account(one.reference));
+      await one.recover('REPEAT');
+      expect(meanwhile).toEqual({ reason: 'ANSWER_EXPECTED' });
+      expect(await stored(one.company)).toEqual([first]);
+      // once it came, a person can close all there is
+      for (const item of await items(one.company)) {
+        if (item.status === 'OPEN') await close(item.id, item.version);
+      }
+      expect((await asks(one.company)).map((ask) => ask.resolution)).toEqual(['RECORDED']);
+    });
+
+    test('two people close it at once: one does, and it ends once', async () => {
+      const one = await held();
+      await storeWithoutCall(one.company, own());
+      const both = await Promise.allSettled([
+        close(one.itemId, 1),
+        close(one.itemId, 1, randomUUID()),
+      ]);
+      expect(both.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+      expect((await asks(one.company)).map((ask) => ask.resolution)).toEqual(['RECORDED']);
+    });
+  });
+
   test('ask again: the identical request goes out under the same id; its address is answered once and kept nowhere', async () => {
     const one = await held();
     fake.scripts.onboardPayee.script(account(one.reference));
@@ -323,6 +385,64 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
     expect(insideAtCall).toEqual([false]);
     expect(JSON.stringify(await readAuditEvents(db(), { actorId: STAFF }))).not.toContain(ADDRESS);
     expect((await appRejection(start(one.company))).code).toBe('COMMERCE_PAYEE_ALREADY_ONBOARDED');
+  });
+
+  test('whoever released or repeated a payout of the company does not repair its account; another person does (OD-COM-002-06)', async () => {
+    const one = await held();
+    const [releaser, repeater, another] = [randomUUID(), randomUUID(), randomUUID()];
+    await inTx((tx) => seedReleaseOf(tx, one.company, releaser, repeater, fake.providers.provider));
+    fake.scripts.findPayees.script(listed(one.reference), listed(one.reference));
+    // a look shows no address, so it stays open to them
+    const looked = await one.recover('LOOK', { actor: person(releaser) });
+    const asks = fake.scripts.onboardPayee.callCount;
+    for (const actor of [person(releaser), person(repeater)]) {
+      for (const [action, more] of [
+        ['CONFIRM', { providerCreatedAt: looked.provider_created_at }],
+        ['REPEAT', {}],
+      ] as const) {
+        expect(await appRejection(one.recover(action, { actor, ...more }))).toMatchObject({
+          code: 'COMMERCE_PRECONDITION_NOT_MET',
+          details: { precondition: 'PAYOUT_SENT_BY_YOU' },
+        });
+      }
+    }
+    expect(fake.scripts.onboardPayee.callCount).toBe(asks);
+    await unchanged(one);
+    expect(
+      await one.recover('CONFIRM', {
+        actor: person(another),
+        providerCreatedAt: looked.provider_created_at,
+      }),
+    ).toMatchObject({ result: 'RECORDED' });
+  });
+
+  test('who confirms or asks again is kept as a person who set the company up; who only looks is not (OD-COM-002-06)', async () => {
+    const isKept = async (company: string, userId: string) =>
+      (
+        await rows(
+          'SELECT 1 FROM commerce.payee_setup_people WHERE payee_organization_id = $1 AND user_id = $2',
+          [company, userId],
+        )
+      ).length === 1;
+    const one = await held();
+    const [looks, confirms, asksAgain] = [randomUUID(), randomUUID(), randomUUID()];
+    fake.scripts.findPayees.script(listed(one.reference), listed(one.reference));
+    const looked = await one.recover('LOOK', { actor: person(looks) });
+    await one.recover('CONFIRM', {
+      actor: person(confirms),
+      providerCreatedAt: looked.provider_created_at,
+    });
+    expect(await isKept(one.company, looks)).toBe(false);
+    expect(await isKept(one.company, confirms)).toBe(true);
+    // FIX-CON-013 Part 3: the start and the confirmation are announced to the company, a look is not
+    const announced = world.recorded.flatMap(({ actor, facts }) =>
+      facts.some((fact) => fact.kind === 'PAYEE_SETUP_REQUESTED') ? [actor.id] : [],
+    );
+    expect(announced).toEqual([expect.any(String), confirms]);
+    const two = await held();
+    fake.scripts.onboardPayee.script(account(two.reference));
+    await two.recover('REPEAT', { actor: person(asksAgain) });
+    expect(await isKept(two.company, asksAgain)).toBe(true);
   });
 
   test('ask again is refused after 23 hours, and nothing is sent', async () => {

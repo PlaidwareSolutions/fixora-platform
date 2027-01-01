@@ -41,7 +41,7 @@ A report that names the refund, a read that shows it as paid or pending, a new r
 
 ## 5. Limits
 
-- **A refund that could not be reached, is unclear, or was sent more than once** still stops the payout, and no command ends that yet (G-COM-002-29). It fails closed.
+- **A refund that could not be reached, is unclear, or was sent more than once** still stops the payout. It fails closed. Since 2026-12-29 two people can confirm with the provider's record that it took nothing (G-COM-002-29).
 - **A refund that staff ask for, or send again, after the payout went out** is not stopped by the payout, as before.
 - **A report that the refund was paid, after the payout was sent,** stops nothing. A person gets an item.
 - **A report with no name Fixora knows that arrives at the very moment of the send** locks nothing and can be missed (G-COM-005-13, point 5).

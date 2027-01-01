@@ -7,7 +7,7 @@
 **Owner:** platform
 **Participating domains:** none changed
 **Client applications:** -
-**Dependencies:** FIX-DATA-006, FIX-OBS-002, FIX-OBS-003, FIX-EVT-003B, FIX-HO-001, FIX-DIAG-007; OD-W11-19 (they gate the runbooks for dependencies that exist); payment and messaging: FIX-COM-006 (Wave 6, not merged), FIX-ENG-006 (Wave 7, not merged); Production rollback: FIX-DEP-008; live: OD-W11-09 (the FD-15 values, which round 23 left to before the pilot, OD-W8-05 B; they gate the escalation names). The prefixes follow outline section 2
+**Dependencies:** FIX-DATA-006, FIX-OBS-002, FIX-OBS-003, FIX-EVT-003B, FIX-HO-001, FIX-DIAG-007; OD-W11-19 (they gate the runbooks for dependencies that exist); payment and messaging: FIX-COM-006 (Wave 6, DONE 2026-12-30), FIX-ENG-006 (Wave 7, DONE); Production rollback: FIX-DEP-008; live: OD-W11-09 (the FD-15 values, which round 23 left to before the pilot, OD-W8-05 B; they gate the escalation names). The prefixes follow outline section 2
 **Required reading:** IDS section 57 (the twelve runbooks), sections 19, 45 to 49; `docs/runbooks/README.md` and every runbook in it; `deploy/railway/README.md` ("A bad Staging deployment"); the FIX-DATA-006 record (D8, D11 hand-offs); `docs/runbooks/staff-script.md`; FD-15 (`docs/01-business/master-business-plan.md` section 16); `docs/execution/wave-11/outline.md`; `docs/execution/wave-11/founder-decisions-needed.md`
 
 > Early draft from the Wave 11 outline (`docs/execution/wave-11/outline.md`). **READY for planning: the owner approved the Wave 11 sequence in founder round 28 (2026-11-28), for its no-cost preparation, and the catalog edit of that approval lands in the same change, as the Wave 3 to Wave 9 drafts did.** Approval creates nothing: Production, every account and every key stay the owner's decisions (OD-W11-03, OD-W11-06). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W11-C1, approved in founder round 28 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W11-nn` stub in `docs/execution/wave-11/founder-decisions-needed.md` with a fail-closed placeholder.
@@ -79,9 +79,9 @@ Set by the plan. Runbooks name the metrics and alerts they rely on; a missing al
 
 ## Acceptance Criteria
 
-- [ ] Every IDS section 57 runbook exists for Production and is indexed with its owner.
-- [ ] Each runbook names its detection signal, its owner-approval steps and its escalation role; the person is named or marked "not named (FD-15)".
-- [ ] No runbook contains a direct table edit, a secret or personal data (review checklist).
+- [x] Every IDS section 57 runbook exists for Production and is indexed with its owner.
+- [x] Each runbook names its detection signal, its owner-approval steps and its escalation role; the person is named or marked "not named (FD-15)".
+- [x] No runbook contains a direct table edit, a secret or personal data (review checklist).
 
 ## Tests
 

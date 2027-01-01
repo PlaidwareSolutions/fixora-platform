@@ -1,6 +1,7 @@
 'use client';
 
 import type { StatusStreamEvent, StreamingApiClient } from '@fixora/api-client';
+import { PageTitle } from '@fixora/staff-shell';
 import Link from 'next/link';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
@@ -13,7 +14,6 @@ import { type OpsQueue, useQueueDeps } from '../../lib/queues/use-queue-data';
 import { takeFocus } from '../../lib/use-confirm-focus';
 import { useLiveRefresh, useStreamOpener } from '../../lib/use-live-refresh';
 import type { Loaded } from '../../lib/use-read';
-import { whenText } from '../../lib/words';
 import { Cell, Empty, Loading, Records, RowHead, When } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
 import { IncidentNotice, LastRead } from './incident-notice';
@@ -52,7 +52,7 @@ export function QueueTable({
 }) {
   return (
     <Records
-      label="Queues"
+      label="Queues (list)"
       caption="Cases that are not closed, in each queue"
       columns={['Queue', 'Open cases', 'Oldest opened', 'Age of the oldest']}
       testId="queue-table"
@@ -83,6 +83,9 @@ export function MyCases({ queues }: { readonly queues: readonly OpsQueue[] }) {
     return (
       <Empty icon="inbox" testId="my-cases-empty">
         No open case is assigned to you.
+        {queues.some((queue) => queue.open_case_count > 0)
+          ? ' To take one, open a queue below.'
+          : null}
       </Empty>
     );
   }
@@ -107,10 +110,10 @@ export function QueueSections({
   readonly now: Date;
 }) {
   if (state.phase === 'loading') return <Loading>Reading the queues.</Loading>;
-  if (state.phase === 'failed') return <QueueNotice refusal={state.refusal} />;
+  if (state.phase === 'failed') return <QueueNotice refusal={state.refusal} reads="unsaid" />;
   return (
     <>
-      {state.stale === undefined ? null : <QueueNotice refusal={state.stale} />}
+      {state.stale === undefined ? null : <QueueNotice refusal={state.stale} reads="unsaid" />}
       <section aria-labelledby="my-cases-title" data-section="my-cases">
         <h2 id="my-cases-title">My cases</h2>
         <MyCases queues={state.data} />
@@ -189,7 +192,7 @@ export function ReviewTile({
             </span>
             {age === undefined ? null : (
               <span className="row-note" data-testid="review-count-read">
-                Read {whenText(age, true)}
+                Read <When iso={age} seconds />
               </span>
             )}
           </>
@@ -262,6 +265,7 @@ export function QueueOverview({
     <>
       <div className="page-head">
         <div>
+          <PageTitle name="Home" />
           <h1>Operations</h1>
           <p className="lead">What is waiting for a person now.</p>
         </div>

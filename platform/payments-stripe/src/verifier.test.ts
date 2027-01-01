@@ -1,4 +1,5 @@
 import { createHmac, randomBytes } from 'node:crypto';
+import { inspect } from 'node:util';
 
 import { NEVER_CANCELLED } from '@fixora/platform-adapters';
 import { SecretValue } from '@fixora/platform-config';
@@ -62,6 +63,14 @@ function delivery(body: string, header: string | undefined) {
     header: (name: string) => (name === 'stripe-signature' ? header : undefined),
   };
 }
+
+/** G-COM-006-3: what an event the verifier cannot read becomes: labels only, with a receipt of its own. */
+const unreadable = (type: string) => ({
+  eventId: 'evt_Fx0000000001#unreadable',
+  eventType: type,
+  payload: { unreadable_event: 'evt_Fx0000000001', account_reference: ACCOUNT },
+});
+const typeOf = (body: string) => (JSON.parse(body) as { type: string }).type;
 
 async function codeOf(promise: Promise<unknown>): Promise<string> {
   try {
@@ -153,10 +162,59 @@ describe('after the signature (SC-5, SC-10)', () => {
     ).toBe('WEBHOOK_PAYLOAD_INVALID');
   });
 
-  test('an unmapped type, another API version, no account or a body that is not JSON is refused', async () => {
+  test('an authentic event that cannot be read keeps its id, type and account only (G-COM-006-3)', async () => {
     for (const body of [
       event('transfer.reversed', { id: 'tr_Fx0000000001', object: 'transfer' }),
-      event('account.updated', object('account')),
+      event('account.external_account.updated', object('account')),
+      event('payment_intent.succeeded', {}),
+      event('payment_intent.succeeded', object('payment_intent_captured'), { data: null }),
+    ]) {
+      expect(await verified(body)).toEqual(unreadable(typeOf(body)));
+    }
+  });
+
+  test('an unreadable event is refused as before when it is not authentic or its labels may not be stored', async () => {
+    const odd = object('refund_pending', { status: 'mystery' });
+    const body = event('refund.created', odd);
+    for (const header of [undefined, `t=${String(T)},v1=${'0'.repeat(64)}`]) {
+      expect(await codeOf(verifyDelivery(verifier, delivery(body, header), CONTEXT))).toBe(
+        'WEBHOOK_SIGNATURE_INVALID',
+      );
+    }
+    for (const changes of [
+      { livemode: true },
+      { api_version: '2020-08-27' },
+      { account: 'not an account' },
+      { account: undefined },
+      { created: 'yesterday' },
+      // no date can hold it: refused as a wrong envelope, not a failure of Fixora's own
+      { created: Number.MAX_SAFE_INTEGER },
+      { created: 253_402_300_800 },
+      { id: 'evt<b>' },
+      { id: `evt_${'x'.repeat(200)}` },
+      { object: 'v2.core.event' },
+    ]) {
+      expect(
+        await refusedPayload(event('refund.created', odd, changes)),
+        JSON.stringify(changes),
+      ).toBe('WEBHOOK_PAYLOAD_INVALID');
+    }
+    for (const type of ['', 'Refund Created', '<b>', `a${'x'.repeat(100)}`]) {
+      expect(await refusedPayload(event(type, odd)), type).toBe('WEBHOOK_PAYLOAD_INVALID');
+    }
+  });
+
+  test('another API version, no account or a body that is not JSON is refused', async () => {
+    for (const body of [
+      // Accounts v2 also has events without the object ("thin"): the endpoint takes none of them
+      JSON.stringify({
+        id: 'evt_Fx0000000001',
+        object: 'v2.core.event',
+        type: 'v2.core.account[requirements].updated',
+        created: '2026-12-01T12:00:00.000Z',
+        livemode: false,
+        related_object: { id: ACCOUNT, type: 'v2.core.account' },
+      }),
       event('payment_intent.succeeded', object('payment_intent_captured'), {
         api_version: '2020-08-27',
       }),
@@ -207,21 +265,39 @@ describe('the mapping (SC-6)', () => {
     });
   });
 
-  test("an echoed key of another operation, or Fixora's prefix malformed, is refused, never guessed", async () => {
+  test.each(['requires_reauthorization', 'expired', 'processing', undefined])(
+    'a hold or a raise reported with the status %s: no amount, so it is unclear and never held',
+    async (status) => {
+      for (const operation of ['authorize', 'adjustAuthorization', 'replaceAuthorization']) {
+        const delivered = await verified(
+          event(
+            'payment_intent.amount_capturable_updated',
+            object('payment_intent_requires_capture', { status }),
+            {},
+            `fixora.v1.${operation}.${OP}`,
+          ),
+        );
+        // it stays the report of that very request, so the person's item is about it
+        expect(delivered.payload).toMatchObject({ amount: null, operation_id: OP });
+        const tx = { query: () => Promise.resolve({ rows: [], rowCount: 0 }) } as never;
+        expect((await readPaymentWebhook(tx, delivered, 'stripe')).fact.outcome).toBe('UNKNOWN');
+      }
+    },
+  );
+
+  test("an echoed key of another operation, or Fixora's prefix malformed, is unreadable, never guessed", async () => {
     for (const key of [`fixora.v1.capture.${OP}`, 'fixora.v1.authorize.not-a-uuid', 'fixora.v1.']) {
       expect(
-        await codeOf(
-          verified(
-            event(
-              'payment_intent.amount_capturable_updated',
-              object('payment_intent_requires_capture'),
-              {},
-              key,
-            ),
+        await verified(
+          event(
+            'payment_intent.amount_capturable_updated',
+            object('payment_intent_requires_capture'),
+            {},
+            key,
           ),
         ),
         key,
-      ).toBe('WEBHOOK_PAYLOAD_INVALID');
+      ).toEqual(unreadable('payment_intent.amount_capturable_updated'));
     }
     // a key of the Dashboard or another client is no echo of Fixora's
     expect(
@@ -290,13 +366,13 @@ describe('the mapping (SC-6)', () => {
         });
       }
     }
-    // still refused: an unknown status, a malformed id, the key of another operation
+    // not readable: an unknown status, a malformed id, the key of another operation
     for (const delivery of [
       event('refund.created', object('refund_pending', { status: 'mystery' })),
       event('refund.created', object('refund_pending', { id: 'pi_Fx0000000001' })),
       event('refund.created', object('refund_pending'), {}, `fixora.v1.capture.${OP}`),
     ]) {
-      expect(await codeOf(verified(delivery))).toBe('WEBHOOK_PAYLOAD_INVALID');
+      expect(await verified(delivery)).toEqual(unreadable(typeOf(delivery)));
     }
   });
 
@@ -352,6 +428,23 @@ describe('the mapping (SC-6)', () => {
     });
   });
 
+  test('account.updated names the account and nothing it says about it (G-COM-002-7)', async () => {
+    const changed = object('account', { id: ACCOUNT, charges_enabled: true });
+    expect(await payloadOf(event('account.updated', changed))).toEqual({ payee_changed: ACCOUNT });
+    // Fixora's own sign-up requests change the account too: their key is no reason to refuse it
+    expect(
+      await payloadOf(event('account.updated', changed, {}, `fixora.v1.onboardPayee.${OP}`)),
+    ).toEqual({ payee_changed: ACCOUNT });
+    for (const other of [
+      object('account', { id: 'acct_Fx0000000002' }),
+      { ...changed, object: 'person' },
+    ]) {
+      expect(await verified(event('account.updated', other))).toEqual(
+        unreadable('account.updated'),
+      );
+    }
+  });
+
   test('payouts: created is the release (with its key), paid/failed/canceled the outcome', async () => {
     const payout = object('payout_pending');
     expect(
@@ -363,13 +456,13 @@ describe('the mapping (SC-6)', () => {
     ).toEqual({
       acknowledged_only: 'PAYOUT_NOT_ASKED',
     });
-    // still refused: the key of another Fixora operation, a malformed payout id
+    // not readable: the key of another Fixora operation, a malformed payout id
+    expect(await verified(event('payout.created', payout, {}, `fixora.v1.refund.${OP}`))).toEqual(
+      unreadable('payout.created'),
+    );
     expect(
-      await codeOf(verified(event('payout.created', payout, {}, `fixora.v1.refund.${OP}`))),
-    ).toBe('WEBHOOK_PAYLOAD_INVALID');
-    expect(
-      await codeOf(verified(event('payout.created', object('payout_pending', { id: 'po_' })))),
-    ).toBe('WEBHOOK_PAYLOAD_INVALID');
+      await verified(event('payout.created', object('payout_pending', { id: 'po_' }))),
+    ).toEqual(unreadable('payout.created'));
     expect(await payloadOf(event('payout.paid', payout))).toMatchObject({
       subject: 'PAYOUT_PAID',
       outcome: 'CONFIRMED',
@@ -404,6 +497,8 @@ describe('the mapping (SC-6)', () => {
     expect(await named('text')).toMatchObject({ named_request: 'UNCLEAR' });
     for (const none of [null, undefined, {}, { other: own }]) {
       expect(await named(none)).not.toHaveProperty('named_request');
+      // part 3: whose payout it is, is always said
+      expect(await named(none)).toMatchObject({ provider_account: ACCOUNT });
     }
     // another object's metadata is not read
     expect(
@@ -435,6 +530,7 @@ describe('the mapping (SC-6)', () => {
       amount: null,
       occurred_at: AT,
       operation_id: null,
+      provider_account: ACCOUNT,
     });
     // the named first payout is enough by itself
     expect(
@@ -532,13 +628,13 @@ describe('the mapping (SC-6)', () => {
       }
     });
 
-    test('the key of another operation, or a hold that has not ended, is refused', async () => {
+    test('the key of another operation, or a hold that has not ended, is unreadable', async () => {
       for (const body of [
         event(type, canceled(null), {}, `fixora.v1.authorize.${OP}`),
         event(type, canceled('automatic'), {}, `fixora.v1.capture.${OP}`),
         event(type, object('payment_intent_requires_capture')),
       ]) {
-        expect(await codeOf(verified(body))).toBe('WEBHOOK_PAYLOAD_INVALID');
+        expect(await verified(body)).toEqual(unreadable(typeOf(body)));
       }
     });
   });
@@ -546,6 +642,7 @@ describe('the mapping (SC-6)', () => {
   test('every subscribed type is mapped by a test above', () => {
     expect([...STRIPE_MAPPED_EVENT_TYPES].sort()).toEqual(
       [
+        'account.updated',
         'charge.dispute.closed',
         'charge.dispute.created',
         'charge.dispute.funds_reinstated',
@@ -586,6 +683,20 @@ describe('through readPaymentWebhook (plan P2-3: the real verifier and the port 
         `fixora.v1.adjustAuthorization.${OP}`,
         'AUTHORIZATION_ADJUSTMENT',
         'CONFIRMED',
+      ],
+      [
+        'payment_intent.amount_capturable_updated',
+        object('payment_intent_requires_capture'),
+        `fixora.v1.replaceAuthorization.${OP}`,
+        'AUTHORIZATION_REPLACEMENT',
+        'CONFIRMED',
+      ],
+      [
+        'payment_intent.payment_failed',
+        object('payment_intent_requires_action'),
+        `fixora.v1.replaceAuthorization.${OP}`,
+        'AUTHORIZATION_REPLACEMENT',
+        'DECLINED',
       ],
       [
         'payment_intent.payment_failed',
@@ -652,9 +763,11 @@ describe('through readPaymentWebhook (plan P2-3: the real verifier and the port 
     for (const [type, data, key, subject, outcome] of cases) {
       const delivered = await readPaymentWebhook(
         tx,
-        await verified(event(type, data, {}, key)),
+        await verified(event(type, { ...data, client_secret: 'pi_secret_of_the_hold' }, {}, key)),
         'stripe',
       );
+      // G-COM-005-44: the key of a hold is not kept with its report
+      expect(inspect(delivered, { depth: null, showHidden: true })).not.toContain('pi_secret_of');
       expect(delivered.eventId).toBe('evt_Fx0000000001');
       expect(delivered.fact, type).toMatchObject({
         subject,

@@ -13,15 +13,16 @@ import { inStartOrder, windowParts } from '../lib/availability';
 import { offersSection } from '../lib/org-context';
 import { useOrganization } from '../lib/organization';
 import { ROUTES } from '../lib/routes';
-import { TECHNICIAN_STATUS_LABEL, labelOf, shortId, toneOf } from '../lib/technician-status';
+import { TECHNICIAN_STATUS_LABEL, labelOf, toneOf } from '../lib/technician-status';
 import { useLoad } from '../lib/use-server';
 import { OrganizationView } from './organization-view';
 import { Empty, PageHead, RefusedPage } from './page';
 import { StateView } from './state-view';
+import { TechnicianCodeNote, TechnicianName, technicianText } from './technician-name';
 
 /**
- * The availability overview (FIX-CON-008). Read-only: no screen of Wave 3 sets availability (gap
- * G-3). Everything shown is what the server answered for the company's own technicians; the client
+ * The availability overview (FIX-CON-008). Read-only: a technician sets their own times in the
+ * technician app (FIX-TECH-004). Everything shown is what the server answered for the company's own technicians; the client
  * never filters by organization, never computes "available now" and never offers a write. Windows are
  * supply intent, not an assignment, and the page says so. The views are pure so the unit tests render
  * them directly; the containers read through the generated client.
@@ -31,7 +32,7 @@ import { StateView } from './state-view';
 export const PAGE_SIZE = 10;
 
 export const INTENT_NOTE =
-  'Availability is what a technician has told Fixora they can work. It is not a job assignment or a booking.';
+  'The times your technicians have told Fixora they can work. It is not a job assignment or a booking.';
 
 export function WindowList({
   windows,
@@ -41,18 +42,18 @@ export function WindowList({
   if (windows.length === 0) {
     return (
       <p className="row-note" data-testid="no-windows">
-        No availability windows set.
+        No times set yet. The technician sets them in the Fixora technician app.
       </p>
     );
   }
   return (
-    <ul className="windows" aria-label="Availability windows">
+    <ul className="windows" aria-label="Times they can work">
       {inStartOrder(windows).map((window) => {
         const parts = windowParts(window.starts_at, window.ends_at);
         return (
           <li key={`${window.starts_at}|${window.ends_at}`} data-testid="window">
             {parts === undefined ? (
-              'Window unreadable'
+              'This time could not be read'
             ) : (
               <>
                 <span>{parts.start}</span> <span>{parts.end}</span>
@@ -77,11 +78,11 @@ function AvailabilityRow({ technician }: { readonly technician: TechnicianRespon
     `availability:${technician.id}`,
   );
   return (
-    <li data-testid="availability-row" aria-label={`Technician ${shortId(technician.id)}`}>
+    <li data-testid="availability-row" aria-label={technicianText(technician)}>
       <span className="icon-chip" data-icon="account" aria-hidden="true" />
       <div className="row-text">
         <Link className="row-title" href={`${ROUTES.technicians}/${technician.id}`}>
-          Technician {shortId(technician.id)}
+          <TechnicianName technician={technician} />
         </Link>
       </div>
       <strong
@@ -143,7 +144,7 @@ function OverviewPage({
   if (technicians.length === 0 && first) {
     return (
       <Empty icon="calendar" title="No technicians yet">
-        <p>Technicians your company adds will appear here with their availability.</p>
+        <p>Once you have technicians, the times they can work appear here.</p>
         <p>
           <Link href={ROUTES.technicianInvite}>Invite a technician</Link>
         </p>
@@ -187,8 +188,9 @@ export function AvailabilityScreen() {
   if (!allowed) return <RefusedPage />;
   return (
     <>
-      <PageHead title="Availability" lead={`${INTENT_NOTE} Times are in your own time zone.`} />
+      <PageHead title="Availability" lead={`${INTENT_NOTE} Times are shown in your time zone.`} />
       <OverviewPage contractorId={view.organizationId} first />
+      <TechnicianCodeNote />
     </>
   );
 }

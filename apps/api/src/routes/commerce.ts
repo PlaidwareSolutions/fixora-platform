@@ -14,6 +14,8 @@ import {
   PAYMENT_STAFF_READ,
   PAYOUT_EVALUATE,
   PAYEE_ONBOARD,
+  type OwnPayeeSetupInput,
+  PAYEE_ONBOARD_OWN,
   PAYOUT_RELEASE,
   type PayoutFollowUp,
   CONTRACTOR_PAYOUT_REPORT_READ,
@@ -54,6 +56,12 @@ export interface CommerceRoutesOptions {
    * nothing and every caller is refused.
    */
   readonly contractorExists?: (contractorId: string) => Promise<boolean>;
+  /**
+   * FIX-COM-005 box 4: whether the person who proposed to charge a kept hold may confirm it too (founder
+   * round 25 item 3: outside Production only). The bootstrap answers it from `APP_ENV`, never a request.
+   * Absent: a second person is always needed.
+   */
+  readonly onePersonMayDecide?: boolean;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -135,6 +143,7 @@ const accepted = (data: unknown): ApiResponse => ({ status: 202, data: data as J
 export function commerceRoutes(options: CommerceRoutesOptions | undefined): RouteDefinition[] {
   if (options === undefined) return [];
   const { application, contractorExists } = options;
+  const onePersonAllowed = options.onePersonMayDecide === true;
   const {
     commands,
     queries,
@@ -146,6 +155,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
     payeeOnboarding,
     customerRecords,
     payeeAccounts,
+    payeeStatus,
   } = application;
 
   function route(input: {
@@ -167,6 +177,8 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
      * to repeat on its own terms).
      */
     readonly transactional?: false;
+    /** G-COM-002-7: what the provider is asked about the company before the command's transaction. */
+    readonly asks?: 'first-hold' | 'payout';
   }): RouteDefinition {
     const declared: RouteAccess = Object.freeze({
       permission: input.permission.permission,
@@ -215,6 +227,9 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
                     ? checkCaptureOnReplay(request, data)
                     : advanceOnReplay(request, data, input.replay === 'read'),
           }),
+      ...(input.asks === undefined
+        ? {}
+        : { beforeTransaction: input.asks === 'payout' ? askBeforePayout : askBeforeFirstHold }),
       handle: async (request) => {
         try {
           return await input.handle(request);
@@ -227,6 +242,21 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
           throw failure;
         }
       },
+    });
+  }
+
+  /** G-COM-002-7: the stored answer decides in the command; without a provider nobody is asked. */
+  async function askBeforeFirstHold(request: ApiRequest): Promise<void> {
+    await payeeStatus.askBeforeFirstHold({
+      actor: actingUser(request),
+      paymentId: pathId(request, 'paymentId', 'payment_id'),
+      cancellation: request.signal,
+    });
+  }
+  async function askBeforePayout(request: ApiRequest): Promise<void> {
+    await payeeStatus.askBeforePayout({
+      payoutId: pathId(request, 'payoutId', 'payout_id'),
+      cancellation: request.signal,
     });
   }
 
@@ -348,6 +378,12 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
     ...(request.expectedVersion === undefined ? {} : { expectedVersion: request.expectedVersion }),
   });
 
+  /** What the person saw when they asked for a hold (G-COM-005-33): never left out. */
+  const seenScope = (body: Readonly<Record<string, unknown>>): unknown => {
+    if (body.scope_version_id === undefined) throw requestInvalid(['scope_version_id']);
+    return body.scope_version_id;
+  };
+
   /** The body and the item of a recovery (G-COM-002-9). */
   const recovery = (request: ApiRequest) => {
     const body = readBody(request.body, [
@@ -384,16 +420,91 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         ),
     }),
     // ---- contractor (FIX-CON-010: the company's own payouts, amounts and statuses) ---------------
+    // Version 1 is retired in place for `listContractorPayoutsV2`: its contract has the amounts that the
+    // homeowner of an unfinished job was charged and got back, which a company does not see (OD-W6-20 option
+    // A). So its list of those jobs is always empty; everything else is answered as before
+    ...[false, true].map((v2) =>
+      route({
+        method: 'GET',
+        path: `/contractors/:contractorId/payouts${v2 ? '/v2' : ''}`,
+        operationId: v2 ? 'listContractorPayoutsV2' : 'listContractorPayouts',
+        permission: CONTRACTOR_PAYOUT_REPORT_READ,
+        audience: 'contractor',
+        errors: READ_ERRORS,
+        handle: async (request) => {
+          const report = await queries.getContractorPayouts(
+            pathId(request, 'contractorId', 'contractor_id'),
+          );
+          return ok(v2 ? report : { ...report, unfinished_jobs: [] });
+        },
+      }),
+    ),
     route({
+      // FIX-CON-013: how far the company's own payment setup is. The staff read refuses the company's members
+      // and says more than a company is told. It asks no provider and never names the account
       method: 'GET',
-      path: '/contractors/:contractorId/payouts',
-      operationId: 'listContractorPayouts',
+      path: '/contractors/:contractorId/payment-setup',
+      operationId: 'getOwnPayeeSetup',
       permission: CONTRACTOR_PAYOUT_REPORT_READ,
       audience: 'contractor',
       errors: READ_ERRORS,
       handle: async (request) =>
-        ok(await queries.getContractorPayouts(pathId(request, 'contractorId', 'contractor_id'))),
+        ok(await payeeOnboarding.readOwn(pathId(request, 'contractorId', 'contractor_id'))),
     }),
+    // FIX-CON-013 Part 2: the company's administrator starts that setup, or gets another address for it. As the
+    // staff routes: no request transaction, and no idempotency record, which would keep the address
+    ...(
+      [
+        [
+          'startOwnPayeeSetup',
+          '',
+          (input: OwnPayeeSetupInput) => payeeOnboarding.startOwn(input),
+          ['COMMERCE_PAYEE_ALREADY_ONBOARDED', 'COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE'],
+        ],
+        [
+          'renewOwnPayeeSetupAddress',
+          '/address',
+          (input: OwnPayeeSetupInput) => payeeOnboarding.renewOwnAddress(input),
+          [
+            'COMMERCE_PAYEE_NOT_ONBOARDED',
+            'COMMERCE_PAYEE_SETUP_FINISHED',
+            'COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE',
+          ],
+        ],
+      ] as const
+    ).map(([operationId, path, command, refusals]) =>
+      route({
+        method: 'POST',
+        path: `/contractors/:contractorId/payment-setup${path}`,
+        operationId,
+        permission: PAYEE_ONBOARD_OWN,
+        audience: 'contractor',
+        transactional: false,
+        recent: true,
+        errors: [
+          REQUEST_INVALID,
+          PORT,
+          error('COMMERCE_PROVIDER_NOT_CONFIGURED'),
+          error('COMMERCE_PAYEE_NOT_FOUND'),
+          error('COMMERCE_PAYEE_SETUP_BEING_PREPARED'),
+          error('COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED'),
+          ...refusals.map(error),
+          error('COMMERCE_PRECONDITION_NOT_MET'),
+          error('COMMERCE_WRITE_CONFLICT'),
+          error('COMMERCE_WRITE_REJECTED'),
+        ],
+        handle: async (request) => {
+          readBody(request.body, []);
+          return created(
+            await command({
+              actor: actingUser(request),
+              contractorId: pathId(request, 'contractorId', 'contractor_id'),
+              cancellation: request.signal,
+            }),
+          );
+        },
+      }),
+    ),
     // ---- homeowner (the payer only; OD-W6-18 option A) ----------------------------------------
     route({
       method: 'POST',
@@ -477,7 +588,11 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         error('COMMERCE_PAYMENT_METHOD_NOT_READY'),
         error('COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE'),
         error('COMMERCE_APPROVED_PRICE_UNAVAILABLE'),
+        // another card for a new hold: the refusals of `adjustAuthorization` (ADR-0023 RH-11)
+        error('COMMERCE_PRECONDITION_NOT_MET'),
+        error('COMMERCE_AMOUNT_NOT_ALLOWED'),
         error('COMMERCE_PARTIES_UNAVAILABLE'),
+        error('COMMERCE_PAYEE_NOT_READY'),
         error('COMMERCE_PAYMENT_ENTRY_UNAVAILABLE'),
         error('COMMERCE_PAYMENT_ENTRY_HELD'),
         error('COMMERCE_WRITE_CONFLICT'),
@@ -506,10 +621,41 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       recent: true,
       errors: [...COMMAND_ERRORS, error('COMMERCE_PAYMENT_METHOD_NOT_READY')],
       handle: async (request) => {
-        // no amount: the hold is the approved price the server reads (plan D-7)
         const body = readBody(request.body, ['expected_version', 'payment_method_reference']);
+        // retired in place (G-COM-005-33): this body cannot say what the person saw, so the command refuses it
         const result = await commands.authorizePayment(transactionOf(request), {
           ...onPayment(request),
+          scopeVersionId: null,
+          paymentMethodReference: body.payment_method_reference,
+        });
+        return accepted(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/payments/:paymentId/authorize/v2',
+      operationId: 'authorizePaymentV2',
+      asks: 'first-hold',
+      replay: 'advance',
+      permission: PAYMENT_AUTHORIZE,
+      audience: 'payer',
+      versioned: true,
+      recent: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        error('COMMERCE_PAYMENT_METHOD_NOT_READY'),
+        error('COMMERCE_PAYEE_NOT_READY'),
+      ],
+      handle: async (request) => {
+        // no amount: the hold is the approved price the server reads (plan D-7)
+        const body = readBody(request.body, [
+          'expected_version',
+          'scope_version_id',
+          'payment_method_reference',
+        ]);
+        const result = await commands.authorizePayment(transactionOf(request), {
+          ...onPayment(request),
+          scopeVersionId: seenScope(body),
           paymentMethodReference: body.payment_method_reference,
         });
         afterCommit(request, result.followUp);
@@ -528,10 +674,40 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       errors: COMMAND_ERRORS,
       handle: async (request) => {
         readBody(request.body, ['expected_version']);
-        const result = await commands.adjustAuthorization(
-          transactionOf(request),
-          onPayment(request),
-        );
+        // retired in place (G-COM-005-33), as authorizePayment
+        const result = await commands.adjustAuthorization(transactionOf(request), {
+          ...onPayment(request),
+          scopeVersionId: null,
+        });
+        return accepted(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/payments/:paymentId/adjust-authorization/v2',
+      operationId: 'adjustAuthorizationV2',
+      // only the same total asks, once the hold ran out (G-COM-002-7); a raise or a higher total asks nothing
+      asks: 'first-hold',
+      replay: 'advance',
+      permission: PAYMENT_AUTHORIZE,
+      audience: 'payer',
+      versioned: true,
+      recent: true,
+      errors: [...COMMAND_ERRORS, error('COMMERCE_PAYEE_NOT_READY')],
+      handle: async (request) => {
+        // no amount, as above. The reference is there only when the payer entered another card (RH-11)
+        const body = readBody(request.body, [
+          'expected_version',
+          'scope_version_id',
+          'payment_method_reference',
+        ]);
+        const result = await commands.adjustAuthorization(transactionOf(request), {
+          ...onPayment(request),
+          scopeVersionId: seenScope(body),
+          ...(body.payment_method_reference === undefined
+            ? {}
+            : { paymentMethodReference: body.payment_method_reference }),
+        });
         afterCommit(request, result.followUp);
         return accepted(result.data);
       },
@@ -667,6 +843,190 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         const result = await commands.withdrawUnsentRefund(transactionOf(request), {
           ...onPayment(request),
           refundId: request.params.refundId,
+          reason: body.reason,
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
+      // G-COM-005-40: money of a refund that the provider did not pay out was given back another way; Fixora
+      // sends nothing. One staff member writes it down, another one confirms it
+      method: 'POST',
+      path: '/manage/payments/:paymentId/refunds/:refundId/outside-records',
+      operationId: 'proposeRefundOutside',
+      permission: PAYMENT_REFUND,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        ...POLICY_ERRORS,
+        error('COMMERCE_PAYMENT_NOT_FOUND'),
+        error('COMMERCE_REFUND_NOT_FOUND'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, [
+          'expected_version',
+          'amount',
+          'given_back_on',
+          'reference',
+          'reason',
+        ]);
+        const result = await commands.proposeRefundOutside(transactionOf(request), {
+          ...onPayment(request),
+          refundId: request.params.refundId,
+          amount: body.amount,
+          givenBackOn: body.given_back_on,
+          reference: body.reference,
+          reason: body.reason,
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/payments/:paymentId/refunds/:refundId/outside-records/:recordId/confirm',
+      operationId: 'confirmRefundOutside',
+      permission: PAYMENT_REFUND,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        ...POLICY_ERRORS,
+        error('COMMERCE_PAYMENT_NOT_FOUND'),
+        error('COMMERCE_REFUND_NOT_FOUND'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.confirmRefundOutside(transactionOf(request), {
+          ...onPayment(request),
+          refundId: request.params.refundId,
+          recordId: request.params.recordId,
+          reason: body.reason,
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/payments/:paymentId/refunds/:refundId/outside-records/:recordId/withdraw',
+      operationId: 'withdrawRefundOutside',
+      permission: PAYMENT_REFUND,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        error('COMMERCE_PAYMENT_NOT_FOUND'),
+        error('COMMERCE_REFUND_NOT_FOUND'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.withdrawRefundOutside(transactionOf(request), {
+          ...onPayment(request),
+          refundId: request.params.refundId,
+          recordId: request.params.recordId,
+          reason: body.reason,
+        });
+        return ok(result.data);
+      },
+    }),
+    // FIX-COM-005 box 4: the job ended after work was started and before it was completed, so its hold is
+    // kept until staff decide: free it, or charge for the work with a second person
+    route({
+      method: 'GET',
+      path: '/manage/payments/:paymentId/kept-hold',
+      operationId: 'getKeptHoldOptions',
+      permission: PAYMENT_STAFF_READ,
+      audience: 'staff',
+      errors: [...READ_ERRORS, error('COMMERCE_PAYMENT_NOT_FOUND')],
+      handle: async (request) =>
+        ok(
+          await queries.getKeptHoldOptions({
+            actor: actingUser(request),
+            paymentId: pathId(request, 'paymentId', 'payment_id'),
+            onePersonAllowed,
+          }),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/payments/:paymentId/kept-hold/release',
+      operationId: 'freeKeptHold',
+      replay: 'advance',
+      permission: PAYMENT_CAPTURE,
+      audience: 'staff',
+      versioned: true,
+      errors: [...COMMAND_ERRORS, error('COMMERCE_PAYMENT_NOT_FOUND')],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.freeKeptHold(transactionOf(request), {
+          ...onPayment(request),
+          reason: body.reason,
+        });
+        afterCommit(request, result.followUp);
+        // a hold that is gone at the provider already: nothing is sent
+        return result.followUp === undefined ? ok(result.data) : accepted(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/payments/:paymentId/kept-hold/charge',
+      operationId: 'proposeKeptHoldCharge',
+      permission: PAYMENT_CAPTURE,
+      audience: 'staff',
+      versioned: true,
+      errors: [...COMMAND_ERRORS, error('COMMERCE_PAYMENT_NOT_FOUND')],
+      handle: async (request) => {
+        const body = readBody(request.body, [
+          'expected_version',
+          'amount',
+          'charged_for',
+          'evidence',
+          'reason',
+        ]);
+        const result = await commands.proposeKeptHoldCharge(transactionOf(request), {
+          ...onPayment(request),
+          amount: body.amount,
+          chargedFor: body.charged_for,
+          evidence: body.evidence,
+          reason: body.reason,
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/payments/:paymentId/kept-hold/charge/confirm',
+      operationId: 'confirmKeptHoldCharge',
+      replay: 'advance',
+      permission: PAYMENT_CAPTURE,
+      audience: 'staff',
+      versioned: true,
+      errors: [...COMMAND_ERRORS, ...POLICY_ERRORS, error('COMMERCE_PAYMENT_NOT_FOUND')],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'decision_id', 'reason']);
+        const result = await commands.confirmKeptHoldCharge(transactionOf(request), {
+          ...onPayment(request),
+          decisionId: body.decision_id,
+          reason: body.reason,
+          onePersonAllowed,
+        });
+        afterCommit(request, result.followUp);
+        return accepted(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/payments/:paymentId/kept-hold/charge/withdraw',
+      operationId: 'withdrawKeptHoldCharge',
+      permission: PAYMENT_CAPTURE,
+      audience: 'staff',
+      versioned: true,
+      errors: [...COMMAND_ERRORS, error('COMMERCE_PAYMENT_NOT_FOUND')],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'decision_id', 'reason']);
+        const result = await commands.withdrawKeptHoldCharge(transactionOf(request), {
+          ...onPayment(request),
+          decisionId: body.decision_id,
           reason: body.reason,
         });
         return ok(result.data);
@@ -828,6 +1188,44 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       },
     }),
     route({
+      // FIX-COM-005 box 4: an alert that money may be in the wrong place, of a payment or of none, that nothing in
+      // Fixora settles; one person states how it ended at the provider and another confirms
+      method: 'POST',
+      path: '/manage/reconciliation-items/:reconciliationItemId/settle-outside',
+      operationId: 'settleReconciliationItemOutside',
+      permission: PAYMENT_RECONCILE,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        REQUEST_INVALID,
+        PORT,
+        VERSION_CONFLICT,
+        error('COMMERCE_PAYMENT_NOT_FOUND'),
+        error('COMMERCE_RECONCILIATION_ITEM_NOT_FOUND'),
+        error('COMMERCE_RECONCILIATION_NOT_APPLICABLE'),
+        error('COMMERCE_WRITE_CONFLICT'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, [
+          'expected_version',
+          'action',
+          'finding',
+          'statement_id',
+          'reason',
+        ]);
+        const result = await commands.settleReconciliationItemOutside(transactionOf(request), {
+          actor: actingUser(request),
+          reconciliationItemId: pathId(request, 'reconciliationItemId', 'reconciliation_item_id'),
+          expectedVersion: request.expectedVersion,
+          action: body.action,
+          reason: body.reason,
+          ...(body.finding === undefined ? {} : { finding: body.finding }),
+          ...(body.statement_id === undefined ? {} : { statementId: body.statement_id }),
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
       // G-COM-002-9 (ADR-0019, amendment 2026-12-24, part B): a person looks for, confirms or asks
       // again for a customer record whose answer was lost. The command calls the provider itself,
       // outside any transaction (ADR-0019 PC-4), and is safe to repeat on its own terms
@@ -888,6 +1286,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       method: 'POST',
       path: '/manage/payouts/:payoutId/evaluate',
       operationId: 'evaluatePayoutEligibility',
+      asks: 'payout',
       permission: PAYOUT_EVALUATE,
       audience: 'staff',
       versioned: true,
@@ -905,6 +1304,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       method: 'POST',
       path: '/manage/payouts/:payoutId/release',
       operationId: 'releasePayout',
+      asks: 'payout',
       replay: 'payout',
       permission: PAYOUT_RELEASE,
       audience: 'staff',
@@ -930,6 +1330,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       method: 'POST',
       path: '/manage/payouts/:payoutId/retry',
       operationId: 'retryFailedPayout',
+      asks: 'payout',
       replay: 'payout',
       permission: PAYOUT_RELEASE,
       audience: 'staff',
@@ -955,6 +1356,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       method: 'POST',
       path: '/manage/payouts/:payoutId/repeat',
       operationId: 'repeatPayoutRelease',
+      asks: 'payout',
       replay: 'payout',
       permission: PAYOUT_RELEASE,
       audience: 'staff',
@@ -980,6 +1382,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       method: 'POST',
       path: '/manage/payouts/:payoutId/start-again',
       operationId: 'startPayoutAgain',
+      asks: 'payout',
       replay: 'payout',
       permission: PAYOUT_RELEASE,
       audience: 'staff',
@@ -1017,6 +1420,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         error('COMMERCE_PAYEE_ALREADY_ONBOARDED'),
         error('COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE'),
         error('COMMERCE_PAYEE_ONBOARDING_HELD'),
+        error('COMMERCE_PRECONDITION_NOT_MET'),
         error('COMMERCE_WRITE_CONFLICT'),
         error('COMMERCE_WRITE_REJECTED'),
       ],
@@ -1031,6 +1435,23 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
           }),
         );
       },
+    }),
+    route({
+      // FIX-OPSW-008: how far a company's payment setup is, so that the page offers its start only where it
+      // can work. It asks no provider and never names the account
+      method: 'GET',
+      path: '/manage/payees/:organizationId/onboarding',
+      operationId: 'getPayeeSetup',
+      permission: PAYMENT_STAFF_READ,
+      audience: 'staff',
+      errors: [...READ_ERRORS, error('COMMERCE_PAYEE_NOT_FOUND')],
+      handle: async (request) =>
+        ok(
+          await payeeOnboarding.read({
+            actor: actingUser(request),
+            payeeOrganizationId: pathId(request, 'organizationId', 'organization_id'),
+          }),
+        ),
     }),
     route({
       // G-COM-002-11 (a): another setup address for a company that has its account. Each request asks
@@ -1049,8 +1470,10 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         error('COMMERCE_PAYEE_NOT_ONBOARDED'),
         error('COMMERCE_PAYEE_ONBOARDING_HELD'),
         error('COMMERCE_PAYEE_SETUP_FINISHED'),
+        error('COMMERCE_PAYEE_PAYOUTS_NOT_HELD'),
         error('COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED'),
         error('COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE'),
+        error('COMMERCE_PRECONDITION_NOT_MET'),
         error('COMMERCE_WRITE_CONFLICT'),
         error('COMMERCE_WRITE_REJECTED'),
       ],
@@ -1127,6 +1550,28 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         }
         const values = request.query.getAll('status');
         return ok(await queries.listReconciliationItems(values.length === 1 ? values[0] : null));
+      },
+    }),
+    route({
+      // G-COM-006-3: every event of one item about events nobody could read; the list above shows some
+      method: 'GET',
+      path: '/manage/reconciliation-items/:reconciliationItemId/unreadable-events',
+      operationId: 'listUnreadableProviderEvents',
+      permission: PAYMENT_STAFF_READ,
+      audience: 'staff',
+      errors: [...READ_ERRORS, error('COMMERCE_RECONCILIATION_ITEM_NOT_FOUND')],
+      handle: async (request) => {
+        if ([...request.query.keys()].some((name) => name !== 'after')) {
+          throw requestInvalid(['query']);
+        }
+        const values = request.query.getAll('after');
+        if (values.length > 1) throw requestInvalid(['after']);
+        return ok(
+          await queries.listUnreadableProviderEvents({
+            reconciliationItemId: pathId(request, 'reconciliationItemId', 'reconciliation_item_id'),
+            after: values[0],
+          }),
+        );
       },
     }),
     route({

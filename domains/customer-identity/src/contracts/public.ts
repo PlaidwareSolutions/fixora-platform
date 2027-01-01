@@ -14,8 +14,12 @@
  *   rejects with its own code and never degrades to `unregistered`.
  * - `getPropertyAccess`: the property ids a user may access (ADR-0011 R1), from current data with no
  *   cache, so a revocation takes effect on the next request.
- * - `getEffectiveConsent`: the effective status of each of the five consent types on the user's
+ * - `getEffectiveConsent`: the effective status of each FD-14 consent type on the user's
  *   account scope (FD-14 statement 1), `NOT_GRANTED` where no record exists (fail closed).
+ * - `mayUseVoiceInput(userId)` (FIX-ID-010 D-7): may this person's speech be sent now? True only for
+ *   an `ACTIVE` account whose latest `voice_input` record is a grant of the wording that is current;
+ *   without a current wording always false. Read before every send, never cached; a failed read
+ *   rejects, and the caller treats that as no.
  * - `isSoleActivePlatformHolder(userId, permissionKey)` (FIX-ID-005 D9; ADR-0010 PE-19,
  *   OD-0010-1): whether the user is the only `ACTIVE` user holding a platform-scope permission; the
  *   FIX-RISK-005 approval route injects it. It names no role.
@@ -43,9 +47,13 @@ import {
 } from '../application/queries/authorizer.js';
 import { getContactFacts } from '../application/queries/contact-facts.js';
 import { getDeliveryAddress } from '../application/queries/contact-addresses.js';
-import { getEffectiveConsent } from '../application/queries/consents.js';
+import { assertWordingVersion } from '../application/commands/command-support.js';
+import { getEffectiveConsent, mayUseVoiceInput } from '../application/queries/consents.js';
 import { resolveActor } from '../application/queries/current-user.js';
-import { getOrganizationMemberships } from '../application/queries/organization.js';
+import {
+  getOrganizationMemberships,
+  listOrganizationAdministrators,
+} from '../application/queries/organization.js';
 import { getPropertyAccess } from '../application/queries/property-access.js';
 
 /** The internal actor behind a verified identity; `status` is the account status as a string. */
@@ -112,9 +120,16 @@ export interface CustomerIdentityFacade {
   resolveActor(provider: string, subject: string): Promise<CustomerIdentityActor>;
   getPropertyAccess(userId: string): Promise<PropertyAccessView>;
   getEffectiveConsent(userId: string): Promise<EffectiveConsentView>;
+  /** `MayUseVoiceInput` (FIX-ID-010 D-7), asked before every send of a person's speech. */
+  mayUseVoiceInput(userId: string): Promise<boolean>;
   isSoleActivePlatformHolder(userId: string, permissionKey: string): Promise<boolean>;
   /** `GetOrganizationMemberships` for another domain (FIX-ID-007): organization ids only, no role key. */
   getOrganizationMemberships(userId: string): Promise<OrganizationMembershipsView>;
+  /**
+   * `ListOrganizationAdministrators` for Engagement (FIX-CON-013 Part 3): the user ids of who administers this
+   * company now, no role key. Read when a notice is written, never kept.
+   */
+  listOrganizationAdministrators(organizationId: string): Promise<readonly string[]>;
   /** `GetContactFacts` for Engagement (FIX-ENG-002): channel and topic keys as Customer & Identity stores them. */
   getContactFacts(
     userId: string,
@@ -131,6 +146,12 @@ export interface CustomerIdentityFacade {
 export interface CustomerIdentityFacadeOptions {
   /** The handle every facade query opens its own transaction on. */
   readonly database: Database;
+  /**
+   * FIX-ID-010 D-4: the version of the current wording of the `voice_input` consent. Absent, which is
+   * every composition that ships, the consent cannot be granted and voice input is not offered. No
+   * environment variable supplies it: opening it is a reviewed change with counsel's wording.
+   */
+  readonly voiceInputWordingVersion?: string;
 }
 
 export function createCustomerIdentityFacade(
@@ -143,6 +164,7 @@ export function createCustomerIdentityFacade(
   if (!isRecord(database) || typeof database.transaction !== 'function') {
     throw new TypeError('createCustomerIdentityFacade: database must be a Database');
   }
+  const voiceInputWordingVersion = assertWordingVersion(options.voiceInputWordingVersion);
   return Object.freeze({
     resolveActor: (provider: string, subject: string) =>
       resolveActor(database, { provider, subject }),
@@ -150,6 +172,8 @@ export function createCustomerIdentityFacade(
       const access = await getPropertyAccess(database, userId);
       return Object.freeze({ userId, propertyIds: access.property_ids });
     },
+    mayUseVoiceInput: (userId: string) =>
+      mayUseVoiceInput(database, userId, voiceInputWordingVersion),
     isSoleActivePlatformHolder: (userId: string, permissionKey: string) =>
       isSoleActivePlatformHolder(database, userId, permissionKey),
     async getOrganizationMemberships(userId: string): Promise<OrganizationMembershipsView> {
@@ -159,6 +183,8 @@ export function createCustomerIdentityFacade(
         organizationIds: Object.freeze(memberships.memberships.map((m) => m.organization_id)),
       });
     },
+    listOrganizationAdministrators: (organizationId: string) =>
+      listOrganizationAdministrators(database, organizationId),
     async getContactFacts(
       userId: string,
       request: { readonly channel: string; readonly topic: string },

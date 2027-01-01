@@ -138,6 +138,11 @@ export function EvidencePanel({
         setState({ phase: 'ready', assets: result.data.assets });
         return;
       }
+      // the page says it once for all its parts
+      if (result.refusal.id === 'not_under_review') {
+        onBlock(result.refusal);
+        return;
+      }
       if (result.refusal.effect === 'second_factor') onBlock(result.refusal);
       setState({ phase: 'refused', refusal: result.refusal });
     });
@@ -147,8 +152,8 @@ export function EvidencePanel({
     <section className="card" aria-labelledby="evidence-title" data-section="evidence">
       <h2 id="evidence-title">Evidence</h2>
       <p className="help">
-        Reading the evidence is audited and issues short-lived links. Do not copy a link, a file or
-        a transcript out of this application.
+        Fixora records who opens the evidence. Its links stop working after a short time. Do not
+        copy a link, a file or a transcript out of this application.
       </p>
       <button
         type="button"
@@ -164,7 +169,7 @@ export function EvidencePanel({
       {state.phase === 'expired' ? (
         <p role="status">The links expired and were dropped. Show the evidence again.</p>
       ) : null}
-      {state.phase === 'refused' ? <ReviewNotice refusal={state.refusal} /> : null}
+      {state.phase === 'refused' ? <ReviewNotice refusal={state.refusal} reads="unsaid" /> : null}
       {state.phase === 'ready' ? (
         <EvidenceList assets={state.assets} origin={settings.evidenceOrigin} />
       ) : null}

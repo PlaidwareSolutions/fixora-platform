@@ -25,11 +25,7 @@ import {
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import type {
-  CommerceApplication,
-  CommerceOutbox,
-  CommerceOutboxEventInput,
-} from '../../contracts/application.js';
+import type { CommerceOutbox, CommerceOutboxEventInput } from '../../contracts/application.js';
 import {
   appRejection,
   useTestDatabase,
@@ -37,6 +33,7 @@ import {
 import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
 import { SendWithheld, applyResult, intentStillOpen } from './advance.js';
 import {
+  closeAlert,
   type Job,
   STAFF,
   TEST_FEE_BPS,
@@ -45,11 +42,13 @@ import {
   composeFor,
   followUpOf,
   newWorld,
+  openCustomerItem,
   person,
   runtimeFor,
   seedJob,
   seedProfile,
   usd,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
 
 /**
@@ -247,7 +246,7 @@ describe('G-COM-002-2: a hold the provider did not take', () => {
     const close = async (paymentId: string) => {
       const [item] = await itemsOf(paymentId);
       await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(STAFF),
           paymentId,
           reconciliationItemId: item?.id,
@@ -304,6 +303,16 @@ describe('G-COM-002-2: a hold the provider did not take', () => {
         expect((await authorize(job, fourth)).outcome).toBe('changed');
       },
     );
+
+    test('an open item about the customer record is not one of them', async () => {
+      const { job, paymentId: first } = await untaken();
+      const second = await tryAgain(job);
+      await close(first);
+      await close(second);
+      const spare = { paymentId: second, job };
+      await inTx((tx) => openCustomerItem(tx, spare, fake.providers.provider));
+      expect((await authorize(job, await newPayment(job))).outcome).toBe('changed');
+    });
 
     test('a refused request does not count, and neither does another booking', async () => {
       const { job } = await untaken();
@@ -389,7 +398,7 @@ describe('G-COM-002-2: a hold the provider did not take', () => {
     const { job, paymentId, followUp } = await untaken();
     const [item] = await itemsOf(paymentId);
     await inTx((tx) =>
-      app.commands.resolveReconciliationItem(tx, {
+      closeAlert(app, tx, {
         actor: person(STAFF),
         paymentId,
         reconciliationItemId: item?.id,

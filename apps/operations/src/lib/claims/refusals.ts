@@ -1,7 +1,7 @@
 import type { ApiFailure } from '@fixora/api-client';
 
 import { RECENT_SIGN_IN_CODE } from '../access';
-import { REFUSAL_COPY, type RefusalCopy, type RefusalId, refusalOf } from '../review/refusals';
+import { type RefusalCopy, type RefusalId, recordCopy, refusalOf } from '../review/refusals';
 
 /**
  * What the server's refusal of a claim, complaint or incident call means on screen (FIX-OPSW-009 D-8;
@@ -162,7 +162,7 @@ const CLAIM_COPY: Readonly<Record<ClaimRefusalId, RefusalCopy>> = Object.freeze(
   },
   category_not_listed: {
     title: 'That category is not on the approved list',
-    body: 'Fixora refused the category code. Check it. What you typed is kept; nothing was opened.',
+    body: 'Choose another. If every choice is refused, tell an engineer. What you typed is kept; nothing was opened.',
   },
   incident_not_found: {
     title: 'That incident was not found',
@@ -174,7 +174,7 @@ const CLAIM_COPY: Readonly<Record<ClaimRefusalId, RefusalCopy>> = Object.freeze(
   },
   reason_not_listed: {
     title: 'That reason is not on the approved list',
-    body: 'Fixora refused the reason code. Check it. What you typed is kept; nothing was opened.',
+    body: 'Choose another. If every choice is refused, tell an engineer. What you typed is kept; nothing was opened.',
   },
   occurred_at_invalid: {
     title: 'That time cannot be used',
@@ -183,5 +183,5 @@ const CLAIM_COPY: Readonly<Record<ClaimRefusalId, RefusalCopy>> = Object.freeze(
 });
 
 export function claimCopy(id: ClaimRefusal['id']): RefusalCopy {
-  return (CLAIM_COPY as Readonly<Record<string, RefusalCopy>>)[id] ?? REFUSAL_COPY[id as RefusalId];
+  return (CLAIM_COPY as Readonly<Record<string, RefusalCopy>>)[id] ?? recordCopy(id as RefusalId);
 }

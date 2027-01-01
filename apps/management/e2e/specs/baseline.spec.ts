@@ -1,7 +1,5 @@
 import { type Page, expect } from '@playwright/test';
 
-import { ACCESS_ME, AccessStub, NO_ACCESS_ME, PERSON } from '../access-stub';
-import { AUDIT_ME, AuditStub, NO_AUDIT_ME } from '../audit-stub';
 import {
   type ApiAnswer,
   type ApiRequestView,
@@ -13,14 +11,12 @@ import {
   stub,
   test,
 } from '../fixtures';
-import { EcosystemStub, NO_PARTNERS_ME, PARTNERS_ME } from '../ecosystem-stub';
-import { AI_ME, AiStub, NO_AI_ME } from '../ai-stub';
-import { ANALYTICS_ME, AnalyticsStub, NO_ANALYTICS_ME } from '../analytics-stub';
-import { CAMPAIGNS_ME, CampaignsStub, NO_CAMPAIGNS_ME, SEEDED_CAMPAIGN } from '../campaigns-stub';
-import { FLAGS_ME, FlagsStub, NO_FLAGS_ME } from '../flags-stub';
-import { ADMIN_ME, GeographyStub, NO_GEOGRAPHY_ME } from '../geography-stub';
+import { AUDIT_ME, AuditStub } from '../audit-stub';
+import { ANALYTICS_ME, AnalyticsStub } from '../analytics-stub';
+import { CAMPAIGNS_ME, CampaignsStub, SEEDED_CAMPAIGN } from '../campaigns-stub';
+import { ADMIN_ME, GeographyStub } from '../geography-stub';
 import { POLICY_ADMIN_ME, PoliciesStub, VETO } from '../policies-stub';
-import { NO_TRADES_ME, TRADES_ME, TradesStub } from '../trades-stub';
+import { SCREENS } from '../screens';
 
 /**
  * The privileged baseline (FIX-MGMT-015 Part 1, D-3; specification sections 16 and 22 items 2, 4,
@@ -38,163 +34,6 @@ const failure: ApiAnswer = {
     meta: { request_id: NIL, correlation_id: NIL },
   },
 };
-
-interface Screen {
-  readonly name: string;
-  readonly path: string;
-  readonly heading: string | RegExp;
-  /** A warning that protects someone: seen with nothing opened. */
-  readonly guard?: string;
-  readonly me: MeAnswer;
-  /** An account admitted to the shell without this screen's key; none when the entry key opens it. */
-  readonly refusedMe: MeAnswer | undefined;
-  readonly handler: () => (request: ApiRequestView) => ApiAnswer | undefined;
-  /** The screen's own read (never the admission reads). */
-  readonly read: RegExp;
-  /** The error report its failing read sends (the README's analytics catalogue). */
-  readonly failedReport: string;
-}
-
-const SCREENS: readonly Screen[] = [
-  {
-    name: 'markets',
-    path: '/manage/markets',
-    heading: 'Markets',
-    me: ADMIN_ME,
-    refusedMe: NO_GEOGRAPHY_ME,
-    handler: () => new GeographyStub().handler,
-    read: /^\/api\/v1\/manage\/markets$/,
-    failedReport: 'markets_load_failed',
-  },
-  {
-    name: 'trades',
-    path: '/manage/trades',
-    guard: 'can only be retired, never renamed or deleted',
-    heading: 'Trades and skills',
-    me: TRADES_ME,
-    refusedMe: NO_TRADES_ME,
-    handler: () => new TradesStub().handler,
-    read: /^\/api\/v1\/manage\/trades$/,
-    failedReport: 'trades_load_failed',
-  },
-  {
-    name: 'policy',
-    path: `/manage/policies/${encodeURIComponent(VETO)}`,
-    heading: 'Deletion veto window',
-    me: POLICY_ADMIN_ME,
-    // the policy pages need only the entry key: an account in the shell can always read them
-    refusedMe: undefined,
-    handler: () => new PoliciesStub().handler,
-    read: /^\/api\/v1\/manage\/policies\/[^/]+\/versions$/,
-    failedReport: 'policy_versions_load_failed',
-  },
-  {
-    name: 'partners',
-    path: '/manage/partners',
-    guard: 'No secret is entered or shown here',
-    heading: 'Partners and integrations',
-    me: PARTNERS_ME,
-    refusedMe: NO_PARTNERS_ME,
-    handler: () => new EcosystemStub().handler,
-    read: /^\/api\/v1\/manage\/partners$/,
-    failedReport: 'partners_load_failed',
-  },
-  {
-    name: 'flags',
-    path: '/manage/flags',
-    guard: 'never grants a permission, records consent or replaces a safety',
-    heading: 'Feature flags',
-    me: FLAGS_ME,
-    refusedMe: NO_FLAGS_ME,
-    handler: () => new FlagsStub().handler,
-    read: /^\/api\/v1\/manage\/feature-flags$/,
-    failedReport: 'flags_load_failed',
-  },
-  {
-    name: 'ai',
-    path: '/manage/ai',
-    guard: 'a person still reviews the result where review is required',
-    heading: 'AI versions',
-    me: AI_ME,
-    refusedMe: NO_AI_ME,
-    handler: () => new AiStub().handler,
-    read: /^\/api\/v1\/manage\/ai-rollouts(\?|$)/,
-    failedReport: 'ai_load_failed',
-  },
-  {
-    name: 'campaigns',
-    path: '/manage/campaigns',
-    guard: 'against their consent, only when a campaign run starts',
-    heading: 'Campaigns',
-    me: CAMPAIGNS_ME,
-    refusedMe: NO_CAMPAIGNS_ME,
-    handler: () => CampaignsStub.seeded().handler,
-    read: /^\/api\/v1\/manage\/growth\/campaigns(\?|$)/,
-    failedReport: 'campaigns_load_failed',
-  },
-  {
-    name: 'campaign',
-    path: `/manage/campaigns/${SEEDED_CAMPAIGN}`,
-    heading: 'Autumn heating check',
-    me: CAMPAIGNS_ME,
-    refusedMe: NO_CAMPAIGNS_ME,
-    handler: () => CampaignsStub.seeded().handler,
-    read: new RegExp(`^/api/v1/manage/growth/campaigns/${SEEDED_CAMPAIGN}$`),
-    failedReport: 'campaign_load_failed',
-  },
-  {
-    name: 'analytics',
-    path: '/manage/analytics',
-    heading: 'Analytics',
-    me: ANALYTICS_ME,
-    refusedMe: NO_ANALYTICS_ME,
-    handler: () => new AnalyticsStub().handler,
-    read: /^\/api\/v1\/manage\/analytics\/catalog$/,
-    failedReport: 'analytics_load_failed',
-  },
-  {
-    name: 'analytics metric',
-    path: '/manage/analytics/SAFETY_ESCALATIONS',
-    heading: 'Safety escalations',
-    me: ANALYTICS_ME,
-    refusedMe: NO_ANALYTICS_ME,
-    handler: () => new AnalyticsStub().handler,
-    read: /^\/api\/v1\/manage\/analytics\/metrics\/SAFETY_ESCALATIONS$/,
-    failedReport: 'analytics_metric_load_failed',
-  },
-  {
-    name: 'access',
-    path: '/manage/access',
-    guard: 'every reveal of contact addresses is recorded',
-    heading: 'Accounts and access',
-    me: ACCESS_ME,
-    refusedMe: NO_ACCESS_ME,
-    handler: () => new AccessStub().handler,
-    read: /^\/api\/v1\/manage\/users$/,
-    failedReport: 'access_read',
-  },
-  {
-    name: 'account',
-    path: `/manage/access/${PERSON}`,
-    heading: /./,
-    me: ACCESS_ME,
-    refusedMe: NO_ACCESS_ME,
-    handler: () => new AccessStub().handler,
-    read: new RegExp(`^/api/v1/manage/users/${PERSON}$`),
-    failedReport: 'account_read',
-  },
-  {
-    name: 'audit',
-    path: '/manage/audit',
-    guard: 'Reading this history is recorded',
-    heading: 'Audit history',
-    me: AUDIT_ME,
-    refusedMe: NO_AUDIT_ME,
-    handler: () => new AuditStub().handler,
-    read: /^\/api\/v1\/manage\/audit$/,
-    failedReport: 'audit_load_failed',
-  },
-];
 
 async function enter(
   page: Page,
@@ -325,6 +164,8 @@ test.describe('every Management screen in every state passes axe (FIX-MGMT-015 D
       const alert = page.locator('[data-refusal]').first();
       await expect(alert).toBeVisible();
       await expect(alert).toHaveAttribute('role', 'alert');
+      // a page was read: nothing is said of something sent
+      await expect(alert).not.toContainText('sending');
       const reference = alert.getByTestId('support-reference');
       await expect(reference).not.toBeEmpty();
       // the failure is reported under its catalogue name, with the same correlation id
@@ -342,4 +183,54 @@ test.describe('every Management screen in every state passes axe (FIX-MGMT-015 D
       await axe(page);
     });
   }
+});
+
+test('moving between pages: the title follows, and a screen reader is told it (G-OPSW-015-3)', async ({
+  page,
+}) => {
+  const stubs = await stub(page, CAMPAIGNS_ME);
+  stubs.handler = CampaignsStub.seeded().handler;
+  await page.goto('/manage/campaigns');
+  await expect(page).toHaveTitle('Sign in to continue - Fixora management');
+  await signInWithEmailCode(page);
+  await expect(page).toHaveTitle('Campaigns - Fixora management');
+  const told = page.locator('next-route-announcer');
+  await page.locator(`main a[href="/manage/campaigns/${SEEDED_CAMPAIGN}"]`).first().click();
+  await expect(h1(page, 'Autumn heating check')).toBeVisible();
+  // the campaign's own name is a record's text: it is on the page and not in the browser's history
+  await expect(page).toHaveTitle('Campaign - Fixora management');
+  await expect(told).toHaveText('Campaign - Fixora management');
+  await page.goBack();
+  await expect(page).toHaveTitle('Campaigns - Fixora management');
+  await expect(told).toHaveText('Campaigns - Fixora management');
+});
+
+test('from metric to metric: the new metric is named at the move, before its read answers (G-OPSW-015-3)', async ({
+  page,
+}) => {
+  const answer = new AnalyticsStub().handler;
+  let slow = false;
+  await enter(page, '/manage/analytics', ANALYTICS_ME, (request) => {
+    const given = answer(request);
+    return given === undefined || !slow ? given : { ...given, delayMs: 1500 };
+  });
+  const told = page.locator('next-route-announcer');
+  const metric = (key: string) => page.locator(`main a[href="/manage/analytics/${key}"]`).first();
+  await expect(metric('HUMAN_REVIEW_RATE')).toBeVisible();
+  await metric('SAFETY_ESCALATIONS').click();
+  await expect(told).toHaveText('Safety escalations - Fixora management');
+  await page.getByRole('link', { name: 'All analytics' }).click();
+  await expect(metric('HUMAN_REVIEW_RATE')).toBeVisible();
+  slow = true;
+  await metric('HUMAN_REVIEW_RATE').click();
+  await expect(told).toHaveText('Human review rate - Fixora management');
+  // straight from the one metric to the other
+  await page.evaluate(() => {
+    window.history.go(-2);
+  });
+  await expect(told).toHaveText('Safety escalations - Fixora management');
+  await expect(page.getByText('Reading the metric.')).toBeVisible();
+  // a key this app has no words for: the neutral name, and nothing of the address
+  await page.goto('/manage/analytics/SOME_NEW_METRIC');
+  await expect(page).toHaveTitle('Metric - Fixora management');
 });

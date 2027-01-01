@@ -37,6 +37,7 @@ describe('FIX-HO-013 source scans', () => {
         'app/service/[requestId]/payment/page.tsx',
         // FIX-HO-022: the prices of a scope change, shown on the change page by this lane's elements
         'components/payment/change-price.tsx',
+        'components/payment/payment-ask.tsx',
         'components/payment/payment-entry.tsx',
         'components/payment/payment-link.tsx',
         'components/payment/payment-screen.tsx',
@@ -98,7 +99,7 @@ describe('FIX-HO-013 source scans', () => {
     }
     const commands = named('lib/payment/commands.ts');
     expect(commands).toContain("'createPayment'");
-    expect(commands).toContain("'authorizePayment'");
+    expect(commands).toContain("'authorizePaymentV2'");
     expect(commands).toContain("'preparePaymentEntry'");
     // the card-entry request carries no key (the contract: every entry is new)
     const entrySend = commands.slice(
@@ -108,12 +109,15 @@ describe('FIX-HO-013 source scans', () => {
     expect(entrySend).toContain("api.call('preparePaymentEntry'");
     expect(entrySend).not.toContain('idempotencyKey');
     // H-5: the raise is sent once in the module, with the derived key and no amount
-    expect(commands.split("'adjustAuthorization'")).toHaveLength(2);
-    expect(commands).toContain('body: { expected_version: target.version },');
+    expect(commands.split("'adjustAuthorizationV2'")).toHaveLength(2);
+    expect(commands).toContain('? { expected_version: target.version, scope_version_id: seen }');
+    expect(commands).toContain(
+      'idempotencyKey: reference === undefined ? raiseKey(target, seen) : intent.idempotencyKey,',
+    );
     expect(commands).not.toMatch(/capturePayment|refundPayment/);
     expect(commands).toMatch(/if \(!deps\.online\(\)\) return \{ kind: 'offline' \}/);
     const screen = named('components/payment/payment-screen.tsx');
-    expect(screen).toContain('useCommandBook(retry)');
+    expect(screen).toContain('useCommandBook(reread)');
     // the reads only from the loader
     const load = named('lib/payment/load.ts');
     for (const op of ["'getPaymentStatus'", "'getPayment'", "'getCurrentScope'"])
@@ -205,14 +209,14 @@ describe('FIX-HO-013 source scans', () => {
     // the only two places an entry opens
     expect(screen.match(/setEntering\(\{/g)).toHaveLength(2);
     expect(screen).toContain(
-      "if (answer.kind === 'provider') setEntering({ target, entry: answer });",
+      "if (answer.kind === 'provider') setEntering({ target, entry: answer, purpose });",
     );
     const fallback = screen.slice(
       screen.indexOf("if (result.kind === 'not_configured') {"),
       screen.indexOf("if (result.kind === 'try_again') {"),
     );
     expect(fallback).toContain("if (fallbackKindFor(settings.appEnv) === 'fixture') {");
-    expect(fallback).toContain("setEntering({ target, entry: { kind: 'fixture' } });");
+    expect(fallback).toContain("setEntering({ target, entry: { kind: 'fixture' }, purpose });");
     const entry = named('lib/payment/entry.ts');
     expect(entry).toContain("return appEnv === 'production' ? 'unavailable' : 'ask';");
     expect(entry).toContain("return appEnv === 'development' ? 'fixture' : 'unavailable';");
@@ -255,7 +259,9 @@ describe('FIX-HO-013 source scans', () => {
       'disabled={busy || working}\n        onClick={() => {\n          shown',
     );
     const screen = named('components/payment/payment-screen.tsx');
-    expect(screen).toContain("setStepUp({ target, reference, reason: 'offline' });");
+    expect(screen).toContain(
+      "setStepUp({ target, reference, seen: seenFirst, reason: 'offline' });",
+    );
   });
 
   it('D-12: the page writes no kept read for offline viewing', () => {

@@ -180,7 +180,7 @@ describe('the capture views show the server wording and nothing assumed', () => 
     const closed = view({
       items: [{ ...base, state: 'FAILED', reason: 'not_editable' }],
     });
-    expect(closed).toContain('can no longer take files');
+    expect(closed).toContain('Files can no longer be added here.');
     expect(closed).not.toContain('changed in the meantime');
     const sending = view({ items: [{ ...base, state: 'UPLOADING', reason: undefined }] });
     expect(sending).toContain('Remove');

@@ -1,8 +1,8 @@
 # FIX-TECH-013 - Earnings/payout status
 
-**Status:** IN PROGRESS
+**Status:** DONE
 **Wave:** 6 - Commerce
-**Sequence:** 14 of 16 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`).
+**Sequence:** 14 of 17 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`).
 **Priority:** P1
 **Owner:** platform
 **Participating domains:** Commerce through the API
@@ -70,9 +70,9 @@ Set by the plan against the Client Experience Standard and the Wave 5 offline de
 
 ## Acceptance Criteria
 
-- [ ] The list shows server-confirmed payout status for the technician's own completed jobs.
-- [ ] Amounts are hidden unless the server returns them under OD-W6-20.
-- [ ] Another technician's or organization's job is never reachable.
+- [x] The list shows server-confirmed payout status for the technician's own completed jobs.
+- [x] Amounts are hidden unless the server returns them under OD-W6-20.
+- [x] Another technician's or organization's job is never reachable.
 
 ## Hand-off from FIX-SVC-006 and note from FIX-TECH-008 (moved 2026-11-26)
 
@@ -96,4 +96,4 @@ Register: `docs/execution/wave-6/founder-decisions-needed.md`. No value here is 
 
 ## Definition of Done
 
-As the Wave 2 to Wave 5 client requirement files, with independent review at tier STANDARD (presentation). DONE only by the reconciliation after merge.
+As the Wave 2 to Wave 5 client requirement files, with independent review at tier STANDARD (presentation). DONE is set in the completing pull request (owner decision 2026-11-29).

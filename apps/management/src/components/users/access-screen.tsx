@@ -6,7 +6,7 @@ import type {
   StaffUserPageResponse,
   StaffUserResponse,
 } from '@fixora/api-client';
-import { StateView } from '@fixora/staff-shell';
+import { StateView, When } from '@fixora/staff-shell';
 import Link from 'next/link';
 import { type SyntheticEvent, useCallback, useEffect, useMemo, useState } from 'react';
 
@@ -32,7 +32,6 @@ import {
   readUsers,
 } from '../../lib/users/users-api';
 import { plainName } from '../../lib/plain';
-import { dayText } from '../../lib/when';
 import { useShell } from '../../lib/shell-context';
 import type { Outcome } from '../common/command';
 import { RefusalNotice } from '../common/refusal-notice';
@@ -118,7 +117,7 @@ export function UserRows({
                 : user.role_assignments
                     .map((assignment) => plainName(assignment.role_key))
                     .join(', ')}
-              . Created {dayText(user.created_at)}.
+              . Created <When iso={user.created_at} day />.
             </span>
           </div>
           <span className="chip" data-tone={STATUS_TONE[user.status]}>
@@ -268,6 +267,24 @@ function FindByEmail() {
           </button>
         </div>
       </form>
+      <details className="more" data-testid="add-colleague">
+        <summary>How to add a colleague</summary>
+        <ol>
+          <li>Find their account here by the work email they sign in with.</li>
+          <li>
+            Open the account and, under “Give a role”, choose the role. An Ops agent works in Fixora
+            operations. A Platform admin also opens this application. Give a reason. The button then
+            reads “Propose giving a staff role”: press it.
+          </li>
+          <li>
+            Ask another administrator to approve it on this page, under “Staff role changes waiting
+            for a second person”. You cannot approve your own.
+          </li>
+          <li>
+            The colleague signs in with that email and sets up an authenticator app on their phone.
+          </li>
+        </ol>
+      </details>
       <details className="more">
         <summary>How the address is used</summary>
         <p>
@@ -276,7 +293,15 @@ function FindByEmail() {
         </p>
       </details>
       {answer === undefined ? null : answer.ok ? (
-        <UserRows users={answer.users} caption="Accounts with this exact address" />
+        <>
+          <UserRows users={answer.users} caption="Accounts with this exact address" />
+          {answer.users.length > 0 ? null : (
+            <p className="help" data-testid="no-account-help">
+              Check that it is exactly the address the person signs in with. Without a match they
+              have no Fixora account yet, and one cannot be made on this page: ask an engineer.
+            </p>
+          )}
+        </>
       ) : (
         <RefusalNotice
           id={answer.refusal.id}
@@ -333,7 +358,7 @@ function Proposals({
                 </Link>
                 {request.user_id === me ? ' (you)' : ''}. Proposed by{' '}
                 {request.proposed_by === me ? 'you' : `account ${shortId(request.proposed_by)}`} on{' '}
-                {dayText(request.proposed_at)}.
+                <When iso={request.proposed_at} day />.
               </p>
               {context === undefined || !canDecide ? null : (
                 <>
@@ -437,7 +462,12 @@ export function AccessScreen() {
           </p>
         }
       />
-      {outcome === undefined ? null : <UserOutcomeView outcome={outcome} />}
+      {outcome === undefined ? null : (
+        <UserOutcomeView
+          outcome={outcome}
+          reads={{ failed: listRefusal !== undefined, running: reading }}
+        />
+      )}
       <div className="split">
         <section aria-labelledby="list-heading">
           <h2 id="list-heading">Accounts</h2>

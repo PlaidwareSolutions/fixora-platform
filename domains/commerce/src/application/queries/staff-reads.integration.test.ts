@@ -24,7 +24,7 @@ import {
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import type { CommerceApplication, FollowUp } from '../../contracts/application.js';
+import type { FollowUp } from '../../contracts/application.js';
 import {
   appRejection,
   useTestDatabase,
@@ -41,6 +41,7 @@ import {
   seedPayeeReference,
   seedProfile,
   usd,
+  type TestApplication as CommerceApplication,
 } from '../commands/application.test-support.js';
 import { providerAnswerOf } from './provider-answer.js';
 
@@ -367,6 +368,10 @@ describe('FIX-OPSW-008: the staff payment reads', () => {
         payment_id: null,
         payout_id: null,
         payee_organization_id: null,
+        unreadable_events: [],
+        unreadable_events_total: 0,
+        provider_record: null,
+        record_held: false,
       });
       expect(items[1]?.payment_id).toBe(paymentId);
       expect(items.some((i) => i.id === closed.id)).toBe(false);

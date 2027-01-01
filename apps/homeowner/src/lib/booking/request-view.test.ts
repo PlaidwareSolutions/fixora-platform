@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { changes, outcomeOf, readRequest } from './request-view';
 import { createIntentBook } from '../onboarding-property/intent-book';
-import { isDefinitiveRefusal, refusalOf, settleIntent } from './refusal';
+import { isDefinitiveRefusal, openRequestIdsOf, refusalOf, settleIntent } from './refusal';
 
 const ID = '33333333-3333-4333-8333-333333333333';
 
@@ -44,7 +44,7 @@ describe('the state table (FIX-HO-008 D7)', () => {
     }
   });
 
-  it('reads only the id and the state', () => {
+  it('reads the id, the state and the trade, and none of the rest', () => {
     const view = readRequest({
       id: ID,
       state: 'MATCHING',
@@ -58,12 +58,32 @@ describe('the state table (FIX-HO-008 D7)', () => {
       id: ID,
       state: 'MATCHING',
       outcome: 'matching',
+      tradeCode: 'T',
       currentAppointmentId: undefined,
       noAppointment: false,
       cancelReasons: [],
     });
+    for (const trade of [undefined, 4, '', '<b>x</b>', '1A', '_A', 'A'.repeat(65)])
+      expect(
+        readRequest({ id: ID, state: 'MATCHING', trade_code: trade })?.tradeCode,
+      ).toBeUndefined();
     expect(readRequest({ id: 'x', state: 'MATCHING' })).toBeUndefined();
     expect(readRequest(null)).toBeUndefined();
+  });
+
+  it('takes the home and the case only as ids', () => {
+    const read = (value: unknown) => {
+      const view = readRequest({
+        id: ID,
+        state: 'SCHEDULED',
+        property_id: value,
+        diagnostic_case_id: value,
+      });
+      return [view?.propertyId, view?.caseId];
+    };
+    expect(read(ID)).toEqual([ID, ID]);
+    for (const bad of [undefined, null, 7, 'x', '../me'])
+      expect(read(bad), JSON.stringify(bad)).toEqual([undefined, undefined]);
   });
 
   it('FIX-FUL-007 D-6: reads the current appointment id the server names, only as a well-formed id', () => {
@@ -91,6 +111,24 @@ describe('the state table (FIX-HO-008 D7)', () => {
     inherited.id = ID;
     inherited.state = 'SCHEDULED';
     expect(readRequest(inherited)?.currentAppointmentId).toBeUndefined();
+  });
+  it('reads that Fixora closed the request, with a reason it knows or none', () => {
+    const closed = (over: object) =>
+      readRequest({ id: ID, state: 'CANCELLED', ...over })?.closedByFixora;
+    expect(closed({})).toBeUndefined();
+    expect(closed({ closed_by_staff: null })).toBeUndefined();
+    for (const known of ['HOMEOWNER_NOT_REACHED', 'HOMEOWNER_ASKED'])
+      expect(closed({ closed_by_staff: { reason_code: known } })).toBe(known);
+    for (const other of [null, 'SAFETY_CONCERN', 'toString', 7])
+      expect(closed({ closed_by_staff: { reason_code: other } })).toBeNull();
+  });
+  it('reads the id of the question from Fixora, and nothing else of it (G-ID-009-4)', () => {
+    const asked = (over: object) =>
+      readRequest({ id: ID, state: 'MANUAL_DISPATCH', ...over })?.questionId;
+    expect(asked({ question: { question_id: ID, asked_at: '2030-01-01T00:00:00Z' } })).toBe(ID);
+    expect(asked({})).toBeUndefined();
+    for (const bad of [null, 'x', 7, [], {}, { question_id: 'x' }, { question_id: null }])
+      expect(asked({ question: bad }), JSON.stringify(bad)).toBeUndefined();
   });
   it('offers a cancellation only with the reasons the server lists (G-FUL-002-1 step 1b)', () => {
     const reasons = (over: object) =>
@@ -143,6 +181,30 @@ describe('the refusal table (FIX-HO-008 D6)', () => {
     expect(refusalOf(api('SOMETHING_ELSE'))).toBeUndefined();
     expect(refusalOf({ kind: 'network', correlationId: 'c' })).toBeUndefined();
     expect(refusalOf(api('toString'))).toBeUndefined();
+  });
+});
+
+describe('the open requests a refused booking names', () => {
+  const ID = '33333333-3333-4333-8333-333333333333';
+  const refused = (code: string, details: Record<string, unknown>) =>
+    ({
+      kind: 'api',
+      status: 409,
+      code,
+      message: '',
+      retryable: false,
+      details,
+      correlationId: 'c',
+    }) as const;
+  it('reads only ids, and only of that refusal', () => {
+    const code = 'FULFILLMENT_OPEN_REQUEST_EXISTS';
+    expect(openRequestIdsOf(refused(code, { open_request_ids: [ID, 'x', 3] }))).toEqual([ID]);
+    expect(openRequestIdsOf(refused(code, {}))).toEqual([]);
+    expect(openRequestIdsOf(refused('VERSION_CONFLICT', { open_request_ids: [ID] }))).toEqual([]);
+    expect(openRequestIdsOf({ kind: 'network', correlationId: 'c' })).toEqual([]);
+  });
+  it('is a definitive refusal: nothing was made, so the next send has its own key', () => {
+    expect(isDefinitiveRefusal(refused('FULFILLMENT_OPEN_REQUEST_EXISTS', {}))).toBe(true);
   });
 });
 

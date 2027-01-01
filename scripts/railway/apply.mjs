@@ -99,6 +99,7 @@ import {
   manifestIds,
   manifestPathOf,
   missingIds,
+  parseManifest,
   templateOfImage,
 } from './rules.mjs';
 
@@ -1398,10 +1399,12 @@ export function main(
   try {
     manifest =
       injected === undefined
-        ? JSON.parse(readFileSync(resolve(base, manifestPath), 'utf8'))
+        ? parseManifest(readFileSync(resolve(base, manifestPath), 'utf8'), 'the manifest')
         : structuredClone(injected);
-  } catch {
-    out(`${TAG} ERROR the manifest cannot be read as JSON`);
+  } catch (error) {
+    // a file that cannot be opened says so without its path
+    const unread = error.code !== undefined;
+    out(`${TAG} ERROR ${unread ? 'the manifest cannot be read as JSON' : error.message}`);
     return 2;
   }
   // The environment whose link directory the run uses: the one named, or a --manifest's own.

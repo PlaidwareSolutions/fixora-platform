@@ -6,7 +6,6 @@ import type { FindingIntent } from '../lib/finding-intents';
 import type { FindingSettled, FindingsView } from '../lib/findings';
 import type { OfflineOperation } from '../lib/offline-queue';
 import type { TextProblem } from '../lib/text-bound';
-import { whenHere } from '../lib/time';
 import {
   AiHypothesis,
   type Draft,
@@ -447,7 +446,7 @@ describe('FIX-TECH-016: a finding kept in the offline queue (D-8, D-9)', () => {
     expect(html).toContain('data-testid="finding-send-now"');
     expect(html).toContain('data-testid="finding-forget"');
     expect(html).toContain(
-      `Kept since <time dateTime="2030-01-05T15:00:00.000Z">${whenHere('2030-01-05T15:00:00.000Z')}</time> (this device’s clock)`,
+      'Kept since <time dateTime="2030-01-05T15:00:00.000Z">Sat, Jan 5, 9:00 AM CST</time> (this device’s clock)',
     );
     expect(html).not.toContain('data-testid="finding-form"');
     expect(html).not.toContain('data-testid="correct-finding"');

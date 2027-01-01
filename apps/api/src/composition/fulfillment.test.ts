@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import {
   ELIGIBILITY_REASON_BLOCKS,
   blockOfReason,
@@ -541,4 +543,11 @@ describe('the region time-zone adapter (FIX-TECH-020, gap G-TECH-020-1)', () => 
     });
     await expect(adapter.timeZonesOf(['r1'])).rejects.toThrow('home down');
   });
+});
+
+test('G-FUL-002-1, Q7a: the API tells Fulfillment whether a placeholder rule may act, by its own environment', () => {
+  const bootstrap = readFileSync(new URL('../bootstrap.ts', import.meta.url), 'utf8');
+  expect(bootstrap).toMatch(
+    /jobParties: createJobPartiesAdapter\(fulfillmentSupply, identityFacade\),\n\s+\/\/[^\n]+\n\s+areaTechnicians: createAreaTechniciansAdapter\(fulfillmentSupply\),\n\s+\/\/[^\n]+\n\s+acceptPlaceholderValues: acceptPlaceholderValues\(config\.runtime\.APP_ENV\),/,
+  );
 });

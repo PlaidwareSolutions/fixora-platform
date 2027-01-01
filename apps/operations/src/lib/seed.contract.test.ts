@@ -269,13 +269,14 @@ describe('the dispatch screens: permissions and operations (FIX-OPSW-006 D-1, F9
     },
   );
 
-  it('the ten operations exist in the contract with the paths and methods the screens call', () => {
+  it('the operations exist in the contract with the paths and methods the screens call', () => {
     const contract = readFileSync(join(ROOT, 'contracts', 'api', 'openapi.yaml'), 'utf8');
     const base = '/api/v1/manage';
     const expected: [string, string, string][] = [
       ['listOpenDispatchExceptions', 'get', `${base}/dispatch-exceptions:`],
       ['getDispatchRequest', 'get', `${base}/service-requests/{requestId}:`],
       ['getMatchCandidates', 'get', `${base}/service-requests/{requestId}/candidates:`],
+      ['listTechniciansForRequest', 'get', `${base}/service-requests/{requestId}/technicians:`],
       [
         'listWorkOrdersForServiceRequestAsStaff',
         'get',
@@ -291,6 +292,17 @@ describe('the dispatch screens: permissions and operations (FIX-OPSW-006 D-1, F9
       ['escalateManualDispatch', 'post', `${base}/service-requests/{requestId}/escalate:`],
       ['assignTechnician', 'post', `${base}/service-requests/{requestId}/assign:`],
       ['takeOverServiceRequest', 'post', `${base}/service-requests/{requestId}/take-over:`],
+      ['askHomeowner', 'post', `${base}/service-requests/{requestId}/homeowner-question:`],
+      [
+        'recordHomeownerContact',
+        'post',
+        `${base}/service-requests/{requestId}/homeowner-contacts:`,
+      ],
+      [
+        'closeServiceRequestBeforeWork',
+        'post',
+        `${base}/service-requests/{requestId}/close-before-work:`,
+      ],
     ];
     for (const [id, method, path] of expected) {
       const at = contract.indexOf(`  ${path}\n    ${method}:\n      operationId: ${id}\n`);
@@ -313,7 +325,11 @@ describe('the dispatch screens: permissions and operations (FIX-OPSW-006 D-1, F9
     expect(permissionOf('offerJob')).toBe('dispatch.match');
     expect(permissionOf('escalateManualDispatch')).toBe('dispatch.escalate');
     expect(permissionOf('assignTechnician')).toBe('dispatch.assign');
+    expect(permissionOf('listTechniciansForRequest')).toBe('dispatch.assign');
     expect(permissionOf('takeOverServiceRequest')).toBe('dispatch.assign');
+    expect(permissionOf('askHomeowner')).toBe('dispatch.assign');
+    expect(permissionOf('recordHomeownerContact')).toBe('dispatch.assign');
+    expect(permissionOf('closeServiceRequestBeforeWork')).toBe('dispatch.assign');
     expect(permissionOf('listWorkOrdersForServiceRequestAsStaff')).toBe('work-order.staff-read');
   });
 });
@@ -498,7 +514,7 @@ describe('the service-exception lists: permissions and operations (FIX-OPSW-011 
     }
   });
 
-  it('the five reads exist in the contract as GETs, each stating the key the screen gates it by', () => {
+  it('the six reads exist in the contract as GETs, each stating the key the screen gates it by', () => {
     const contract = readFileSync(join(ROOT, 'contracts', 'api', 'openapi.yaml'), 'utf8');
     const base = '/api/v1/manage';
     const expected: [string, string, string][] = [
@@ -514,6 +530,7 @@ describe('the service-exception lists: permissions and operations (FIX-OPSW-011 
         `${base}/ended-assignment-work-orders:`,
         WORK_ORDER_STAFF_READ_PERMISSION,
       ],
+      ['listOpenCustomerConcerns', `${base}/customer-concerns:`, WORK_ORDER_STAFF_READ_PERMISSION],
       ['listJobFailures', `${base}/job-failures:`, JOB_FAILURE_READ_PERMISSION],
     ];
     for (const [id, path, key] of expected) {
@@ -685,6 +702,7 @@ describe('the payment screens: the permissions and the operations (FIX-OPSW-008 
 
   it.each([
     ['listReconciliationItems', 'get', PAYMENT_STAFF_READ_PERMISSION],
+    ['listUnreadableProviderEvents', 'get', PAYMENT_STAFF_READ_PERMISSION],
     ['getPaymentAsStaff', 'get', PAYMENT_STAFF_READ_PERMISSION],
     ['getPayoutAsStaff', 'get', PAYMENT_STAFF_READ_PERMISSION],
     ['capturePaymentV2', 'post', PAYMENT_ACTION_KEY.capture],
@@ -693,10 +711,21 @@ describe('the payment screens: the permissions and the operations (FIX-OPSW-008 
     ['refundPayment', 'post', PAYMENT_ACTION_KEY.refund],
     ['retryDeclinedRefund', 'post', PAYMENT_ACTION_KEY.refundAgain],
     ['withdrawUnsentRefund', 'post', PAYMENT_ACTION_KEY.withdraw],
+    // G-COM-005-40: money of a refund given back another way, offered to whoever may refund
+    ['proposeRefundOutside', 'post', PAYMENT_ACTION_KEY.refundAgain],
+    ['confirmRefundOutside', 'post', PAYMENT_ACTION_KEY.refundAgain],
+    ['withdrawRefundOutside', 'post', PAYMENT_ACTION_KEY.refundAgain],
+    // FIX-COM-005: the decision about a kept hold; the page offers it to whoever may charge
+    ['getKeptHoldOptions', 'get', PAYMENT_STAFF_READ_PERMISSION],
+    ['freeKeptHold', 'post', PAYMENT_ACTION_KEY.capture],
+    ['proposeKeptHoldCharge', 'post', PAYMENT_ACTION_KEY.capture],
+    ['confirmKeptHoldCharge', 'post', PAYMENT_ACTION_KEY.capture],
+    ['withdrawKeptHoldCharge', 'post', PAYMENT_ACTION_KEY.capture],
     ['reconcilePayment', 'post', PAYMENT_ACTION_KEY.ask],
     ['checkPaymentDisputes', 'post', PAYMENT_ACTION_KEY.ask],
     ['resolveReconciliationItem', 'post', PAYMENT_ACTION_KEY.close],
     ['resolveUnmatchedReconciliationItem', 'post', PAYMENT_ACTION_KEY.close],
+    ['settleReconciliationItemOutside', 'post', PAYMENT_ACTION_KEY.close],
     ['evaluatePayoutEligibility', 'post', PAYMENT_ACTION_KEY.evaluate],
     ['releasePayout', 'post', PAYMENT_ACTION_KEY.release],
     ['retryFailedPayout', 'post', PAYMENT_ACTION_KEY.retry],
@@ -705,6 +734,8 @@ describe('the payment screens: the permissions and the operations (FIX-OPSW-008 
     ['reconcilePayout', 'post', PAYMENT_ACTION_KEY.confirm],
     ['recoverCustomerRecord', 'post', PAYMENT_ACTION_KEY.ask],
     ['recoverPayeeAccount', 'post', PAYMENT_ACTION_KEY.onboard],
+    ['getPayeeSetup', 'get', PAYMENT_STAFF_READ_PERMISSION],
+    ['startPayeeOnboarding', 'post', PAYMENT_ACTION_KEY.onboard],
     ['renewPayeeOnboardingAddress', 'post', PAYMENT_ACTION_KEY.onboard],
   ] as const)('%s is a %s of the contract that states %s', (operation, method, key) => {
     const contract = readFileSync(join(ROOT, 'contracts', 'api', 'openapi.yaml'), 'utf8');

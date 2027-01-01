@@ -279,12 +279,18 @@ test.describe
 
     const started = page.locator('[data-state="profile_started"]');
     await expect(started.getByRole('button', { name: 'Submit profile for review' })).toBeVisible();
-    await expect(page.getByTestId('technician-status-code')).toHaveText('PROFILE_STARTED');
+    await expect(page.getByTestId('technician-status')).toHaveAttribute(
+      'data-status',
+      'PROFILE_STARTED',
+    );
     await started.getByRole('button', { name: 'Submit profile for review' }).click();
     await expect(page.getByTestId('profile-submitted')).toHaveText(
-      'Your profile is submitted. Fixora staff review it.',
+      'You have nothing to do right now. Fixora checks it, and this page shows each step.',
     );
-    await expect(page.getByTestId('technician-status-code')).toHaveText('IDENTITY_PENDING');
+    await expect(page.getByTestId('technician-status')).toHaveAttribute(
+      'data-status',
+      'IDENTITY_PENDING',
+    );
 
     const posts = seen.filter((s) => s.method === 'POST');
     expect(posts.map((s) => [s.path.replace('/api/v1', ''), s.status])).toEqual([
@@ -308,7 +314,10 @@ test.describe
     version = record.version;
     // on a later visit the submitted record shows the existing card, with no start or submit
     await page.reload();
-    await expect(page.getByTestId('technician-status-code')).toHaveText('IDENTITY_PENDING');
+    await expect(page.getByTestId('technician-status')).toHaveAttribute(
+      'data-status',
+      'IDENTITY_PENDING',
+    );
     await expect(page.locator('[data-state="profile_claimable"]')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Submit profile for review' })).toHaveCount(0);
   });
@@ -333,13 +342,13 @@ test.describe
     await expect(adminPage.getByTestId('eligibility')).toBeVisible();
     await adminPage.getByTestId('add-panel').locator('summary').click();
     await adminPage.getByLabel('Credential code').fill(LICENCE_CODE);
-    await adminPage.getByLabel('Licence number').fill('FIXTURE-0001');
+    await adminPage.getByLabel('License number').fill('FIXTURE-0001');
     await adminPage.getByLabel('Issued by').fill('Fixture Authority');
-    await adminPage.getByLabel(/Jurisdiction/).fill('US-TX');
+    await adminPage.getByLabel(/Country and state/).fill('US-TX');
     await adminPage.getByLabel('Expires on (optional)').fill('2035-01-01');
     await adminPage.getByRole('button', { name: 'Submit credential' }).click();
     await expect(adminPage.getByTestId('credential-row')).toHaveCount(1);
-    await adminPage.getByLabel('Upload a document for Fixture trade licence').setInputFiles(FILE);
+    await adminPage.getByLabel('Upload a document for Fixture trade license').setInputFiles(FILE);
     await expect(adminPage.getByTestId('upload-received')).toHaveText(
       'Document received. It has not been reviewed.',
     );
@@ -365,7 +374,7 @@ test.describe
       .getByLabel('Upload a document for Fixture liability record')
       .setInputFiles(FILE);
     await expect(adminPage.getByTestId('upload-received')).toBeVisible();
-    await expect(adminPage.getByTestId('insurance-status')).toHaveText('Submitted');
+    await expect(adminPage.getByTestId('insurance-status')).toHaveText('Waiting for review');
     correlations.insurance = found(
       adminApi,
       'POST',

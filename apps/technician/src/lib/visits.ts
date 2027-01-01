@@ -4,13 +4,13 @@ import type { AppointmentView } from './appointments';
 import type { CalendarEntry } from './calendar-file';
 import type { JobView, JobsAnswer } from './jobs';
 import { isReadRefusal } from './refusal';
-import { type Zone, UTC_ZONE, localDateKey, zoneOf } from './zoned-time';
+import { type Zone, deviceZone, localDateKey, zoneOf } from './zoned-time';
 
 /**
  * A visit as the schedule and the calendar show it: the appointment, and what the technician's own
  * job list says of it (its trade, ZIP and time zone), which the appointment list does not carry. The
  * two are joined by the service request, which stays the same when a visit is moved; a visit with no
- * job keeps UTC and no trade.
+ * job keeps the zone of this device and no trade.
  */
 export interface Visit {
   readonly appointment: AppointmentView;
@@ -20,7 +20,7 @@ export interface Visit {
 }
 
 /**
- * `waiting`: not answered yet; `failed`: never answered, so the visits show UTC and no trade;
+ * `waiting`: not answered yet; `failed`: never answered, so the visits show this device's zone and no trade;
  * `refused`: the server does not show the list, so nothing of an earlier answer is kept; `kept`: the
  * latest read failed and the last good answer is shown; `read`: the latest answer.
  */
@@ -48,7 +48,7 @@ export type VisitsAnswer =
   | {
       readonly kind: 'visits';
       readonly visits: readonly Visit[];
-      /** The zone "today" is read in: the next booked visit's, else a job's, else UTC. */
+      /** The zone "today" is read in: the next booked visit's, else a job's, else this device's. */
       readonly zone: Zone;
       readonly jobs: JobsRead;
     }
@@ -105,7 +105,7 @@ export function visitsOf(
   const zone =
     bookedVisits(visits).find((v) => v.zone.local)?.zone ??
     jobs?.map((job) => zoneOf(job.timeZone)).find((z) => z.local) ??
-    UTC_ZONE;
+    deviceZone();
   return { kind: 'visits', visits, zone, jobs: read };
 }
 

@@ -212,6 +212,13 @@ describe('FIX-SUP-007: trade and skill retirement', () => {
     const codes = await facade.listTradeCodes();
     expect(codes).toContain(kept.trade_code);
     expect(codes).not.toContain(retired.trade_code);
+    // C-10: a booked job keeps its trade; something new takes only one that is not retired
+    expect(await facade.tradeIdOfCode(retired.trade_code)).toBe(retired.id);
+    expect(await facade.tradeIdOfCode(kept.trade_code)).toBe(kept.id);
+    expect(await facade.tradeIdOfCode('NO_SUCH_TRADE')).toBeNull();
+    expect(await facade.activeTradeExists(kept.id)).toBe(true);
+    expect(await facade.activeTradeExists(retired.id)).toBe(false);
+    expect(await facade.activeTradeExists(newId())).toBe(false);
     const history = (await r().app.queries.listTradesWithSkills()).trades;
     const row = history.find((t) => t.id === retired.id);
     expect(row?.retired_at).toBe('2026-11-08T12:00:00.000Z');

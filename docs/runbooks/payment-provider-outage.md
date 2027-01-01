@@ -3,8 +3,13 @@
 **Owner:** commerce with platform (FIX-PROD-006). **Record:** `docs/implementation/FIX-PROD-006-plan.md`,
 section 7. **Applies to:** an environment with `PAYMENT_PROVIDER=stripe`. **There is none today:** every
 environment is set to `unselected`, no live provider is connected, live keys are refused in every
-environment, and paying contractors is withheld by code (`DEPLOYED_PAYOUTS`). This guide says what the
-merged code would do. **Last drilled:** never (FIX-PROD-004). **Escalation:** the commerce on-call role;
+environment, and setting up companies, paying them and raising a hold are withheld by code
+(`PAYMENT_ENVIRONMENTS`): such a request is refused before anything is sent, also when the provider works. So a
+refused **higher hold** is no sign of an outage today: approved extra work is held with a new hold instead
+(G-HO-013-H5-2). Production refuses to
+start with a provider at all. This guide says what the merged code would do. **Last drilled:** never (FIX-PROD-004).
+**Rehearsed:** locally and in CI with a stand-in for the provider (drills 12 to 16 of
+`docs/implementation/FIX-PROD-004-plan.md`). **Escalation:** the commerce on-call role;
 person not named (FD-15, OD-W11-09).
 
 Steps marked **[owner]** need the owner's approval before they are run (operating model section 6).
@@ -31,11 +36,15 @@ request again on its own.
 | --- | --- |
 | 503 `COMMERCE_PAYMENT_ENTRY_UNAVAILABLE`; log `commerce: a payment entry was not made` | the card form could not be opened; no money moved |
 | Open item `PROVIDER_NOT_APPLIED` | the provider did not take the request: it was too busy (429), it could not be reached, or it refused |
-| Open item `PROVIDER_OUTCOME_UNKNOWN` | **nobody knows** whether the money moved: a timeout, a connection lost after sending, or an answer Fixora cannot read |
+| Open item `PROVIDER_OUTCOME_UNKNOWN` | **nobody knows** whether the money moved: a timeout, a connection lost after sending, an answer Fixora cannot read, or a wrong or withdrawn key ("First five minutes", step 1) |
 | Open item `PROVIDER_CALL_NOT_SENT` | the request was held back or never went out |
-| Log `commerce: a bound status read did not settle the call` (or `the payout call`) with `error_code` | the provider could not be asked either. A lasting `PROVIDER_REJECTED` points at a wrong or withdrawn key |
+| Open items `PAYEE_NOT_READY`, one for each company, of many companies within minutes | a wrong or withdrawn key, or an outage longer than the 15 minutes an answer about a company's account counts: no new card hold is made and no payout is sent. **Do not chase each company:** settle the key or the outage first ("First five minutes"), then close the items. An item of one company alone is about that company's account |
+| Log `commerce: a bound status read did not settle the call` (or `the payout call`) with `error_code` | the provider could not be asked either. A wrong or withdrawn key shows here as `PROVIDER_OUTCOME_UNKNOWN`, as an outage does: a `commerce-staff-provider-reads` record with `PROVIDER_REJECTED` points at the key. No record: press **Check with the provider** once; an older record: check its time |
 | Log `commerce reconcile-payments: intents were not advanced`, `commerce reconcile-provider-facts: facts or calls await a person` | the jobs that look after unfinished requests found some they could not finish |
-| Operations app, Job failures: a `commerce-check-...` record | a check of the worker failed for two hours or more. See "A check that keeps failing" below |
+| Operations app, Job failures: `commerce-check-report-arrival`, code `PAYMENT_REPORTS_MISSING` | the check works, and an expected report did not come: the provider accepted a hold, a charge, a refund or a payout, and no report at all was accepted since. It appears 60 minutes after the provider's answer (`PAYMENT_REPORT_WAIT_MINUTES`). "The reports are refused or stay away" below |
+| Operations app, Job failures: `commerce-refused-reports`, code `PAYMENT_REPORTS_REFUSED` | Fixora refused a report that was correctly signed, because of its content. It appears at the first one. The same section below |
+| Operations app, Job failures: any other `commerce-check-...` record | a check of the worker failed for two hours or more. See "A check that keeps failing" below |
+| The HTTP log of `fixora-api`, at `/webhooks/payments/stripe`: 401 `WEBHOOK_SIGNATURE_INVALID` or 400 `WEBHOOK_PAYLOAD_INVALID`; at the provider, failed deliveries to that address | Fixora refuses the provider's reports. 401: the webhook secret is wrong; a single one can also be a stranger who tries the address. 400: the signature was right and the content was not, for example another API version ("The reports are refused or stay away" below) |
 | `commerce.commands{operation,result,error_code}` | the command counter (`debug` log only until a vendor is chosen) |
 | The provider's public status page | provider |
 | Alert | **none yet**: the Job failures record is on a screen and sends no message (PAY-OUT-3 below) |
@@ -44,8 +53,12 @@ Staff see the open items on the payment pages of the Operations app (`listReconc
 
 ## First five minutes
 
-1. Is it the provider (status page, every request failing) or Fixora (one payment, or
-   `PROVIDER_REJECTED` everywhere)?
+1. Is it the provider (its status page says so, every request fails), one payment, or the key? **A wrong
+   or withdrawn key also makes every request fail as unclear**, exactly as an outage does. If the status
+   page is fine, press **Check with the provider** on a payment. Then look in the Operations app, Job
+   failures, for `commerce-staff-provider-reads` with `PROVIDER_REJECTED`: it points at the key (step 2 of
+   "Steps"). The worker's own checks do not open this record, so without that press its absence
+   proves nothing. An older record: check its time.
 2. Check that `/health/ready` is 200 and that `fixora-worker` runs: its jobs find the unfinished requests.
 3. Note the UTC start time.
 4. Tell the staff who handle payments the one rule above. Close no item yet: closing one can let staff
@@ -73,13 +86,73 @@ Staff see the open items on the payment pages of the Operations app (`listReconc
 | What was asked | The provider did not take it | Nobody knows |
 | --- | --- | --- |
 | Card form | The homeowner tries again | The homeowner tries again. If their customer record at the provider is unclear, the answer is `COMMERCE_PAYMENT_ENTRY_HELD`: tell the commerce lead |
-| Hold | The payment ends and the homeowner may enter a card again. After two such holds on one booking, staff look first and close the items | Ask the provider for the answer (`reconcilePayment`, `READ`), then confirm it (`CONFIRM`) |
-| Higher hold, charge, refund | `READ` sends the same request again under the same number. If the provider refused it for good, `READ` sends nothing: a charge can be tried again (`retryDeclinedCapture`), a refund or higher hold asked for again. A higher hold or charge is not sent once the job is cancelled or closed | `READ`, then `CONFIRM`. `READ` does not send an unclear request again |
+| Hold | The payment ends and the homeowner may enter a card again. After two such holds on one booking, staff look first and close the items | Ask the provider for the answer (`reconcilePayment`, `READ`), then confirm it (`CONFIRM`). It shows nothing: step 6 |
+| Higher hold, charge, refund | `SEND_AGAIN` sends it again under the same number, within 23 hours of the first try. A refund not by whoever closed an item about a dispute of the payment. `READ` only asks. If the provider refused it for good, nothing is sent: a charge can be tried again (`retryDeclinedCapture`), a higher hold asked for again, and a refund too once it was checked (below). A higher hold or charge is not sent once the job is cancelled or closed | `READ`, then `CONFIRM`. An unclear request is never sent again. It shows nothing: step 6 |
 | Payout | A second staff member may send the same payout again within 23 hours of the first request (`repeatPayoutRelease`). See `payment-dispute-item.md` | `reconcilePayout`, `READ`, then `CONFIRM`. Never pay the contractor another way |
 
-5. **`READ` finds nothing:** the item stays open. "Not found" does not prove that nothing happened. Look at
-   the provider and tell the commerce lead.
-6. **A long outage and card holds:** a hold ends 7 days after it was made, and raising it does not
+5. **A further refund** (`refundPayment`, `retryDeclinedRefund`) waits until every earlier one that was sent and is not recorded as paid was
+   checked (`EARLIER_REFUND_NOT_CHECKED`): press "Check with the provider" at that refund. It goes through when the
+   provider shows that nothing was paid. If the outcome was ever unclear, another person than the one who checked
+   asks for it (`SECOND_PERSON_NEEDED`). If the provider's list of refunds does not match Fixora's, an item
+   opens: do not refund, and tell the commerce lead. Once it is cleared up, press "Check with the provider"
+   again, or "Check all refunds of this payment with the provider" at a refund that is recorded as paid. When
+   the list matches, another person asks for the refund. A refund that waits because of this has an item
+   (`PROVIDER_CALL_NOT_SENT`): after the check, press "Send the refund that was not sent yet". It is sent only if another person than the one who asked for
+   it saw the list match. The look at the list is offered until two different people have seen it match.
+6. **`READ` finds nothing:** the item stays open. "Not found" does not prove that nothing happened. Look at
+   the provider and tell the commerce lead. Two cases to know:
+   - **A payout that was sent and has not arrived yet** counts as "nothing found". Read again once the
+     provider shows it as paid.
+   - **The provider never got the request** (for example an error page answered in its place). Two people end
+     it. 23 hours after the first try, one person presses "Check with the provider". If the page then says that
+     the request never arrived, **another** person confirms it with a reason (`CONFIRM_NOT_TAKEN`). No money
+     moves. After a card hold the homeowner can enter a card again; a higher hold, a charge or a refund can be
+     asked for again. If the page says that the hold of a higher hold is gone, the payment ends and the homeowner
+     enters a card again. A charge or refund that was ended is still owed: an item says so until it is asked for again. A refund is asked for again by another person than the one who confirmed it; the one who pressed the check may. Close the item of such a refund only if the customer is not owed the money any more. `TOO_EARLY`: wait until the time shown on the page and check again.
+     `REPORT_DISAGREES`: something said that the money moved. Do not go on; tell the commerce lead.
+   - **A refund that the provider paid with another amount, or about which two answers disagree.** One person
+     presses "Check with the provider". The page then shows the amount the provider gave back, and **another**
+     person confirms it. That amount counts from then on. If the customer should get more, ask for a further
+     refund afterwards. Nobody types the amount. Never confirm it only because it is close to what was asked:
+     look at the payment at the provider first.
+     If the page shows no amount to confirm although the provider gave back the whole charge, Fixora cannot
+     record that yet: leave the item open and tell the commerce lead.
+   - **"Another refund gave this money back"** beside a refund that did not go through: nothing is owed for it.
+     Close its item. It cannot be sent again (`REFUND_COVERED`).
+   - **"A refund that was recorded as paid may have failed".** The homeowner reads that Fixora is checking it. One
+     person presses "Check with the provider" at that refund. If the page then says that it failed, **another**
+     person confirms that. No money moves: the refund counts as not paid, it is owed again, and it can be asked for
+     again. If the provider shows it as paid, close the item. If the provider shows it as still on its way, wait and
+     check again. Before that the item cannot be closed (`CONFIRMATION_WAITING`), and no other refund of the payment
+     is sent.
+   - **A refund that Fixora never asked for**, for example one that somebody made by hand at the provider. One
+     person presses "Check with the provider" at a refund that did not go through, or "Check all refunds of this
+     payment with the provider". The page then shows the refund, and **another** person records it. No money moves.
+     Look at the payment at the provider first. Fixora cannot know who made the refund: whoever did leaves the
+     confirmation to a colleague. Afterwards check the list again before a further refund. If the server refuses it
+     because it is more than was charged, or the whole charge at once, leave the item open and tell the commerce
+     lead. If the provider reports later that such a refund failed, the payment gets an item again and no further
+     refund goes out. Check the list again. When it shows the refund as paid, close the item. When it shows it as
+     failed, the page offers "Take back the record of a refund that failed": **another** person than the one who
+     checked and the one who recorded it confirms that. No money moves. What the refund stood in for is owed again and
+     has an item. Close the alert and check the list once more. **The provider can refuse every later refund of that
+     charge** (seen in the test account on 2026-12-30, live not proven). Then do not ask again and again: give the
+     money back another way that the commerce lead approved, and write it down at the refund that is owed ("Write
+     down that Fixora gave the money back another way"); **another** person confirms it (G-COM-005-40). Until the
+     record is taken back, do neither: the failed one goes on counting, and the payment stays held all the same. If
+     the refund is only missing from the list, that proves nothing: tell the commerce lead. The same if the provider
+     shows it as paid once more after its record was taken back: nothing in the app ends that.
+     Do not make refunds by hand at the provider: they skip the checks of Fixora.
+   - **The customer got both**, a refund made by hand that is recorded, and money another way (G-COM-005-47): check
+     the list again first. Then a person other than the one who checked writes the payment down at the refund that
+     did not go through, and another one confirms it. Do this only if you are sure that these are two payments. The
+     refund made by hand then counts for other money that is owed on this payment, if there is any.
+   - **"A refund did not go through, and a newer refund counts in its place"**: the newer one is on its way, or owed itself. If somebody
+     closes the newer one as not owed, the earlier one is owed again and gets an item. Close that one as well only
+     if the customer is owed nothing at all.
+   - **"Another refund gave back a part"**: ask for a new refund of the amount that the page names. All of it is
+     not sent again (`REFUND_PARTLY_COVERED`).
+7. **A long outage and card holds:** a hold ends 7 days after it was made, and raising it does not
    make it last longer. After that the job can no longer be charged on it. Look at the oldest holds first.
 
 **An item `PROVIDER_ANSWER_CONFLICT` about a customer record or a company's account** means that the
@@ -92,7 +165,39 @@ minutes after a restart: the job finds what a stopped server did not report.
 3. If the answer is `INTENT_OPEN`, neither is stored, and the homeowner or the company stays on hold. No
    command says which one is right yet: tell the commerce lead (G-COM-002-9).
 
+## The reports are refused or stay away
+
+Card holds and charges can still finish, because their answer comes back at once. Missing are the things only a
+report tells: a dispute, a late change of a refund. A payout that arrived is known late, from the daily comparison of
+the payout lists.
+
+**Which record is open?**
+
+| Record under Job failures | What it means | When it closes |
+| --- | --- | --- |
+| `commerce-refused-reports` | the signature was right and the content was not, for example another API version or a report from live mode. A stranger cannot open it | nothing was refused for 3 days, and a report was accepted in that time. So it stays open for 3 days after the last refusal, also when the repair worked. "Last failed" shows whether refusals go on |
+| `commerce-check-report-arrival` alone | most likely the secret is wrong, or the address at the provider is missing or switched off, or `fixora-api` fails while it takes them | at the next check after a report was accepted (about 5 minutes) |
+| None | no proof that all is well: a quiet time without payments opens nothing, and one kind of report can be missing while others arrive | |
+
+A report with a wrong signature opens no record by itself, because anybody can send one. The records name no payment, and
+nobody is sent a message about them.
+
+1. Look at the deliveries at the provider. Is every one refused, or one? One alone can be a stranger. Every one: the
+   secret, or the API version. No delivery at all: the address. An error 5xx:
+   `fixora-api` itself, tell the engineering lead.
+2. **[owner]** sets the right `PAYMENT_WEBHOOK_SECRET` in the variables of `fixora-api` (not
+   `PAYMENT_PROVIDER_SECRET`, which is the key). The API version of the address must be the one in
+   `payment-webhook-resend.md`. If it is not, a new address is made at the provider. **A new address has a webhook
+   secret of its own:** set that one too, or every report is still refused. Remove the old address only after a report
+   to the new one was accepted.
+3. The provider sends a refused report again for up to 3 days by itself. For older ones, up to 15 days, use its
+   Dashboard (`payment-webhook-resend.md`). Reports refused at an old address: resend them to the new one, or look
+   them up at the provider.
+4. Before any payout is released, look at the provider for disputes of that time.
+
 ## A check that keeps failing
+
+Not for `commerce-check-report-arrival` and `commerce-refused-reports`: see "The reports are refused or stay away" above.
 
 The worker looks after unfinished payments and payouts every 5 minutes. When a check fails five counted
 times in a row, at least 30 minutes apart, one record appears under **Job failures** in the Operations app.
@@ -102,9 +207,36 @@ the check, not about one payment (only `PROVIDER_REFUSED` can come from one), an
 
 | Job type | What it means | What to do |
 | --- | --- | --- |
-| `commerce-check-provider-answers` | the provider answered no question (`PROVIDER_NOT_ANSWERING`), or refused every one (`PROVIDER_REFUSED`) | Not answering: the provider is down, steps 1 and 2 above. Refused: a wrong or withdrawn key, or one payment it refuses. When it is one payment, that payment gets its own open item after a day, and the record stays until the provider next answers a question. An answer without the fee, for a charge older than a day, does not close it: if the provider works again and the record stays, tell the engineering lead |
+| `commerce-check-provider-answers` | the provider answered no question (`PROVIDER_NOT_ANSWERING`), or refused every one (`PROVIDER_REFUSED`) | Not answering: the provider is down, or the key is wrong or withdrawn (this check cannot tell them apart; a `commerce-staff-provider-reads` record with `PROVIDER_REJECTED` points at the key), steps 1 and 2 above. Refused: a key that may not do this, or one payment it refuses. When it is one payment, that payment gets its own open item after a day, and the record stays until the provider next answers a question. An answer without the fee, for a charge older than a day, does not close it: if the provider works again and the record stays, tell the engineering lead |
 | `commerce-check-provider-reports` | the provider's reports are not worked through, or the queue does not take the job | Check Redis (`redis-unavailable.md`) and the worker, then tell the engineering lead |
+| `commerce-check-payout-lists` | no whole list of the payouts of at least one company was read for three days (`PAYOUTS_NOT_COMPARED`), so a payout the provider never reported would go unnoticed | Is the provider down, or is the step switched off here? Steps 1 and 2 above. If the other checks work and this record stays, tell the engineering lead: one company's account may be refused, or have more than 1,000 payouts in the time looked at. The record stays until a whole list of every such company was read. Which companies, and what to do when it was open for long: "Payouts that were not compared" below |
 | `commerce-check-payment-requests` | unfinished requests, or payouts that wait for their check, are not worked through | Check the database (`postgresql-unavailable.md`), then tell the engineering lead |
+| `commerce-staff-provider-reads` | the provider refused a question that somebody's request made Fixora ask (`PROVIDER_REJECTED`; a wrong key or account too, although the page then says that the answer is not known), or a step that is switched off here, such as company sign-up or payouts: nothing was asked; or it answered something Fixora cannot read (`PROVIDER_INVALID_RESPONSE`). It opens at the first one, not after five, and "Attempts" always shows 1 | Refused: ask for the same thing about another payment of another company. If that is refused too, the key is wrong or withdrawn: tell the engineering lead. If it works, only the first payment, or that company's account, is refused: look at it at the provider. Unreadable: the provider, or something between Fixora and the provider, answered in a form Fixora cannot read; tell the engineering lead. The record closes at the next question the provider answers, also one about another payment |
+
+**Payouts that were not compared.** One `commerce-check-payout-lists` record stands for all companies and does not
+name them. While one company can never be read, a second one that starts to fail changes nothing on the page. So
+as long as the record is open, the engineering lead looks once a week with this query. It only reads, and it names
+companies by Fixora's own id:
+
+```sql
+SELECT p.payee_organization_id, max(r.asked_at) AS last_request,
+       max(l.last_whole) AS last_whole_list, max(l.last_try) AS last_try
+  FROM commerce.payee_provider_references p
+ CROSS JOIN LATERAL (
+       SELECT max(c.started_at) FILTER (WHERE c.whole) AS last_whole, max(c.started_at) AS last_try
+         FROM commerce.payout_list_checks c WHERE c.payee_provider_reference_id = p.id) l
+  JOIN commerce.payout_release_intents r ON r.payee_provider_reference_id = p.id
+   AND r.asked_at > coalesce(l.last_whole, '-infinity') - interval '35 days 1 hour'
+   AND r.asked_at < now() - interval '3 days'
+ WHERE coalesce(l.last_whole, '-infinity') < now() - interval '3 days'
+ GROUP BY p.id, p.payee_organization_id
+ ORDER BY last_whole_list NULLS FIRST;
+```
+
+**Was a company not read for almost 90 days or more** (no `last_whole_list`, or one that old)? Then somebody checks
+that company's older payouts by hand at the provider, against what Fixora shows as paid to it. The list goes back
+90 days at most, and the record closes as soon as it is read again, also when something older was never looked at.
+Do not wait for the record to close: it no longer shows afterwards which company it was.
 
 The code `CHECK_OUT_OF_TIME` means that the check ran, but its time was over before it was done, every time.
 
@@ -135,5 +267,5 @@ statement is worded with counsel (OD-W11-14).
 | --- | --- |
 | PAY-OUT-1 | Who is called (FD-15, OD-W11-09) |
 | PAY-OUT-2 | Whether new bookings or jobs go on while no card can be held. Nothing stops them today |
-| PAY-OUT-3 | From when an alert is raised. OD-W11-22 sets no threshold |
+| PAY-OUT-3 | From when an alert is raised. OD-W11-22 sets no threshold. The 60 minutes before a missing report is shown are a demo value |
 | PAY-OUT-4 | What homeowners and contractors are told, and after how long (with OD-W11-14) |

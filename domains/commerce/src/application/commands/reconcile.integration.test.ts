@@ -23,12 +23,12 @@ import {
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import type { CommerceApplication } from '../../contracts/application.js';
 import {
   appRejection,
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import {
+  closeAlert,
   type Job,
   type World,
   OTHER_STAFF,
@@ -42,6 +42,7 @@ import {
   seedPayeeReference,
   seedProfile,
   usd,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
 import { applyResult } from './advance.js';
 
@@ -180,11 +181,11 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
     expect(now.intents.map((intent) => intent.resolution)).toEqual(['RECONCILIATION']);
     expect(now.state).toBe('AUTHORIZATION_PENDING');
     expect(fake.scripts.authorize.callCount).toBe(1);
-    // G-COM-005-29: no command moves this hold, so the alert that shows it cannot be closed
+    // G-COM-005-29: only two people end this, after a read, so the alert that shows it cannot be closed
     const item = now.reconciliation_items[0];
     const closing = await appRejection(
       inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
+        closeAlert(app, tx, {
           actor: person(STAFF),
           paymentId: payment.id,
           reconciliationItemId: item?.id,
@@ -221,7 +222,8 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
       resolved: false,
     });
     // P2-D3 (ADR-0021 SC-7): bound to the operation id, on the payee's recorded account, from the
-    // call record's claim time; an authorization read names no payment
+    // call record's claim time; an authorization read names no payment, and names the payer's
+    // customer record so that a request without an answer can be looked for in its list
     const sentRead = fake.sentInputs('getPaymentStatus')[0] as Record<string, unknown>;
     expect(fake.sentInputs('getPaymentStatus')).toHaveLength(1);
     expect(sentRead).toEqual({
@@ -229,6 +231,7 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
       subject: 'AUTHORIZATION',
       accountReference: `acct_${job.payeeOrganizationId.slice(0, 12)}`,
       notBefore: expect.any(Date) as unknown,
+      customerReference: expect.any(String) as unknown,
     });
     // never sent again (PC-5)
     expect(fake.scripts.authorize.callCount).toBe(1);

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:commerce:payee_setup_requested:v1",
+  "title": "fixora.commerce.payee_setup_requested payload, version 1",
+  "description": "Somebody asked for the payment setup of a contractor company, or for a new address of it: the company's administrator or a staff member (FIX-CON-013 Part 3). Appended in the transaction that records the person who asked, before the provider is called, so it says that somebody asked and not that an address was given. One identifier and one instant only: never a name, the setup address, a provider reference or a reason (Commerce specification sections 9 and 18).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["payee_organization_id", "requested_at"],
+  "properties": {
+    "payee_organization_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "requested_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

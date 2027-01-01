@@ -105,6 +105,7 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Recommendation.** A: it matches the specification's own assignment rule and limits exposure to people who decline. The period access lasts after completion is the founder's and counsel's.
 - **Placeholder until decided (fails closed).** Technician DTOs carry area-level fields only until the policy says otherwise.
 - **Founder round 20 (2026-11-24): goes to counsel with the next package; does not block the Wave 4 exit.** On synthetic test data the technician sees area only.
+- **Note, 2026-12-28 (still open, with counsel).** Recommendation A is built and off: the address of the job, from the acceptance until the work is completed, for the active technician of the live assignment only. A switch turns it on in Development and Staging, on made-up homes; Production refuses it until the answer is recorded. Name and phone are not told, because Fixora holds neither. How long a technician may look back after the completion is not chosen: today not at all. **Added to the question for counsel:** (1) when the address ends for a visit that was never started and never ended; (2) whether the technician may hand the address to an outside maps provider by opening the maps link. Plan: `docs/implementation/customer-disclosure-plan.md`.
 
 ### OD-W4-10 Cancellation, no-show and unfulfilled requests (founder with counsel)
 
@@ -113,6 +114,8 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 **Decided in part 2026-11-16 (founder, round 17): the suspended-but-assigned halves (FIX-VS-004 GAP-1 and GAP-2) and decline reasons.** GAP-1: every technician progress route (schedule, reschedule, cancel, en-route, arrived) refuses a non-ACTIVE assignee with the proof the diagnostic-brief route already uses; the frozen visit surfaces to a person through the OD-W5-02 exception path. GAP-2: one audited staff transition from ASSIGNED or SCHEDULED to MANUAL_DISPATCH (actor and reason recorded; the assignment and open offers withdrawn), after which the proven person-resolves path (`assignTechnician`) takes over; a Marketplace Fulfillment specification amendment with wording closed at the consuming plan. The two `test.fails` pins in the FIX-VS-004 suite become matrix rows when built (built by FIX-FUL-008, `docs/implementation/FIX-FUL-008-plan.md`; its open items are OD-FUL-008-01 and 02). Decline reasons stay absent for the pilot (FIX-TECH-003 hand-off H-1): a decline carries no reason until matching data needs one. Cancellation, no-show and unfulfilled-request rules remain open with counsel.
 
 **Built 2026-12-26 (G-FUL-002-1, `docs/implementation/G-FUL-002-1-plan.md`; it takes effect when its pull request merges). Recommended option, confirmed by the part-owner on 2026-12-28: once the technician is on the way, only staff can cancel.** The homeowner's cancellation of the whole request is refused once the technician is on the way, during the work and after it, as the cancellation of the visit already was. Before that it is free, as the owner answered on 2026-12-26. Until now the API allowed it at any time, so work that was done could no longer be charged. Staff end the visit with `endVisitUnderWay` (OD-FUL-008-01). **Open before the beta:** a working support contact (RG-20) and the staff screens. **Still open, with counsel:** what a cancellation costs after that moment, and no-shows.
+
+**Built 2026-12-28 (G-FUL-002-1, Q7a, `docs/implementation/G-FUL-002-1-close-before-work-plan.md`; it takes effect when its pull request merges). Recommended option taken under the part-owner's standing instruction; the owner may overrule it.** Staff may close a job before its work starts: when the homeowner asked them to, or when they could not reach the homeowner. Each try is recorded, the reason comes from a fixed list, the homeowner is told, and nothing is charged. **Open for the owners: how many tries, and how many hours after the first one.** No number is decided and none is in the code; until a version is approved, "could not reach" closes nothing.
 
 **Decided in part 2026-12-26 (a part-owner, answer 5 of the owner record of that day): a homeowner cancels free until the technician is on the way.** The server already refuses the cancellation of a visit from "on the way" on, and nothing is charged; the screen now says so (G-HO-009-1, `docs/implementation/G-HO-009-1-plan.md`). **Still open, with counsel:** what a cancellation costs from "on the way" on. (Who may cancel then was confirmed on 2026-12-28: only staff.) Two facts, as they were on 2026-12-26, for that answer: (1) the API lets the requester cancel the whole request after the technician set out, and after the work, while the visit keeps its state; no screen offers it, and the branch `req/request-cancel-after-setting-out` refuses it from "on the way" on; (2) no screen lets a homeowner end the whole job before that point either, only a visit.
 
@@ -271,6 +274,18 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 ### G-SUP-006-1 A mistyped trade or skill code cannot be corrected (lead item; raised by the FIX-SUP-006 review, m5)
 
 **Not a founder decision; recorded so it is not forgotten.** Trades and skills have no update and no delete by design (a renamed trade is a new code, and matching, zones and skills point at the rows). A code typed wrong on Staging or Production therefore stays and is shown in the contractor's trade options. **Now:** the staff-script and run-sheet runbooks say to read `listTradesWithSkills` first, use `--dry-run`, and type `HVAC`, `PLUMBING`, `ELECTRICAL` (and the `_SERVICE` skills) exactly. **Remedy:** a retire flag (hidden from new choices, kept for history) with the Wave 8 trade screen, FIX-MGMT-003.
+
+### G-FUL-002-2 Independence in manual dispatch (lead item, engineering)
+
+**Not a founder decision.** Area: manual dispatch. Closed by the pull request that adds this entry, once it is merged: `AssignTechnician` and `ListTechniciansForRequest` apply the company part of the rule of G-FUL-002-1.
+
+### G-FUL-002-3 Independence in staff dispatch, completed (lead item, engineering)
+
+**Not a founder decision.** Area: manual dispatch and takeover. Closed by the pull request that adds this entry, once it is merged: `AssignTechnician` and `TakeOverServiceRequest` apply the whole rule of G-FUL-002-1, also for the people behind an approved manual action.
+
+### G-FUL-002-4 Independence in staff dispatch, the reach of the rule (lead item, engineering)
+
+**Open; not a founder decision.** Area: takeover. Not part of G-FUL-002-3. The detail is with the engineering lead.
 
 ### G-TECH-020-1 Technician times are shown in UTC only (lead item, contract; raised by the FIX-TECH-020 plan, D-11)
 

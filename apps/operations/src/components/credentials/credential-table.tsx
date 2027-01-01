@@ -1,13 +1,14 @@
 'use client';
 
 import type { SupplyCredentialResponse } from '@fixora/api-client';
+import { CopyButton, dayText } from '@fixora/staff-shell';
 
 import { credentialOffer, evidenceOffered } from '../../lib/credentials/offer';
 import type { CredentialRefusal } from '../../lib/credentials/refusals';
 import { CredentialEvidence } from './credential-evidence';
 import { CredentialDecision, type DecisionContext } from './decision-forms';
 import { CREDENTIAL_KIND, CREDENTIAL_STATUS, CREDENTIAL_TONE } from './labels';
-import { Coded, When } from '../blocks';
+import { Coded, Fact } from '../blocks';
 
 /**
  * The credentials of a technician or of a company with the audited document read and the decisions
@@ -48,18 +49,30 @@ export function CredentialTable({
                 </span>
               </p>
               <p className="row-note">
+                {/* a day, kept as its midnight in UTC: no time of day, and the same day in every zone */}
                 Expires{' '}
-                {credential.expires_at === null ? (
-                  'not stated'
-                ) : (
-                  <When iso={credential.expires_at} />
-                )}
+                {credential.expires_at === null
+                  ? 'not stated'
+                  : dayText(credential.expires_at, 'UTC')}
                 {credential.decision_reason_code === null ? null : (
                   <>
                     ; decision reason <Coded code={credential.decision_reason_code} />
                   </>
                 )}
               </p>
+              {/* what a manual action on a case asks for (G-OPS-006-2) */}
+              <details className="support">
+                <summary>Reference and version</summary>
+                <dl className="facts">
+                  <Fact label="Credential reference">
+                    <code>{credential.id}</code>
+                  </Fact>
+                  <Fact label="Credential version">{credential.version}</Fact>
+                </dl>
+                <p>
+                  <CopyButton text={credential.id} name="credential reference" />
+                </p>
+              </details>
               {evidenceOffered(credential.status) ? (
                 <CredentialEvidence
                   credentialId={credential.id}

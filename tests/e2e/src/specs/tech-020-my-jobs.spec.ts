@@ -279,7 +279,9 @@ test.describe.serial('FIX-TECH-020 My jobs and Set the visit time on the real se
     await expect(page).toHaveURL(new RegExp(`/schedule/${appointmentId}$`));
     await expect(page.getByTestId('appointment-state')).toHaveText('Confirmed.');
     await expect(page.getByTestId('appointment-zone')).toHaveText(`Central Time (${ZONE})`);
-    await expect(page.getByTestId('en-route')).toBeVisible();
+    // G-FUL-007-1: the visit is days ahead, so "on the way" is not offered yet
+    await expect(page.getByTestId('appointment-actions')).toBeVisible();
+    await expect(page.getByTestId('en-route')).toHaveCount(0);
     expect(await shownWords(page)).toEqual(await serverWords(technician, appointmentId));
 
     // My jobs now links the appointment, and no longer offers the form

@@ -291,7 +291,7 @@ describe('FIX-TECH-018 source scans', () => {
     // every screen file (components and pages); a file not listed holds NO form control, and a
     // listed file holds exactly the controls named (tag, type, id, name as written)
     const ALLOWED: Readonly<Record<string, readonly string[]>> = {
-      // FIX-TECH-004: rescheduling (a new window, typed in UTC) and the cancel reason
+      // FIX-TECH-004: rescheduling (a new window, typed in the zone of this device) and the cancel reason
       'components/appointment-detail.tsx': [
         'input type="datetime-local" id="new-start" name=-',
         'input type="datetime-local" id="new-end" name=-',
@@ -318,6 +318,8 @@ describe('FIX-TECH-018 source scans', () => {
         'input type="radio" id="part-equipment-none" name="part-equipment"',
         'input type="radio" id={id} name="part-equipment"',
       ],
+      // FIX-TECH-023: a photo of a label (one drawn control: the camera, and the library)
+      'components/label-photo/label-photo.tsx': ['input type="file" id=- name=-'],
       // FIX-TECH-022: the task's words
       'components/tasks.tsx': ['textarea type=- id={id} name=-'],
       // FIX-TECH-021: the technician's price entry

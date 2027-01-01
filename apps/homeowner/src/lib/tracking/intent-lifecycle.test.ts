@@ -60,6 +60,19 @@ describe('the reschedule and cancel intent lifecycle (FIX-HO-009 D5)', () => {
       expect(book.intentFor('cancel', 's'), String(status)).toBeUndefined();
     }
   });
+  it('a refusal after a try that may have been carried out keeps the key', () => {
+    const book = createIntentBook();
+    const after = { ...failed(403, 3), unclear: true } as CommandOutcome<unknown>;
+    settleIntent(book, 'cancel', 's', after);
+    expect(book.intentFor('cancel', 's')?.idempotencyKey).toBe('key-3');
+  });
+  it('a refused cancel does not drop the key of a reschedule without an answer', () => {
+    const book = createIntentBook();
+    settleIntent(book, 'reschedule', 'a', failed(503, 6));
+    settleIntent(book, 'cancel', 'a', failed(422, 7));
+    expect(book.intentFor('reschedule', 'a')?.idempotencyKey).toBe('key-6');
+    expect(book.intentFor('cancel', 'a')).toBeUndefined();
+  });
   it('a success resolves it', () => {
     const book = createIntentBook();
     settleIntent(book, 'cancel', 's', failed(503, 4));

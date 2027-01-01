@@ -36,6 +36,7 @@ import { type CommerceRuntime, handOver } from './runtime.js';
  *   what a staff check allowed (G-COM-005-5);
  * - one more dispute of a payment already `DISPUTED` is recorded beside the first (G-COM-005-5): the
  *   payment keeps its state, and the new dispute has its own events and items;
+ * - of a charge that two people took into the record, one is recorded after a part refund too (G-COM-005-16);
  * - what the rules refuse (the payment is neither `CAPTURED` nor `DISPUTED`, the amount exceeds the
  *   capture, another outcome for a resolved dispute, a fact that needs a person) opens one `PROVIDER_FACT_REFUSED` item, and nothing moves.
  *
@@ -197,7 +198,9 @@ export async function applyDisputeFact(
         ...thisReport,
         id: context.providerEventId,
         providerReference: reference,
+        amount: null,
         recorded: true,
+        confirmed: true,
         itemOpen: false,
         receivedAt: context.receivedAt,
       };
@@ -225,6 +228,7 @@ export async function applyDisputeFact(
         providerReference: reference,
         fact: evidence,
         appliedAt: runtime.clock(),
+        recordedCharge: (await runtime.keptHolds.recordedChargeJob(tx, payment.id)) !== null,
       });
     } catch (error) {
       if (isWriteConflict(error)) throw error;

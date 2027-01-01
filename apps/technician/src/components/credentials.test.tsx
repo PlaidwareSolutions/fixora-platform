@@ -27,6 +27,18 @@ const answer = (v: CredentialStatusView) => renderToStaticMarkup(<EligibilityAns
 const list = (v: CredentialStatusView) =>
   renderToStaticMarkup(<CredentialList view={v} headingId="l" />);
 
+describe('while the answer is read again', () => {
+  const checking = (v: CredentialStatusView) =>
+    renderToStaticMarkup(<EligibilityAnswer view={v} checking />);
+  it('does not repeat a "Yes", and marks a "No" as being checked', () => {
+    expect(checking(view())).toContain('Checking...');
+    expect(checking(view())).not.toContain('Yes');
+    const no = checking(view({ eligible: false, reasons: ['ELIGIBILITY_BLOCKED'] }));
+    expect(no).toContain('No, Fixora says not now.');
+    expect(no).toContain('Checking...');
+  });
+});
+
 describe('the alerts (FIX-TECH-014 AC-1, D-4, D-9)', () => {
   it('nothing at all when the server states none: no heading, no empty list, no "all clear"', () => {
     expect(alerts(view())).toBe('');
@@ -98,7 +110,7 @@ describe('the eligibility answer (D-6)', () => {
 });
 
 describe('the credential list', () => {
-  it('each credential with its kind, code, status words and the expiry day; no document', () => {
+  it('each credential with its kind, code, status words and the expiry as its day, the same in every zone; no document', () => {
     const out = list(
       view({
         credentials: [
@@ -110,7 +122,7 @@ describe('the credential list', () => {
     expect(out.match(/data-testid="credential-row"/g)).toHaveLength(2);
     expect(out).toContain('Licence');
     expect(out).toContain('>Not accepted<');
-    expect(out).toContain('expiry date Jan 5, 2030');
+    expect(out).toContain('expiry date Jan 5, 2030<');
     expect(out.match(/credential-expiry/g)).toHaveLength(1);
     expect(out).not.toMatch(/href|<a |<img/);
   });

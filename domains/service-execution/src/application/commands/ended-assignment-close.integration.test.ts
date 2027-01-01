@@ -445,6 +445,24 @@ describe('OD-SVC-003-02: the staff close of a work order stranded after its assi
     expect(await state(s)).toBe('CANCELLED');
   });
 
+  test('G-OPS-006-4: nor does somebody with a tie to the job propose or approve the close', async () => {
+    fresh();
+    const s = await stranded();
+    const office = op();
+    world.memberships.set(office, [s.party.contractorId]);
+    expect(await codeOf(close(s, { actor: user(office) }))).toBe('SERVICE_ACTOR_NOT_PERMITTED');
+    for (const tied of [s.party.technicianUserId, s.party.homeownerUserId, office]) {
+      await expect(close(s, { alsoDecidedBy: [op(), tied] })).rejects.toMatchObject({
+        code: 'SERVICE_ACTOR_NOT_PERMITTED',
+      });
+    }
+    // a member of another company is independent of this job
+    const elsewhere = op();
+    world.memberships.set(elsewhere, [op()]);
+    const closed = await close(s, { alsoDecidedBy: [op(), elsewhere] });
+    expect((closed.data.work_order as { state: string }).state).toBe('CANCELLED');
+  });
+
   test('no reason list configured (production today): the list says so, every close is refused, nothing written; a code not on a list is refused the same way', async () => {
     fresh();
     const s = await stranded();

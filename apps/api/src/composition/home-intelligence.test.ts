@@ -60,7 +60,8 @@ describe('composeHomeIntelligence', () => {
     // FIX-HOME-008 adds listServiceHistory (its route is FIX-HO-015 listServiceHistory); FIX-HOME-009
     // adds listWarranties and listMaintenanceRecords
     // FIX-SVC-008 adds listEquipmentForTechnician (D-11)
-    expect(Object.keys(application.queries)).toHaveLength(15);
+    // OD-W4-09 adds getServiceAddressForTechnician
+    expect(Object.keys(application.queries)).toHaveLength(16);
     expect(() => composeHomeIntelligence(undefined as never)).toThrow(TypeError);
     // FIX-HOME-004 D5: a composition without an outbox cannot drop events silently
     expect(() =>

@@ -79,7 +79,7 @@ describe('the step offered per complaint state (D-15; AC-1)', () => {
 
   it('a stale read switches the step off', () => {
     const markup = body(complaint({ status: 'OPEN' }), { stale: true });
-    expect(markup).toMatch(/<button type="button" disabled="">Review and confirm<\/button>/);
+    expect(markup).toMatch(/<button type="button" disabled="">Review and confirm: [^<]+<\/button>/);
   });
 });
 
@@ -87,8 +87,9 @@ describe('the record and the no-consequence statements (OD-W6-15 placeholder)', 
   it('shows the subject kind, the category code and its list version; no text field', () => {
     const markup = body(complaint({ subject_kind: 'CONTRACTOR', category_code: 'FIXTURE_CODE' }));
     expect(markup).toContain('The contractor on it');
-    expect(markup).toContain('<code>FIXTURE_CODE</code>');
-    expect(markup).toContain('category list v1');
+    expect(markup).toContain('Fixture code');
+    expect(markup).toMatch(/Details for support.*<code>FIXTURE_CODE<\/code>.*Category list.*v1/s);
+    expect(markup).not.toContain('placeholder rule');
     expect(markup).not.toContain('<textarea');
   });
 

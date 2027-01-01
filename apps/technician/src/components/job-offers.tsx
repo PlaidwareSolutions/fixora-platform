@@ -29,49 +29,14 @@ import { ROUTES } from '../lib/routes';
 import { type Poller, createPoller } from '../lib/poller';
 import { copyFor } from '../lib/status-copy';
 import { isExpiredAnswer } from '../lib/use-load';
+import { clockHere, whenHere } from '../lib/time';
 import { tradeText } from '../lib/visits';
+import { deviceZone, rangeIn } from '../lib/zoned-time';
 import { StateView } from './state-view';
 
-const WHEN = new Intl.DateTimeFormat('en-US', {
-  weekday: 'short',
-  month: 'short',
-  day: 'numeric',
-  hour: 'numeric',
-  minute: '2-digit',
-  timeZoneName: 'short',
-});
-export const when = (iso: string): string => {
-  const at = new Date(iso);
-  return Number.isNaN(at.getTime()) ? iso : WHEN.format(at);
-};
-
-const DAY_AND_CLOCK = new Intl.DateTimeFormat('en-US', {
-  weekday: 'short',
-  month: 'short',
-  day: 'numeric',
-  hour: 'numeric',
-  minute: '2-digit',
-});
-const CLOCK_AND_ZONE = new Intl.DateTimeFormat('en-US', {
-  hour: 'numeric',
-  minute: '2-digit',
-  timeZoneName: 'short',
-});
-const zoneName = (at: Date): string | undefined =>
-  WHEN.formatToParts(at).find((part) => part.type === 'timeZoneName')?.value;
-
-/** An offered window: its day once when both ends are on it (and no clock change lies between). */
+/** An offered window on the clock of this device: its day once when both ends are on it. */
 export function windowText(startsAt: string, endsAt: string): string {
-  const from = new Date(startsAt);
-  const to = new Date(endsAt);
-  const oneDay =
-    !Number.isNaN(from.getTime()) &&
-    !Number.isNaN(to.getTime()) &&
-    from.toDateString() === to.toDateString() &&
-    zoneName(from) === zoneName(to);
-  return oneDay
-    ? `${DAY_AND_CLOCK.format(from)} to ${CLOCK_AND_ZONE.format(to)}`
-    : `${when(startsAt)} to ${when(endsAt)}`;
+  return rangeIn(startsAt, endsAt, deviceZone()).join(' to ');
 }
 
 /** A technician status banner: the server's status, in TECH-001's words, never a computed verdict. */
@@ -152,7 +117,7 @@ export function OfferCard({
             <dt>{phase === 'open' ? 'Open until' : 'Was open until'}</dt>
             <dd>
               <time dateTime={offer.expiresAt} data-testid="offer-expiry">
-                {when(offer.expiresAt)}
+                {whenHere(offer.expiresAt)}
               </time>
               {left === '' ? null : <span data-testid="offer-remaining"> ({left})</span>}
             </dd>
@@ -209,8 +174,6 @@ interface Polled {
   readonly refused?: boolean;
 }
 
-const CLOCK = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
-
 /** When the screen last had a good answer, the refresh, and a visible notice when the latest poll failed. */
 function Freshness({
   updatedAt,
@@ -223,11 +186,11 @@ function Freshness({
 }) {
   return (
     <div className="freshness">
-      <p data-testid="last-updated">Last updated {CLOCK.format(updatedAt)}</p>
+      <p data-testid="last-updated">Last updated {clockHere(updatedAt)}</p>
       {refresh}
       {failedAt === null ? null : (
         <p className="notice" role="status" data-testid="refresh-failed">
-          Could not refresh at {CLOCK.format(failedAt)}. Showing the last answer.
+          Could not refresh at {clockHere(failedAt)}. Showing the last answer.
         </p>
       )}
     </div>

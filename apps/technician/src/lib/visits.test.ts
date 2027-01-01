@@ -1,5 +1,5 @@
 import type { ApiResult } from '@fixora/api-client';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AppointmentView } from './appointments';
 import { calendarFile } from './calendar-file';
@@ -14,7 +14,7 @@ import {
   stillBooked,
   visitsOf,
 } from './visits';
-import { UTC_ZONE } from './zoned-time';
+import { deviceZone } from './zoned-time';
 
 const WINDOW = { startsAt: '2030-01-06T02:00:00Z', endsAt: '2030-01-06T04:00:00Z' };
 const appointment = (id: string, over: Partial<AppointmentView> = {}): AppointmentView => ({
@@ -63,6 +63,9 @@ const failed = (status: number, code = 'UNAVAILABLE'): ApiResult<JobsAnswer> => 
 });
 
 describe('visits for the schedule and the calendar', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
   it('a visit takes trade, ZIP and zone from the job of its request, and only from that one', () => {
     const [first, second] = joinVisits(
       [appointment('a1'), appointment('a2', { requestId: 'other' })],
@@ -71,7 +74,7 @@ describe('visits for the schedule and the calendar', () => {
     expect(first).toMatchObject({ tradeCode: 'WATER_HEATER', postalCode: '77406' });
     expect(first?.zone.id).toBe('America/Chicago');
     expect(second).toMatchObject({ tradeCode: null, postalCode: null });
-    expect(second?.zone.id).toBe('UTC');
+    expect(second?.zone).toBe(deviceZone());
   });
   it('a moved visit, a new appointment of the same request, keeps its zone and its calendar entry', () => {
     const before = bookedVisits(joinVisits([appointment('a1')], [job('a1')]))[0];
@@ -83,6 +86,8 @@ describe('visits for the schedule and the calendar', () => {
     expect(next.sequence).toBeGreaterThan(old.sequence);
   });
   it('a visit is on the day of its own area: 02:00 UTC is the evening before in Texas', () => {
+    // the other visit states no zone: it is on the day of this device
+    vi.stubEnv('TZ', 'UTC');
     const joined = joinVisits(
       [appointment('a1'), appointment('a2', { requestId: 'other' })],
       [job('a1')],
@@ -145,7 +150,7 @@ describe('visits for the schedule and the calendar', () => {
     expect(visitsOf(mine, NO_JOBS_YET).visits).toHaveLength(1);
     expect(visitsOf(mine, nextJobs(NO_JOBS_YET, failed(503)))).toMatchObject({
       jobs: 'failed',
-      zone: UTC_ZONE,
+      zone: deviceZone(),
     });
     const good = nextJobs(NO_JOBS_YET, listed(job('a1')));
     expect(visitsOf(mine, good).jobs).toBe('read');
@@ -161,8 +166,12 @@ describe('visits for the schedule and the calendar', () => {
     const refused = nextJobs(good, ok({ kind: 'refused' }));
     expect(refused).toEqual({ jobs: undefined, read: 'refused' });
     const shown = visitsOf(mine, refused);
-    expect(shown).toMatchObject({ jobs: 'refused', zone: UTC_ZONE });
-    expect(shown.visits[0]).toMatchObject({ tradeCode: null, postalCode: null, zone: UTC_ZONE });
+    expect(shown).toMatchObject({ jobs: 'refused', zone: deviceZone() });
+    expect(shown.visits[0]).toMatchObject({
+      tradeCode: null,
+      postalCode: null,
+      zone: deviceZone(),
+    });
     expect(nextJobs(refused, failed(503)).jobs).toBeUndefined();
     expect(nextJobs(refused, listed(job('a1'))).read).toBe('read');
     // an account the server no longer knows, or restricts, is a refusal as well

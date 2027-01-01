@@ -1,6 +1,7 @@
 import type { ApiClient, ApiResult, CommandOutcome, Intent } from '@fixora/api-client';
 
 import type { ViewState } from '../../components/state-view';
+import { stateToSay } from '../commands';
 import { type InboxItem, type ReadAnswer, parseReadAnswer } from './read';
 
 /**
@@ -45,13 +46,13 @@ export function settleMarkRead(outcome: CommandOutcome<unknown>, item: InboxItem
     return answer === undefined ? { kind: 'unreadable' } : { kind: 'read', answer };
   }
   if (outcome.state === 'conflict') return { kind: 'conflict' };
-  return { kind: 'failed', state: outcome.state, reference: outcome.failure.correlationId };
+  return { kind: 'failed', state: stateToSay(outcome), reference: outcome.failure.correlationId };
 }
 
 export const MARK_READ_COPY = Object.freeze({
   read: 'Fixora recorded this notice as read.',
-  conflict:
-    'This notice changed before your tap reached Fixora, so nothing was recorded. This page now shows what Fixora holds.',
-  unreadable:
-    'Fixora answered in a way this app could not read. This page now shows what Fixora holds.',
+  rereading: 'A notice changed in the meantime. Reading your list again.',
+  // both are followed by what the page shows since (`withNewest`)
+  conflict: 'This notice changed before your tap reached Fixora, so nothing was recorded.',
+  unreadable: 'Fixora answered in a way this app could not read.',
 });

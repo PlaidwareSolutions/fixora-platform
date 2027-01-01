@@ -154,3 +154,44 @@ export async function signInWithEmailCode(page: Page): Promise<void> {
   await page.getByLabel('The code we emailed you').fill('123456');
   await page.getByRole('button', { name: 'Continue' }).click();
 }
+
+/**
+ * Holds the reads whose path ends so until the returned function lets them go; they are then answered
+ * as the stub says at that moment. Later reads are not held. With `POST`: the same for a command.
+ */
+export async function holdReads(
+  page: Page,
+  end: string,
+  method: 'GET' | 'POST' = 'GET',
+): Promise<() => void> {
+  const waiting: (() => void)[] = [];
+  let held = true;
+  await page.route(
+    (url) => url.pathname.endsWith(end),
+    async (route) => {
+      if (held && route.request().method() === method)
+        await new Promise<void>((resolve) => {
+          waiting.push(resolve);
+        });
+      await route.fallback();
+    },
+  );
+  return () => {
+    held = false;
+    for (const go of waiting) go();
+  };
+}
+
+/**
+ * Makes the access check of the layout fail as it starts, after the sign-in page is drawn: nothing below
+ * the layout can answer for that, so `global-error.tsx` replaces the whole page.
+ */
+export async function breakTheLayout(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const real = document.addEventListener.bind(document);
+    document.addEventListener = (type: string, listener: EventListener, options?: unknown) => {
+      if (type === 'visibilitychange') throw new Error('the layout cannot be drawn');
+      real(type, listener, options as AddEventListenerOptions);
+    };
+  });
+}

@@ -18,7 +18,7 @@ export type {
   StreamingApiClient,
 } from './client.js';
 export type { StatusStream, StatusStreamEnd, StatusStreamEvent } from './stream.js';
-export { runCommand } from './command.js';
+export { mayBeCarriedOut, runCommand } from './command.js';
 export type { CommandOutcome, RunCommandOptions } from './command.js';
 export {
   CLIENT_STATES,

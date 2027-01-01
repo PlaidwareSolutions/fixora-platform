@@ -7,7 +7,9 @@ const T = {
   id: '0a1b2c3d-1111-4111-8111-111111111111',
   contractor_id: '22222222-2222-4222-8222-222222222222',
   status: 'DOCUMENTS_PENDING',
-  status_changed_at: '2026-11-01T10:00:00.000Z',
+  created_at: '2026-10-28T18:00:00.000Z',
+  profile_started_at: '2026-10-30T18:00:00.000Z',
+  status_changed_at: '2026-11-01T18:00:00.000Z',
   version: 3,
   service_profile_approved: false,
 } as const;
@@ -20,12 +22,33 @@ describe('the roster views (FIX-CON-003)', () => {
       />,
     );
     expect(markup).toContain('href="/technicians/0a1b2c3d-1111-4111-8111-111111111111"');
-    expect(markup).toContain('Technician 0a1b2c3d');
+    // two people who started on one day are told apart by the code
+    expect(markup).toContain('Profile started Oct 30, 2026 <span class="ref">0a1b2c3d</span>');
+    expect(markup).toContain('Profile started Oct 30, 2026 <span class="ref">9f8e7d6c</span>');
     expect(markup).toContain('data-status="DOCUMENTS_PENDING"');
     expect(markup).toContain('Documents pending');
     expect(markup).toContain('Active');
-    expect(markup).toContain('since Nov 1, 2026');
+    expect(markup).toContain('This status since Nov 1, 2026');
     expect(markup.match(/data-testid="roster-row"/g)).toHaveLength(2);
+  });
+
+  it('says the day of an invitation only of a place, never of a person', () => {
+    const list = (technician: object) =>
+      renderToStaticMarkup(<RosterList technicians={[{ ...T, ...technician }]} />);
+    // the person who starts first takes the oldest place: its day is not the day they were invited
+    expect(list({})).not.toContain('Oct 28');
+    const open = list({ status: 'INVITED', profile_started_at: null });
+    expect(open).toContain('Open place, made Oct 28, 2026 <span class="ref">0a1b2c3d</span>');
+    expect(list({ status: 'INACTIVE', profile_started_at: null })).toContain(
+      'Unused place, made Oct 28, 2026',
+    );
+    // a record in use without a start is not an unused place
+    expect(list({ status: 'ACTIVE', profile_started_at: null })).toContain(
+      '>Technician <span class="ref">0a1b2c3d</span>',
+    );
+    // an answer from before the days
+    const older = list({ created_at: undefined, profile_started_at: undefined });
+    expect(older).toContain('>Technician <span class="ref">0a1b2c3d</span>');
   });
 
   it('shows an unknown future status as unknown, never raw', () => {
@@ -36,22 +59,24 @@ describe('the roster views (FIX-CON-003)', () => {
     expect(markup).not.toMatch(/>NEW_VALUE</);
   });
 
-  it('renders eligibility exactly as reported, with the reasons as codes', () => {
+  it('renders eligibility exactly as reported, with each reason in words', () => {
     const markup = renderToStaticMarkup(
       <EligibilityBlock
         eligibility={{
           technician_id: T.id,
           eligible: false,
-          reason_codes: ['NO_ACTIVE_POLICY'],
-          policy_name: null,
-          policy_version: null,
+          reason_codes: ['NO_ACTIVE_POLICY', 'TECHNICIAN_NOT_ACTIVE'],
+          policy_name: 'fixture.internal_policy',
+          policy_version: 7,
         }}
       />,
     );
     expect(markup).toContain('data-eligible="false"');
-    expect(markup).toContain('Not eligible');
+    expect(markup).toContain('Cannot take jobs');
     expect(markup).toContain('<li data-code="NO_ACTIVE_POLICY">No active policy</li>');
-    expect(markup).not.toContain('Checked against');
+    expect(markup).toContain('Their profile is not active.');
+    // the name and version of the rule set are internal
+    expect(markup).not.toMatch(/policy_|internal policy|version 7/i);
     // the reasons are in the open, never behind a closed line
     expect(markup).not.toContain('<details');
   });
@@ -74,11 +99,11 @@ describe('the roster views (FIX-CON-003)', () => {
         ]}
       />,
     );
-    expect(markup).toContain('Licence');
+    expect(markup).toContain('License');
     expect(markup).toContain('Verified');
     expect(markup).toContain('expires Jan 2, 2027');
     expect(renderToStaticMarkup(<CredentialList credentials={[]} />)).toContain(
-      'No credentials recorded.',
+      'No credentials yet.',
     );
   });
 });

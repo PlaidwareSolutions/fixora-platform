@@ -415,6 +415,16 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** A once the host is behind Access, with B or C if the live proof shows a need. No rate value is proposed here: a value is the owner's or set from evidence.
 - **Placeholder until decided (fails closed).** A: no limit beyond Access and the provider's; R-1 stands until the host is behind Access.
 
+### G-SEC-005-10 Access stops the certificate check of a staff host (owner; raised by the Staging run of 2026-12-29)
+
+- **Status: OPEN.** Met on Staging on 2026-12-29 and passed by hand. It is expected again at every renewal, first from about 2027-02-27.
+- **Question.** May the Access application leave one path public, `/.well-known/acme-challenge/*`, on the staff hosts, so that Railway can renew their certificates by itself?
+- **Why.** With the proxy on, Access answers the certificate authority's check and Railway's certificate fails. ADR-0015 allows named staff only, so an open path is the owner's to approve.
+- **Blocks.** Nothing today.
+- **Options.** (A) A public path override for that path only, tested on one Staging host first. (B) A dated manual step at each renewal: proxy off, retry, proxy on, gate checked again. Comparison, steps and test: `docs/runbooks/staff-edge-access.md`, "The certificate of a staff host".
+- **Engineering recommendation.** A, if the test proves it; B if it does not.
+- **Placeholder until decided (fails closed).** B: no path is open.
+
 ### G-MGMT-001-1 No permission key means "may use Management" (engineering gap; raised by the FIX-MGMT-001 plan, 2026-11-28; OD-W8-03, OD-0012-3)
 
 - **Question.** The Management gate admits a person whose effective permissions hold an entry key (ADR-0012 R19: navigation from permissions, never role names). No Management key exists. Should one be seeded?
@@ -650,6 +660,7 @@ Since 2026-12-25 inviting a `contractor_admin` needs a sign-in within 15 minutes
 - **Gap.** `scripts/staff/staff-call.mjs` writes, for every call, the SHA-256 of the request body to the operator's local record, unsalted. The bodies of `revealUserContactDetails` (a free-text reason, founder round 33) and `findUsersByEmail` (an email address) could be recovered from such a hash. Today the script refuses both operations (non-idempotent POSTs; its own test names them closed), so nothing is hashed yet; the gap is what opening the script to them would create.
 - **Remedy.** Before the script is ever opened to these two operations, write `body_sha256` as `null` for them, or use a keyed HMAC instead of a plain hash.
 - **Placeholder (as built).** Not fixed in FIX-ID-009; the script stays closed to both (`scripts/staff/staff-call.test.mjs`, adopted under the owner's standing rule of 2026-11-30; the owner may reopen). As built the reveal has no caller: no Operations or Management screen calls it.
+- **Correction, 2026-12-29.** The last sentence is out of date. Management's page of one account now calls the reveal (`RevealForm`, FIX-MGMT-012), with a reason and a recent sign-in. No Operations screen does. The gap itself is unchanged: the staff script stays closed to both operations.
 
 ### G-ID-009-3 A staff-kind role reaches six non-staff Supply routes without a staff session (engineering, security; owner: lead; resolve before any real operations-agent account is created; raised by the FIX-ID-009 review, 2026-11-30)
 
@@ -660,6 +671,16 @@ Since 2026-12-25 inviting a `contractor_admin` needs a sign-in within 15 minutes
 - **Placeholder (as built).** Not fixed in FIX-ID-009.
 
 **Resolved 2026-12-01 (lead; the gap was already closed on `main` when it was registered, now proved and pinned).** The second remedy option, a server rule that refuses a grant held through a staff-kind role unless the caller holds a staff session, has been in force since FIX-SEC-004 hand-off H-S1 (ADR-0014 note of 2026-11-09): the Customer & Identity `Authorizer` names the grant that allowed (`allowedBy`), and on an organization-typed key such as `technician.read` or `technician.eligibility.read` a platform-scope `ops_agent` or `platform_admin` grant is named as a staff grant (`organizationDecision`, R17 (b); the company's own partner grant is named first); the API pipeline wraps every authoriser in `enforceStaffGrantStrength` (`apps/api/src/http/pipeline.ts`), which refuses such an allow with `AUTH_MULTI_FACTOR_REQUIRED` or `AUTH_SESSION_TOO_OLD` unless the session shows two factor kinds and is under eight hours old, on any route, staff route or not. The FIX-ID-009 review read the staff rule from the route list (`/manage`, `staff-routes.txt`) and missed the grant rule. Evidence: `apps/api/src/staff-grant-supply-reads.integration.test.ts` (real pipeline, migrated seeds, real authoriser): for `ops_agent` and `platform_admin`, each of the six reads, in two companies, answers 401 `AUTH_MULTI_FACTOR_REQUIRED` on a one-factor session, 401 `AUTH_SESSION_TOO_OLD` on a session over eight hours old (and on a 29-day partner-style session), and 200 on a staff session; a company administrator keeps reading its own technicians on a one-factor 29-day session; an operations agent who also administers company A reads A as its administrator and is refused in company B without the staff session; and, from the seeds, a principal holding only `ops_agent` (or only `platform_admin`) is allowed nothing on a weak session on any key the role holds, while every allow on a staff session names a staff grant, so a later non-staff route on a staff-held key is covered without a change. A real operations agent also keeps the homeowner role every registration assigns (OD-ID-002-03); on a key that role holds too (no resource type, for example `property.list`) the agent is allowed through the homeowner grant on an ordinary session, as any homeowner is, by design (H-S1: a staff member's own capability never counts as staff authority), and gains nothing by holding the staff role. Breaking the rule by hand (`requireStaffGrantStrength` made a no-op) fails five of the file's seven tests. No staff-route twins were added: none is needed for the rule, and the Operations workbench keeps calling the existing reads. Creating a real `ops_agent` account is no longer blocked by this gap (it still needs the owner-approved staff process, `docs/runbooks/staff-script.md`). The entry is kept as the record.
+
+### G-ID-009-4 Staff have no way to reach a homeowner about a request (engineering, with owner and counsel wording; raised 2026-12-29)
+
+- **Gap.** A request that waits for a person may need the homeowner's answer. No app collects a contact address, no phone number is held (OD-W7-03), and the dispatch page names no person.
+- **Remedy, step 1 (planned).** A fixed question on the homeowner's own request page, asked by staff and answered there: `docs/implementation/G-ID-009-4-ask-the-customer-plan.md`. Recommended option taken under the part-owner's standing instruction, 2026-12-29.
+- **Remedy, step 2 (registered only, not planned).** A logged reveal of the email address for one request, under OD-W8-06, once an address is collected and verified. It needs a homeowner screen that says why an address is asked for, a verifier (OD-ID-008-01), an answer on removing an address (G-ID-008-2), counsel's words for the privacy notice, and a rule for the mailbox staff write from.
+- **Not taken.** A connected or masked call: it needs phone numbers, a vendor and a new decision on OD-W7-03.
+- **Needs.** Owner: the wording of the question. Counsel: OD-W7-12 (the notice). Link: OD-W7-15.
+- **Open, G-ID-009-4-P2-1 (engineering).** Staff are not told when nobody can answer the question, because the person who made the request no longer has the home. The plan says what it needs ("Part 2, as built").
+- **Placeholder (fails closed).** No contact detail is shown on a request, and staff record a try only when one was made.
 
 ### OD-ID-009-03 How often the owner reviews the staff accounts (owner value; raised by founder round 33, OD-ID-009-02 point 3)
 
@@ -1017,7 +1038,7 @@ Raised by `docs/implementation/FIX-OPS-006-plan.md` (2026-12-02). No founder, le
 
 - **Gap.** A credential case is about a technician or a contractor. The credential kinds need the credential's identifier and its version, and the case workspace has no read of them.
 - **What would close it.** A staff read of a technician's credentials in the case workspace (or a link from the credential workbench that opens the proposal with both values).
-- **Placeholder (as built).** The person types the credential's identifier and version as the credential workbench shows them. The server checks the shape, and Supply refuses a credential that does not exist or changed.
+- **Placeholder (as built).** The person types the credential's identifier and version. The technician's or company's page shows both under "Reference and version" at the credential, with a copy button, and the case links to that page. The server checks the shape, and Supply refuses a credential that does not exist or changed.
 
 ### G-OPS-006-3 The reason of an assign and of a verify (owner; raised by the same plan, D-3, D-4)
 
@@ -1028,14 +1049,18 @@ Raised by `docs/implementation/FIX-OPS-006-plan.md` (2026-12-02). No founder, le
 
 ### G-OPS-006-4 An owning domain's own-company rule sees the executor only (lead; raised by the FIX-OPS-006 review, finding 3)
 
-- **Gap.** Supply refuses a credential decision by a person of the credential's own company, and Fulfillment an assign to the caller's own technician row. A manual action sends the executor as the actor, so the rule holds for the executor (tested). The proposer and the authorizer are not checked: a person the rule bars may propose and authorize, and a colleague who holds the owning key executes.
+- **Closed for the two dispatch actions (2026-12-29, G-FUL-002-2 and G-FUL-002-3).** Fulfillment is told who proposed and who authorized an assign or a takeover, and asks its rule about them too.
+- **Closed for the other four (2026-12-29).** Service Execution (the confirmed rejection path, the staff close) and Supply (the two credential decisions) are told the same and ask their own rule about each of the three people. What follows is the record from before.
+- **Gap.** Supply refuses a credential decision by a person of the credential's own company. A manual action sends the executor as the actor, so the rule holds for the executor (tested). The proposer and the authorizer are not checked: a person the rule bars may propose and authorize, and a colleague who holds the owning key executes.
 - **Why it is bounded.** The executor holds the kind's owning key, confirms the full target and the recorded input, and is the accountable actor in the owning domain's audit; the action's own audit names the proposer and the authorizer.
 - **What would close it.** A read port per owning domain that answers whether a person may decide on the record, asked at authorization for the proposer and the authorizer.
 - **Placeholder (as built).** The executor only.
 
-### G-OPS-006-5 An assign is likelier than the earlier kinds to stay `EXECUTING` (lead; raised by the same review, finding 5)
+### G-OPS-006-5 An assign or a takeover is likelier than the other kinds to stay `EXECUTING` (lead; raised by the same review, finding 5; extended 2026-12-29)
 
 - **Gap.** Fulfillment's assign reads Supply and the policy source, and each can answer "unavailable" (retryable). The port reads that as an unknown answer and the action stays `EXECUTING` with nothing committed; no command reconciles it (G-OPS-003-3), and the screen does not offer the kind again on that case meanwhile.
+- **The takeover too (G-FUL-002-3).** It now reads who has a tie to the job. A fact that cannot be read is the same retryable answer, so the action stays `EXECUTING` with nothing committed. And reads that are slow but succeed can take longer than the port's time limit (10 seconds): the action then stays `EXECUTING` although the owning command may still commit. Whoever settles such an action looks at the request first.
+- **The confirmed path and the staff close too (2026-12-30, G-OPS-006-4).** Service Execution asks about the homes and the companies of the proposer, the authorizer and the executor. A tie that cannot be read is the same retryable answer, so the action stays `EXECUTING` with nothing committed. The two credential decisions do not: Supply answers `SUPPLY_DECIDER_SCOPE_UNKNOWN`, a refusal (403, not retryable), so the action is `REJECTED` and somebody proposes it again later.
 - **Placeholder (as built).** As every unknown answer: the action stays `EXECUTING` for a person. The direct assign on the dispatch workbench remains available.
 
 ## 27. Raised at planning: FIX-OPSW-013 (SLA-at-risk visibility)

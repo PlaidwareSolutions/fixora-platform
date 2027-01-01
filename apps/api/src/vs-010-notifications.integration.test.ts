@@ -42,7 +42,7 @@ import {
   publishedCase,
   setUpDiagnosisActors,
 } from './test-support/diagnosis-actors.js';
-import { ADDRESS } from './test-support/home-api.js';
+import { ADDRESS, createPropertyCall } from './test-support/home-api.js';
 import {
   type CallResult,
   type IdentityApi,
@@ -54,6 +54,7 @@ import {
 import { FIXTURE_CODE, type Person, SupplyWorld } from './test-support/supply-world.js';
 import { type WorkerProcess, createWorkerProcess } from './test-support/worker-process.js';
 import { SAMPLE_MINIMUM_PRICE } from './test-support/minimum-price.js';
+import { visitDayHasCome } from './test-support/visit-day.js';
 
 /**
  * FIX-VS-010 Part 1 (plan `docs/implementation/FIX-VS-010-plan.md`): the server-side proof that a
@@ -61,7 +62,7 @@ import { SAMPLE_MINIMUM_PRICE } from './test-support/minimum-price.js';
  * once, and that a delivery failure never undoes the business fact and reaches a person.
  *
  * The notices are Engagement's own catalogue (`NOTIFICATION_CATALOGUE`), never a copy of it: test 0
- * fails when an entry has no proof here, and tests 1 to 4 each run EVERY entry. Each notice comes from
+ * fails when an entry has no proof here, and tests 1 to 4 each run EVERY entry that a homeowner gets. Each notice comes from
  * its producer's own command, by its own actor (Diagnosis, Fulfillment, Service Execution, and
  * Customer & Identity's own export assembly over a memory store, plan section 11), over the real HTTP pipeline, the real Customer & Identity `Authorizer`, the real
  * Fulfillment, Service Execution and Operations compositions, the real outbox, and a REAL
@@ -120,6 +121,18 @@ const PROOFS = {
     topic: 'service_updates',
     channels: ['IN_APP'],
   },
+  REQUEST_CLOSED_BEFORE_WORK: {
+    event: 'fixora.marketplace_fulfillment.request_closed_before_work',
+    related: 'SERVICE_REQUEST',
+    topic: 'service_updates',
+    channels: ['IN_APP'],
+  },
+  HOMEOWNER_QUESTION_ASKED: {
+    event: 'fixora.marketplace_fulfillment.homeowner_question_asked',
+    related: 'SERVICE_REQUEST',
+    topic: 'service_updates',
+    channels: ['IN_APP'],
+  },
   PRIVACY_EXPORT_READY: {
     event: 'fixora.customer_identity.privacy_export_ready',
     related: 'PRIVACY_EXPORT',
@@ -128,8 +141,13 @@ const PROOFS = {
   },
 } as const;
 type NoticeType = keyof typeof PROOFS;
+/** Notices to a company's administrators, never to a homeowner: `payee-setup-notices.integration.test.ts`. */
+const TO_A_COMPANY: readonly string[] = ['PAYEE_SETUP_REQUESTED'];
+const TO_A_HOMEOWNER = NOTIFICATION_CATALOGUE.filter(
+  (e) => !TO_A_COMPANY.includes(e.notificationType),
+);
 /** Every notice Engagement sends about a person's own service or account, from the catalogue itself. */
-const CATALOGUE = NOTIFICATION_CATALOGUE.map((e) => e.notificationType) as readonly NoticeType[];
+const CATALOGUE = TO_A_HOMEOWNER.map((e) => e.notificationType) as readonly NoticeType[];
 
 /** What one journey produced for a notice: the producer's event and the record it is about. */
 interface Produced {
@@ -202,6 +220,7 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
   let owner: Actor & { userId: string };
   let other: Actor & { userId: string };
   let technician: Actor & { userId: string };
+  let technicianId = '';
   let opsAgent: Actor & { userId: string };
   let skillId = '';
   let companyA: Awaited<ReturnType<SupplyWorld['company']>>;
@@ -355,6 +374,15 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
       throw new Error(`setContractorServiceZones answered ${String(set.status)}`);
   }
 
+  /** The technician's plumbing skill (fixture): without it no technician fits a request. */
+  const skill = (id: string, has: boolean) =>
+    sql(
+      has
+        ? 'INSERT INTO supply.technician_skills (technician_id, skill_id) VALUES ($1, $2)'
+        : 'DELETE FROM supply.technician_skills WHERE technician_id = $1 AND skill_id = $2',
+      [id, skillId],
+    );
+
   /** The technician through the real onboarding path to ACTIVE, with the skill and their availability. */
   async function onboardTechnician(): Promise<{ id: string; person: Person }> {
     const control = a().supply.control;
@@ -362,10 +390,7 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
     const ref = await world.technicianAt(companyA, 'ACTIVE');
     control.requirements = 'real';
     if (ref.person === undefined) throw new Error('no technician person');
-    await sql('INSERT INTO supply.technician_skills (technician_id, skill_id) VALUES ($1, $2)', [
-      ref.id,
-      skillId,
-    ]);
+    await skill(ref.id, true);
     const slot = await world.get(companyA.admin, 'getTechnician', `/technicians/${ref.id}`);
     const set = await world.post(
       ref.person,
@@ -762,13 +787,14 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
       `INSERT INTO supply.trades (trade_code) VALUES ('PLUMBING')
          ON CONFLICT (trade_code) DO UPDATE SET trade_code = EXCLUDED.trade_code RETURNING id`,
     );
-    const skill = await sql<{ id: string }>(
+    const added = await sql<{ id: string }>(
       `INSERT INTO supply.skills (trade_id, skill_code) VALUES ($1, 'PLUMBING_GENERAL') RETURNING id`,
       [trade[0]?.id ?? ''],
     );
-    skillId = skill[0]?.id ?? '';
+    skillId = added[0]?.id ?? '';
     companyA = await world.company();
     const tech = await onboardTechnician();
+    technicianId = tech.id;
     technician = {
       name: 'technician',
       principal: tech.person.principal,
@@ -840,28 +866,93 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
       journeys++
     ];
     if (window === undefined) throw new Error('no offered block');
-    const booked = await step(
-      'homeowner books from the result',
-      owner,
-      'createServiceRequest',
-      'POST',
-      '/service-requests',
-      {
-        property_id: diagnosis.propertyId,
-        diagnostic_case_id: caseId,
-        trade_code: 'PLUMBING',
-        urgency: 'STANDARD',
-        availability_windows: [{ starts_at: window.starts_at, ends_at: window.ends_at }],
-      },
+    // the case is booked again while an earlier request is open: each booking names the earlier ones
+    const bookedRequests: string[] = [];
+    const book = async (stepName: string): Promise<string> => {
+      const booked = await step(
+        stepName,
+        owner,
+        'createServiceRequest',
+        'POST',
+        '/service-requests',
+        {
+          property_id: diagnosis.propertyId,
+          diagnostic_case_id: caseId,
+          trade_code: 'PLUMBING',
+          urgency: 'STANDARD',
+          availability_windows: [{ starts_at: window.starts_at, ends_at: window.ends_at }],
+          known_request_ids: bookedRequests,
+        },
+      );
+      ok(booked, 201);
+      const { id } = booked.data.request as { id: string };
+      bookedRequests.push(id);
+      return id;
+    };
+    // G-FUL-002-1 (Q7a): a first request that finds nobody, so it waits for a person
+    await skill(technicianId, false);
+    const waitingId = await book('homeowner books while no technician has the skill');
+    await kick([SEND_JOB, RETRY_JOB, 'fulfillment-match-service-request']);
+    const waiting = async () =>
+      (
+        await sql<{ state: string; version: number }>(
+          'SELECT state, version::int AS version FROM fulfillment.service_requests WHERE id = $1',
+          [waitingId],
+        )
+      )[0];
+    await until(
+      'the request to wait for a person',
+      async () => (await waiting())?.state === 'MANUAL_DISPATCH',
     );
-    ok(booked, 201);
-    const requestId = (booked.data.request as { id: string }).id;
+    await skill(technicianId, true);
+    const requestId = await book('homeowner books from the result');
     await kick([SEND_JOB, RETRY_JOB, 'fulfillment-match-service-request']);
     // that run may have sent the first result's notice: a further result stands for its type
     if (unsent) {
       const later = await anotherResult('reviewer concludes a further case');
       made.set('DIAGNOSTIC_RESULT_READY', { eventId: later.eventId, recordId: later.caseId });
     }
+    // after that run: the homeowner asks staff to close the first request, and its notice is unsent
+    const closer: Actor = { name: 'staff', principal: staff.principal };
+    // G-ID-009-4: first they ask in the app; the talk below ends that question
+    ok(
+      await step(
+        'staff ask the homeowner in the app',
+        closer,
+        'askHomeowner',
+        'POST',
+        `/manage/service-requests/${waitingId}/homeowner-question`,
+        {},
+      ),
+    );
+    await record('HOMEOWNER_QUESTION_ASKED', 'service_request_id', waitingId);
+    // its notice is made only while the question is open
+    await until(
+      'the notice of the question',
+      async () =>
+        (await noticeFor(produced(made, 'HOMEOWNER_QUESTION_ASKED').eventId)) !== undefined,
+    );
+    ok(
+      await step(
+        'staff record that the homeowner asked to close',
+        closer,
+        'recordHomeownerContact',
+        'POST',
+        `/manage/service-requests/${waitingId}/homeowner-contacts`,
+        { channel: 'PHONE', outcome: 'ASKED_TO_CLOSE' },
+      ),
+    );
+    ok(
+      await step(
+        'staff close the request before any work',
+        closer,
+        'closeServiceRequestBeforeWork',
+        'POST',
+        `/manage/service-requests/${waitingId}/close-before-work`,
+        { expected_version: (await waiting())?.version, reason_code: 'HOMEOWNER_ASKED' },
+      ),
+    );
+    await record('REQUEST_CLOSED_BEFORE_WORK', 'service_request_id', waitingId);
     await until(
       'the worker to offer the job',
       async () =>
@@ -899,6 +990,7 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
     ok(scheduled, 201);
     const appointmentId = (scheduled.data.appointment as { id: string }).id;
     await record('APPOINTMENT_SCHEDULED', 'appointment_id', appointmentId);
+    await visitDayHasCome(sql, appointmentId);
     ok(
       await step(
         'technician marks en route',
@@ -1065,7 +1157,7 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
   test('0. the proof covers the notice catalogue itself: every entry, its event, record, topic and channels, and nothing else', () => {
     expect(
       Object.fromEntries(
-        NOTIFICATION_CATALOGUE.map((e) => [
+        TO_A_HOMEOWNER.map((e) => [
           e.notificationType,
           {
             class: e.messageClass,
@@ -1084,7 +1176,7 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
       ),
     );
     // every entry has its consumer in the worker, and no consumer makes a notice outside the catalogue
-    expect(Object.keys(NOTICE_CONSUMERS).sort()).toEqual([...CATALOGUE].sort());
+    expect(Object.keys(NOTICE_CONSUMERS).sort()).toEqual([...CATALOGUE, ...TO_A_COMPANY].sort());
   });
 
   test('1. every catalogue notice: from its producer command to the right homeowner, once, consent-checked, delivered in-app', async () => {
@@ -1137,6 +1229,13 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
         [produced(made, type).eventId],
       );
       expect([type, row?.actor_type, row?.actor_id]).toEqual([type, 'user', technician.userId]);
+    }
+    for (const type of ['HOMEOWNER_QUESTION_ASKED', 'REQUEST_CLOSED_BEFORE_WORK'] as const) {
+      const [row] = await sql<{ actor_type: string; actor_id: string }>(
+        'SELECT actor_type, actor_id::text FROM platform.outbox_events WHERE id = $1',
+        [produced(made, type).eventId],
+      );
+      expect([type, row?.actor_type, row?.actor_id]).toEqual([type, 'user', staff.userId]);
     }
     // nobody else was told: not the other homeowner, not the technician, nothing on EMAIL
     expect(await noticesOf(other.userId)).toEqual([]);
@@ -1407,6 +1506,12 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
       TECHNICIAN_ASSIGNED: [
         'SELECT to_jsonb(t) FROM fulfillment.service_requests t WHERE id = $1',
         'SELECT to_jsonb(t) FROM fulfillment.assignments t WHERE service_request_id = $1 ORDER BY id',
+      ],
+      REQUEST_CLOSED_BEFORE_WORK: [
+        'SELECT to_jsonb(t) FROM fulfillment.service_requests t WHERE id = $1',
+      ],
+      HOMEOWNER_QUESTION_ASKED: [
+        'SELECT to_jsonb(t) FROM fulfillment.service_requests t WHERE id = $1',
       ],
       APPOINTMENT_SCHEDULED: ['SELECT to_jsonb(t) FROM fulfillment.appointments t WHERE id = $1'],
       SCOPE_CHANGE_REQUESTED: [
@@ -1694,6 +1799,113 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
     );
     expect((await businessNow()).unsure).not.toBe(facts.unsure);
   }, 240_000);
+
+  // =================================================================================================
+  test('4b. a question nobody can answer when the worker handles it makes no notice: answered, cancelled, or the home no longer theirs', async () => {
+    scenario = '4b question over';
+    const asker: Actor = { name: 'staff', principal: staff.principal };
+    const { principal } = owner;
+    if (principal === undefined) throw new Error('no owner');
+    const home = await createPropertyCall(a(), principal, diagnosis.householdId);
+    const lostHome = String(home.data.property_id);
+    // the worker gives the household its new home; it must not do so again after the revocation
+    await until(
+      'the worker to grant the new home',
+      async () =>
+        (
+          await sql('SELECT 1 FROM identity.property_access_grants WHERE property_id = $1', [
+            lostHome,
+          ])
+        ).length === 1,
+    );
+    const page = (id: string) =>
+      step(
+        'homeowner opens the request',
+        owner,
+        'getServiceRequest',
+        'GET',
+        `/service-requests/${id}`,
+      );
+    const askAbout = async (propertyId: string) => {
+      const id = randomUUID();
+      await sql(
+        `INSERT INTO fulfillment.service_requests
+           (id, requested_at, requester_user_id, property_id, diagnostic_case_id, trade_code, postal_code, state)
+         VALUES ($1, now(), $2, $3, $4, 'PLUMBING', $5, 'MANUAL_DISPATCH')`,
+        [id, owner.userId, propertyId, randomUUID(), ZIP_COVERED],
+      );
+      ok(
+        await step(
+          'staff ask the homeowner in the app',
+          asker,
+          'askHomeowner',
+          'POST',
+          `/manage/service-requests/${id}/homeowner-question`,
+          {},
+        ),
+      );
+      const { id: eventId } = await sourceEvent(
+        'HOMEOWNER_QUESTION_ASKED',
+        'service_request_id',
+        id,
+      );
+      return { id, eventId };
+    };
+    // the worker is down while the questions are asked and end
+    await w().stop();
+    const open = await askAbout(diagnosis.propertyId);
+    const answered = await askAbout(diagnosis.propertyId);
+    const cancelled = await askAbout(diagnosis.propertyId);
+    const lost = await askAbout(lostHome);
+    const seen = await page(answered.id);
+    ok(
+      await step(
+        'homeowner answers',
+        owner,
+        'answerHomeownerQuestion',
+        'POST',
+        `/service-requests/${answered.id}/homeowner-question/answer`,
+        {
+          question_id: (seen.data.question as { question_id: string }).question_id,
+          answer: 'KEEP_LOOKING',
+        },
+      ),
+    );
+    await sql("UPDATE fulfillment.service_requests SET state = 'CANCELLED' WHERE id = $1", [
+      cancelled.id,
+    ]);
+    ok(await page(lost.id));
+    await sql(
+      'UPDATE identity.property_access_grants SET revoked_at = now() WHERE property_id = $1',
+      [lostHome],
+    );
+    expect((await page(lost.id)).status).toBe(403);
+
+    const from = w().lines.length;
+    await w().start();
+    const cases = [
+      ['open', open, 'applied'],
+      ['answered', answered, 'skipped'],
+      ['cancelled', cancelled, 'skipped'],
+      ['home lost', lost, 'skipped'],
+    ] as const;
+    for (const [name, { eventId }, outcome] of cases) {
+      const line = await w().waitFor(
+        (l) =>
+          w().lines.indexOf(l) >= from &&
+          l.message === 'event consumer' &&
+          l.consumer === NOTICE_CONSUMERS.HOMEOWNER_QUESTION_ASKED &&
+          l.event_id === eventId,
+        `the question that is ${name} to be handled`,
+        30_000,
+      );
+      note(`a question: ${name}`, 'fixora-worker', String(line.consumer), String(line.outcome));
+      expect([name, line.outcome]).toEqual([name, outcome]);
+      expect((await noticeFor(eventId)) !== undefined, name).toBe(name === 'open');
+      // no work for a person either
+      expect(await auditOf('engagement.consumer.needs-person', eventId), name).toEqual([]);
+    }
+  }, 120_000);
 
   // =================================================================================================
   test('5. evidence: no notice wording, address or token in any worker output; the record is written', () => {

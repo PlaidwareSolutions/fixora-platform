@@ -367,6 +367,11 @@ Reached from the `READY` step of the progress screen. The case id is the only th
   cancelled; assigned and scheduled are tracked states (FIX-HO-009: appointment window, server-allowed reschedule and cancel); the appointment's own state `EN_ROUTE` or `ARRIVED` reads "on the way" or "arrived" and nothing else does (FIX-HO-010; polling only, no ETA, position or technician: OD-W4-05, 06 and 09 are open); an unknown state is neutral. No cancel
   control (OD-W4-10), no price, estimate or payment text anywhere (OD-W2-06, OD-W4-08); the server's
   own commitment wording is shown as it arrives.
+- **A question from Fixora (G-ID-009-4):** while a request waits for a person, staff can ask the
+  requester if Fixora should go on looking. `getServiceRequest` then carries `question`; the page shows
+  fixed placeholder wording. "Yes" is `answerHomeownerQuestion`, and the page thanks only when the
+  request, read again, still waits. "No" opens the one form that cancels the request. An answer is
+  never kept for later, and no answer changes nothing.
 - **Funnel events:** `booking_offer_viewed` (`offered`), `booking_request_sent` (`sent`),
   `booking_outcome_viewed` (`matching`, `manual`, `none`, `cancelled`, `assigned`, `scheduled`, `neutral`); no id,
   window, code or wording.
@@ -420,7 +425,7 @@ raised hold, the charge, refunds). Linked from the request page under the work c
 `docs/implementation/FIX-HO-013-plan.md` (IN PROGRESS: no provider is composed yet).
 
 - **Server truth only:** the status comes from `getPaymentStatus` and `getPayment`; the 202 of
-  `authorizePayment` is shown as "asked the card provider", never as authorized. A return from the
+  `authorizePaymentV2` is shown as "asked the card provider", never as authorized. A return from the
   provider's page (any query on the address) is removed from the address and only makes the page
   read Fixora again (`src/lib/payment/provider-return.ts`). The query is never remembered for after
   sign-in (`keepsQuery` in `src/lib/routes.ts`, used by `Protected`) and the page is served
@@ -430,7 +435,7 @@ raised hold, the charge, refunds). Linked from the request page under the work c
   the entry is a development fixture with no card field (`src/lib/payment/entry.ts`); staging and
   production offer nothing and say card entry is not available. The Stripe wiring is hand-off H-2 of the plan.
 - **Sent once, never offline:** `src/lib/payment/commands.ts` is the only caller of `createPayment`
-  and `authorizePayment`, through the command book (one idempotency key per step and payload); both
+  and `authorizePaymentV2`, through the command book (one idempotency key per step and payload); both
   are critical mutations; the page is a critical page; the service worker stores no page. Only the
   offline pre-check says "nothing was sent"; a lost answer is "could not confirm", the page reads
   Fixora again (every 5 s while unchanged), and the resend reuses the entered reference and its key.

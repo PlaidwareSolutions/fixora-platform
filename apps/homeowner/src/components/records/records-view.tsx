@@ -20,7 +20,9 @@ import {
   statusLabel,
 } from '../../lib/records/read';
 import { INTERIM_LABEL, RECORD_WORDS } from '../../lib/records/words';
+import { useReadSince } from '../../lib/property-dashboard/read-since';
 import { StateView } from '../state-view';
+import { TryAgain } from '../try-again';
 
 /**
  * The presentational pieces of the record screens (FIX-HO-016 plan D-4 to D-10, D-14): props in,
@@ -174,10 +176,13 @@ export function ChainView({
 export function OutcomeRegion({
   list,
   notice,
+  reads = { failed: false, running: false },
 }: {
   readonly list: string;
   readonly notice: RecordNotice;
+  readonly reads?: { readonly failed: boolean; readonly running: boolean };
 }) {
+  const since = useReadSince(notice, reads);
   const failed = noticeState(notice);
   return (
     <div>
@@ -188,7 +193,7 @@ export function OutcomeRegion({
         aria-live="polite"
         data-testid="record-outcome"
       >
-        {noticeWords(notice)}
+        {noticeWords(notice, since)}
       </p>
       {failed === undefined ? null : (
         <StateView
@@ -515,9 +520,7 @@ export function RecordsUnreadable({ onRetry }: { readonly onRetry: () => void })
   return (
     <section data-testid="records-unreadable">
       <p>{RECORD_WORDS.unreadable}</p>
-      <button className="secondary" type="button" onClick={onRetry}>
-        {RECORD_WORDS.tryAgain}
-      </button>
+      <TryAgain onRetry={onRetry} />
     </section>
   );
 }
@@ -525,10 +528,7 @@ export function RecordsUnreadable({ onRetry }: { readonly onRetry: () => void })
 export function RecordsStale({ onRetry }: { readonly onRetry: () => void }) {
   return (
     <p className="notice stale" data-testid="records-stale" role="status">
-      {RECORD_WORDS.stale}{' '}
-      <button className="secondary" type="button" onClick={onRetry}>
-        {RECORD_WORDS.tryAgain}
-      </button>
+      {RECORD_WORDS.stale} <TryAgain inRegion onRetry={onRetry} />
     </p>
   );
 }

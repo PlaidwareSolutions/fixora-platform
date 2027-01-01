@@ -2,7 +2,13 @@ import { randomUUID } from 'node:crypto';
 
 import { type Money, money } from '@fixora/money';
 import type { Database, Transaction } from '@fixora/platform-database';
-import { rewriteCallAnswer, savesCallAnswer } from '@fixora/platform-payments/testing';
+import { isAppError } from '@fixora/platform-errors';
+import {
+  forgetTestReadStart,
+  postdateTestCallReads,
+  rewriteCallAnswer,
+  savesCallAnswer,
+} from '@fixora/platform-payments/testing';
 import { type AuditEventInput, recordAuditEvent } from '@fixora/platform-audit';
 import {
   NOOP_TELEMETRY,
@@ -27,6 +33,7 @@ import {
   type TechnicianWorkPort,
   type TransitionSink,
   type WorkOrderClaimState,
+  type WorkRecord,
   PAYOUT_RELEASE_POLICY_NAME,
   PLATFORM_FEE_POLICY_NAME,
   REFUND_POLICY_NAME,
@@ -35,10 +42,16 @@ import {
   platformFeePolicy,
   refundPolicy,
 } from '../../contracts/application.js';
+import type { PayeeStatusWord } from '../../domain/aggregates/model.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
+import { customerReferenceIntentRepository } from '../../infrastructure/repositories/customer-reference-repository.js';
 import { intentRepository } from '../../infrastructure/repositories/intent-repository.js';
+import { itemSettlementRepository } from '../../infrastructure/repositories/item-settlement-repository.js';
+import { keptHoldRepository } from '../../infrastructure/repositories/kept-hold-repository.js';
 import { operationRepository } from '../../infrastructure/repositories/operation-repository.js';
 import { paymentRepository } from '../../infrastructure/repositories/payment-repository.js';
+import { unreadableEventRepository } from '../../infrastructure/repositories/unreadable-event-repository.js';
+import { payeeStatusRepository } from '../../infrastructure/repositories/payee-status-repository.js';
 import { payeeReferenceRepository } from '../../infrastructure/repositories/payout-release-repository.js';
 import {
   customerPaymentProfileRepository,
@@ -67,6 +80,8 @@ export interface World {
   readonly scopes: Map<string, ApprovedScopeView>;
   readonly parties: Map<string, PaymentParties>;
   readonly memberships: Map<string, string[]>;
+  /** Colleagues who are no longer staff. */
+  readonly formerStaff: Set<string>;
   /** The active versions in this stand-in for Trust & Risk; absent means no active version. */
   readonly policies: Map<
     string,
@@ -86,6 +101,8 @@ export interface World {
   readonly risk: Map<string, PayeeBlockState>;
   /** G-COM-004-3: Trust & Risk's own claim answer per work order; one not listed has no claim. */
   readonly claims: Map<string, WorkOrderClaimState>;
+  /** FIX-COM-005 box 4: the photos, parts and visits of each work order. */
+  readonly records: Map<string, readonly WorkRecord[]>;
   failScope: boolean;
   /** Runs once a work order was read, before its answer is used: what another domain commits then. */
   afterScopeRead?: () => void;
@@ -115,11 +132,13 @@ export function newWorld(): World {
     scopes: new Map(),
     parties: new Map(),
     memberships: new Map(),
+    formerStaff: new Set(),
     policies: new Map(),
     recorded: [],
     portCalls: [],
     risk: new Map(),
     claims: new Map(),
+    records: new Map(),
     failScope: false,
     assignmentEnds: new Map(),
     assignmentEndedAt: new Map(),
@@ -186,6 +205,23 @@ export function recordingSink(world: World): TransitionSink {
   };
 }
 
+type Commands = CommerceApplication['commands'];
+type Unseen<K extends 'authorizePayment' | 'adjustAuthorization'> = (
+  tx: Transaction,
+  input: Omit<Parameters<Commands[K]>[1], 'scopeVersionId'> & { readonly scopeVersionId?: unknown },
+) => ReturnType<Commands[K]>;
+
+/**
+ * The application of a test. A caller of the product must name the approved scope version the payer read
+ * (G-COM-005-33); a test that is about something else may leave it out, and then it is not compared.
+ */
+export type TestApplication = Omit<CommerceApplication, 'commands'> & {
+  readonly commands: Omit<Commands, 'authorizePayment' | 'adjustAuthorization'> & {
+    readonly authorizePayment: Unseen<'authorizePayment'>;
+    readonly adjustAuthorization: Unseen<'adjustAuthorization'>;
+  };
+};
+
 export function composeFor(
   database: Database,
   world: World,
@@ -208,7 +244,7 @@ export function composeFor(
     /** FIX-COM-002 Part 11: Supply's `contractorExists` (absent: not composed). */
     readonly payeeCompanies?: PayeeCompanyPort;
   } = {},
-): CommerceApplication {
+): TestApplication {
   const logger = createLogger({
     identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
     sink: options.logSink ?? createMemorySink(),
@@ -216,7 +252,7 @@ export function composeFor(
   const note = (): void => {
     world.portCalls.push({ inTransaction: options.insideTransaction?.() ?? false });
   };
-  return composeCommerceApplication({
+  const app: unknown = composeCommerceApplication({
     database,
     logger,
     ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
@@ -257,7 +293,16 @@ export function composeFor(
         return Promise.resolve(world.memberships.get(userId) ?? []);
       },
     },
+    staffStanding: {
+      maySettleAlerts: (_tx, userId) => Promise.resolve(!world.formerStaff.has(userId)),
+    },
     policy: policyOf(world),
+    workRecords: {
+      recordsOf: ({ workOrderId }) => {
+        note();
+        return Promise.resolve(world.records.get(workOrderId) ?? []);
+      },
+    },
     ...(options.noRiskPort === true
       ? {}
       : {
@@ -285,6 +330,7 @@ export function composeFor(
       : { outbox: options.outbox }),
     clock: () => new Date(world.now.getTime()),
   });
+  return app as TestApplication;
 }
 
 export interface Job {
@@ -344,12 +390,14 @@ export function approveChange(world: World, job: Job, price: Money): string {
  * The payer's customer reference at the provider on the payee's account (G-COM-002-1; ADR-0021
  * SC-2 option A), recorded directly, for the suites that start at authorization.
  */
-export function seedProfile(
+export async function seedProfile(
   tx: Transaction,
   job: { readonly payerUserId: string; readonly payeeOrganizationId: string },
   provider: string,
   reference = `cus_${job.payerUserId.slice(0, 8)}`,
 ): Promise<unknown> {
+  // a customer on the company's account means that there is one, and a first hold needs it active
+  await seedPayeeReference(tx, job, provider);
   return customerPaymentProfileRepository.recordProfileReference(tx, {
     payerUserId: job.payerUserId,
     provider,
@@ -358,18 +406,76 @@ export function seedProfile(
   });
 }
 
-/** The payee's account at the provider (P3-D4, G-COM-002-7: recorded directly by tests). */
-export function seedPayeeReference(
+/**
+ * The payee's account at the provider, recorded once, and an answer of the provider about it just now
+ * (G-COM-002-7). `status: null` records no answer: whether the company can be paid is then unknown.
+ */
+export async function seedPayeeReference(
   tx: Transaction,
   job: { readonly payeeOrganizationId: string },
   provider: string,
-): Promise<unknown> {
-  return payeeReferenceRepository.recordPayeeReference(tx, {
-    payeeOrganizationId: job.payeeOrganizationId,
+  status: PayeeStatusWord | null = 'ACTIVE',
+): Promise<string> {
+  const known = await payeeReferenceRepository.loadPayeeReference(
+    tx,
+    job.payeeOrganizationId,
     provider,
-    providerPayeeReference: `acct_${job.payeeOrganizationId.slice(0, 12)}`,
-    recordedAt: new Date('2026-11-27T09:00:00.000Z'),
+  );
+  const { id } =
+    known ??
+    (await payeeReferenceRepository.recordPayeeReference(tx, {
+      payeeOrganizationId: job.payeeOrganizationId,
+      provider,
+      providerPayeeReference: `acct_${job.payeeOrganizationId.slice(0, 12)}`,
+      recordedAt: new Date('2026-11-27T09:00:00.000Z'),
+    }));
+  if (status !== null) {
+    await payeeStatusRepository.recordReading(tx, {
+      payeeProviderReferenceId: id,
+      status,
+      askedAt: await payeeStatusRepository.startReading(tx),
+    });
+  }
+  return id;
+}
+
+/**
+ * An open item about a customer record on a payment, as an older request for one leaves it (`endSpareAsk`,
+ * `openHeldItem`): the request has ended, and the payer has another record.
+ */
+export async function openCustomerItem(
+  tx: Transaction,
+  payment: { readonly paymentId: string; readonly job: Job },
+  provider: string,
+  kind:
+    | 'CONFIRMATION_REQUIRED'
+    | 'PROVIDER_OUTCOME_UNKNOWN'
+    | 'PROVIDER_CALL_MISMATCH' = 'CONFIRMATION_REQUIRED',
+  ask: 'ENDED' | 'STILL_OPEN' = 'ENDED',
+): Promise<string> {
+  const { payerUserId, payeeOrganizationId } = payment.job;
+  const operationId = randomUUID();
+  const at = new Date('2026-11-27T09:00:00.000Z');
+  await customerReferenceIntentRepository.recordIntent(tx, {
+    operationId,
+    payerUserId,
+    provider,
+    payeeOrganizationId,
+    payeeProviderReferenceId: await seedPayeeReference(tx, payment.job, provider, null),
+    paymentId: payment.paymentId,
+    askedAt: at,
   });
+  if (ask === 'ENDED') {
+    await customerReferenceIntentRepository.resolveIntent(tx, operationId, 'RECORDED', at);
+  }
+  const item = await reconciliationRepository.createReconciliationItem(tx, {
+    kind,
+    paymentId: payment.paymentId,
+    difference: usd(0n),
+    detectedAt: at,
+  });
+  await reconciliationRepository.recordItemOperation(tx, item.id, operationId);
+  return item.id;
 }
 
 /**
@@ -409,6 +515,103 @@ export function followUpOf(result: { readonly followUp?: FollowUp | undefined })
   return result.followUp;
 }
 
+/** The colleague who states what `closeAlert` then has confirmed. No test uses this person for anything else. */
+export const SETTLER = '5e771e00-0000-4000-8000-0000000000a1';
+
+type CloseInput = Parameters<CommerceApplication['commands']['resolveReconciliationItem']>[1];
+
+/**
+ * Closes an item as staff do: one person, or two when it is an alert that money may be in the wrong place. The
+ * person given is the one who closes it. When that person had a part in the money, the colleague confirms instead.
+ */
+export async function closeAlert(
+  app: Pick<CommerceApplication, 'commands'>,
+  tx: Transaction,
+  input: Omit<CloseInput, 'paymentId'> & { readonly paymentId?: unknown },
+): Promise<
+  Awaited<ReturnType<CommerceApplication['commands']['resolveUnmatchedReconciliationItem']>>
+> {
+  const { commands } = app;
+  try {
+    return input.paymentId === undefined
+      ? await commands.resolveUnmatchedReconciliationItem(tx, input)
+      : await commands.resolveReconciliationItem(tx, { ...input, paymentId: input.paymentId });
+  } catch (error) {
+    if (!isRefusedFor(error, 'OUTSIDE_NEEDS_TWO')) throw error;
+  }
+  const { actor, reason, expectedVersion, reconciliationItemId } = input;
+  const settler = { type: 'user', userId: SETTLER };
+  const of = { reason, expectedVersion, reconciliationItemId };
+  const state = async (by: unknown) => {
+    const stated = await commands.settleReconciliationItemOutside(tx, {
+      ...of,
+      actor: by,
+      action: 'STATE',
+      finding: 'REPORT_WAS_WRONG',
+    });
+    return stated.data.reconciliation_item.statement?.id;
+  };
+  const next = (by: unknown, action: string, statementId: unknown) =>
+    commands.settleReconciliationItemOutside(tx, { ...of, actor: by, action, statementId });
+  const first = await state(settler);
+  try {
+    await next(actor, 'CONFIRM', first);
+  } catch (error) {
+    if (!isRefusedFor(error, 'OWN_ACT')) throw error;
+    await next(settler, 'WITHDRAW', first);
+    await next(settler, 'CONFIRM', await state(actor));
+  }
+  const closed = await reconciliationRepository.loadReconciliationItem(
+    tx,
+    reconciliationItemId as string,
+  );
+  if (closed === undefined) throw new Error('closeAlert: the item vanished');
+  return {
+    outcome: 'changed',
+    aggregateId: closed.id,
+    data: {
+      reconciliation_item: {
+        id: closed.id,
+        kind: closed.kind,
+        status: closed.status,
+        resolved_by_user_id: closed.resolvedByUserId,
+        resolved_at: closed.resolvedAt?.toISOString() ?? null,
+        version: closed.version,
+      },
+    },
+  };
+}
+
+/** The colleague states how the alert ended, and this person confirms it, in one transaction. */
+export async function confirmAlertAs(
+  app: Pick<CommerceApplication, 'commands'>,
+  tx: Transaction,
+  actor: unknown,
+  item: { readonly id: string; readonly version: number },
+): Promise<void> {
+  const of = {
+    reconciliationItemId: item.id,
+    expectedVersion: item.version,
+    reason: 'looked at the provider',
+  };
+  const stated = await app.commands.settleReconciliationItemOutside(tx, {
+    ...of,
+    actor: { type: 'user', userId: SETTLER },
+    action: 'STATE',
+    finding: 'REPORT_WAS_WRONG',
+  });
+  const statementId = stated.data.reconciliation_item.statement?.id;
+  await app.commands.settleReconciliationItemOutside(tx, {
+    ...of,
+    actor,
+    action: 'CONFIRM',
+    statementId,
+  });
+}
+
+const isRefusedFor = (error: unknown, reason: string): boolean =>
+  isAppError(error) && (error.details as { reason?: unknown } | undefined)?.reason === reason;
+
 /**
  * Review MINOR-2: the command runtime the composition builds, for the tests that call an
  * application step directly (below the command's own checks).
@@ -426,12 +629,19 @@ export function runtimeFor(
     providerEvents: providerEventRepository,
     profiles: customerPaymentProfileRepository,
     payeeReferences: payeeReferenceRepository,
+    payeeStatuses: payeeStatusRepository,
+    unreadableEvents: unreadableEventRepository,
+    keptHolds: keptHoldRepository,
+    settlements: itemSettlementRepository,
     database,
     providers,
     approvedScope: undefined,
     parties: undefined,
     memberships: undefined,
+    staffStanding: undefined,
     policy: undefined,
+    workOrderClaims: undefined,
+    workRecords: undefined,
     transitions: recordingSink(world),
     logger: createLogger({
       identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
@@ -439,6 +649,7 @@ export function runtimeFor(
     }),
     counter: NOOP_TELEMETRY.counter(COMMERCE_COMMANDS_COUNTER),
     audit: (tx: Transaction, input: AuditEventInput) => recordAuditEvent(tx, input),
+    auditedReason: () => Promise.resolve(null),
     clock: () => new Date(world.now.getTime()),
     newId: randomUUID,
   });
@@ -663,4 +874,87 @@ export async function twoPeople(
     case 'after the first has finished':
       return [await endOf(ask()), await endOf(ask())];
   }
+}
+
+/**
+ * Another staff member saw at the provider that no earlier refund of this payment paid anything: the check
+ * a further refund needs (`refund-checks.ts`), as a test of another rule takes it for granted. How a check
+ * is made, and when it does not count, is in `refund-checks.integration.test.ts`.
+ *
+ * The requests are locked before the payment, the order of every command (`keepRefundCheck`): the
+ * insert alone locks the payment first, and deadlocks with a command that a test runs beside it.
+ */
+export async function seenUnpaid(tx: Transaction, paymentId: string): Promise<void> {
+  await tx.query(
+    `SELECT operation_id FROM commerce.provider_call_intents
+      WHERE payment_id = $1 ORDER BY operation_id FOR KEY SHARE`,
+    [paymentId],
+  );
+  await tx.query(
+    `INSERT INTO commerce.refund_checks
+       (provider_read_id, payment_id, operation_id, read_by_user_id, clear, refunds_shown, started_at,
+        started_no)
+     SELECT gen_random_uuid(), i.payment_id, i.operation_id, $2, true, 'AS_RECORDED',
+            clock_timestamp() + interval '5 milliseconds', nextval('platform.event_order_seq')
+       FROM commerce.provider_call_intents i JOIN commerce.refunds r ON r.id = i.refund_id
+      WHERE i.payment_id = $1 AND r.status <> 'COMPLETED'`,
+    [paymentId, CHECKER],
+  );
+}
+const CHECKER = randomUUID();
+
+/**
+ * The state after the database's clock was set back (G-COM-005-39): everything kept about the payment so far has
+ * a database time an hour ahead of now. Only the calls and their answers keep theirs, because time windows are measured on
+ * them.
+ */
+export async function clockWasAhead(tx: Transaction, paymentId: string): Promise<void> {
+  // many of these rows can never be changed; only a test puts their triggers aside
+  await tx.query('SET LOCAL session_replication_role = replica');
+  const { rows } = await tx.query<{ readonly name: string; readonly times: string[] }>(
+    `SELECT t.table_name AS name, array_agg(t.column_name::text) AS times
+       FROM information_schema.columns t
+       JOIN information_schema.columns p USING (table_schema, table_name)
+      WHERE t.table_schema = 'commerce'
+        AND t.column_name IN ('created_at', 'updated_at', 'started_at', 'read_at', 'closed_at')
+        AND p.column_name = 'payment_id' GROUP BY t.table_name`,
+  );
+  const ahead = (times: readonly string[]) =>
+    times.map((time) => `${time} = ${time} + interval '1 hour'`).join(', ');
+  for (const { name, times } of rows) {
+    await tx.query(`UPDATE commerce.${name} SET ${ahead(times)} WHERE payment_id = $1`, [
+      paymentId,
+    ]);
+  }
+  const asked = await tx.query<{ readonly operation_id: string }>(
+    'SELECT operation_id FROM commerce.provider_call_intents WHERE payment_id = $1',
+    [paymentId],
+  );
+  await postdateTestCallReads(
+    tx,
+    asked.rows.map((row) => row.operation_id),
+  );
+  await tx.query('SET LOCAL session_replication_role = DEFAULT');
+}
+
+/**
+ * Takes the number of its start from the newest check of this payment in each table (G-COM-005-39): so the version
+ * before the counter keeps one during a deploy. `operationId`: the newest read of that call instead.
+ */
+export async function keptByOldVersion(
+  tx: Transaction,
+  of: { readonly paymentId: string } | { readonly operationId: string },
+): Promise<void> {
+  await tx.query('SET LOCAL session_replication_role = replica');
+  if ('operationId' in of) await forgetTestReadStart(tx, of.operationId);
+  else {
+    for (const table of ['refund_checks', 'not_taken_reads', 'dispute_checks']) {
+      await tx.query(
+        `UPDATE commerce.${table} SET started_no = NULL WHERE kept_no =
+           (SELECT max(kept_no) FROM commerce.${table} WHERE payment_id = $1)`,
+        [of.paymentId],
+      );
+    }
+  }
+  await tx.query('SET LOCAL session_replication_role = DEFAULT');
 }

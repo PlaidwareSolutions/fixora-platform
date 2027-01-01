@@ -104,7 +104,7 @@ test('a customer record: looked for, found, confirmed by its time, and the item 
   await expect(panel(page, LOOK).getByRole('button')).toBeDisabled();
   await press(page, LOOK);
   await expect(answer(page)).toContainText(
-    'One customer record was found, made 2026-12-21 09:58 UTC',
+    'One customer record was found, made Dec 21, 2026, 3:58 AM CST',
   );
   await expect(answer(page)).toContainText('Nothing is stored yet');
   await expect(panel(page, REPEAT)).toHaveCount(0);
@@ -113,7 +113,7 @@ test('a customer record: looked for, found, confirmed by its time, and the item 
   await panel(page, CONFIRM).getByLabel('Reason (required)').fill(REASON);
   await panel(page, CONFIRM).getByRole('button', { name: 'Review and confirm' }).click();
   const statement = page.getByTestId(`${CONFIRM}-statement`);
-  await expect(statement).toContainText('exactly one, made 2026-12-21 09:58 UTC');
+  await expect(statement).toContainText('exactly one, made Dec 21, 2026, 3:58 AM CST');
   await expect(statement).toContainText('closes the item under your name');
   await expect(statement).toContainText('This moves no money');
   await panel(page, CONFIRM)
@@ -158,11 +158,11 @@ test('another record than the one shown is not confirmed: the new time is shown 
   const ask: LostAsk = { look: 'FOUND', madeAt: MADE, repeat: 'RECORDED' };
   const ps = await customer(page, ask);
   await press(page, LOOK);
-  await expect(answer(page)).toContainText('made 2026-12-21 09:58 UTC');
+  await expect(answer(page)).toContainText('made Dec 21, 2026, 3:58 AM CST');
   ask.madeAt = '2026-12-21T10:30:00.000Z';
   await press(page, CONFIRM);
-  await expect(answer(page)).toContainText('made 2026-12-21 10:30 UTC');
-  await expect(panel(page, CONFIRM)).toContainText('made 2026-12-21 10:30 UTC');
+  await expect(answer(page)).toContainText('made Dec 21, 2026, 4:30 AM CST');
+  await expect(panel(page, CONFIRM)).toContainText('made Dec 21, 2026, 4:30 AM CST');
   expect(ps.payment(1).reconciliation_items[0]?.status).toBe('OPEN');
   expect(ps.violations).toEqual([]);
 });
@@ -352,7 +352,7 @@ test('a company: named on its item, sent again, and its setup address is shown o
     .click();
   await expect(done(page)).toContainText('The account is stored and the item is closed');
   await expect(address(page)).toHaveValue(ADDRESS);
-  await expect(page.getByTestId('setup-address-panel')).toContainText('2026-12-25 11:00 UTC');
+  await expect(page.getByTestId('setup-address-panel')).toContainText('Dec 25, 2026, 5:00 AM CST');
   await expect(page.locator(`a[href*="ONE-TIME"]`)).toHaveCount(0);
   await axe(page);
   await page.getByRole('button', { name: 'Copy the address' }).click();

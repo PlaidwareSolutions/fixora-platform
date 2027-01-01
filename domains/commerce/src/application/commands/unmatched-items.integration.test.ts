@@ -36,6 +36,7 @@ import {
 } from '../../infrastructure/repositories/records-repositories.js';
 import { RECONCILE_PROVIDER_FACTS_ACTOR } from './actors.js';
 import {
+  closeAlert,
   type World,
   STAFF,
   composeFor,
@@ -161,7 +162,7 @@ describe('G-COM-004-9: a provider report that matches no payment reaches a perso
     over: Record<string, unknown> = {},
   ) =>
     inTx((tx) =>
-      app.commands.resolveUnmatchedReconciliationItem(tx, {
+      closeAlert(app, tx, {
         actor: person(STAFF),
         reconciliationItemId: item?.id,
         reason: 'a refund made by hand at the provider',
@@ -338,6 +339,10 @@ describe('G-COM-004-9: a provider report that matches no payment reaches a perso
     await Promise.all([1, 2, 3, 4].map(() => sweepAfter(11)));
     const [item, ...more] = await itemsOf(...first);
     expect(more).toEqual([]);
+    // each report that joined raised the version once, and a later run adds nothing (G-COM-005-15)
+    expect(item?.version).toBe(first.length);
+    await sweepAfter(30);
+    expect((await itemsOf(...first))[0]?.version).toBe(first.length);
     for (const eventId of first) {
       expect((await sweptOf(eventId))?.reconciliation_item_id).toBe(item?.id);
     }
@@ -391,6 +396,55 @@ describe('G-COM-004-9: a provider report that matches no payment reaches a perso
     expect(await itemsOf(...reports)).toHaveLength(1);
   });
 
+  test('a report that joins after the person loaded the list: the old list closes nothing', async () => {
+    const ref = reference('re');
+    const first = await deliver({ subject: 'REFUND', providerReference: ref });
+    await sweepAfter(11);
+    const [seen] = await itemsOf(first);
+    // the same event delivered once more is no news
+    await deliver({ subject: 'REFUND', providerReference: ref }, { eventId: first });
+    await sweepAfter(12);
+    expect(await itemsOf(first)).toEqual([seen]);
+    const second = await deliver({ subject: 'REFUND', providerReference: ref });
+    await sweepAfter(13);
+    expect(await appRejection(close(seen))).toMatchObject({ code: 'VERSION_CONFLICT' });
+    const [now, ...more] = await itemsOf(first, second);
+    expect(more).toEqual([]);
+    expect(now).toMatchObject({ id: seen?.id, status: 'OPEN', version: 2 });
+    await close(now);
+  });
+
+  test('a report that is about to join while a person closes the item gets an item of its own', async () => {
+    const ref = reference('re');
+    const first = await deliver({ subject: 'REFUND', providerReference: ref });
+    await sweepAfter(11);
+    const [seen] = await itemsOf(first);
+    world.now = later(60);
+    const second = await deliver({ subject: 'REFUND', providerReference: ref });
+    const closed = Promise.withResolvers<undefined>();
+    const commit = Promise.withResolvers<undefined>();
+    const closing = inTx(async (tx) => {
+      await closeAlert(app, tx, {
+        actor: person(STAFF),
+        reconciliationItemId: seen?.id,
+        reason: 'looked at the provider',
+        expectedVersion: seen?.version,
+      });
+      closed.resolve(undefined);
+      await commit.promise;
+    });
+    closing.catch(closed.reject);
+    await closed.promise;
+    // the sweep finds the item open, and waits for this closing
+    const sweeping = sweepAfter(11);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(await sweptOf(second)).toBeUndefined();
+    commit.resolve(undefined);
+    await closing;
+    await sweeping;
+    expect((await itemsOf(first, second)).map((i) => i.status)).toEqual(['RESOLVED', 'OPEN']);
+  });
+
   test('two reports without a reference are two items: nothing says that they are the same', async () => {
     const both = [
       await deliver({ subject: 'REFUND', providerReference: null }),
@@ -398,6 +452,40 @@ describe('G-COM-004-9: a provider report that matches no payment reaches a perso
     ];
     await sweepAfter(11);
     expect(await itemsOf(...both)).toHaveLength(2);
+  });
+
+  test('the staff list names the record at the provider and the reported amount; the audit of the close does not', async () => {
+    const ref = `acct_needle/${reference('re')}`;
+    const full = await deliver({
+      subject: 'REFUND',
+      providerReference: ref,
+      amount: usd(8_700n),
+    });
+    const bare = await deliver({ subject: 'REFUND', providerReference: null, amount: null });
+    await sweepAfter(11);
+    const { items } = await app.queries.listReconciliationItems('OPEN');
+    const recordOf = async (eventId: string) => {
+      const [item] = await itemsOf(eventId);
+      return items.find((i) => i.id === item?.id)?.provider_record;
+    };
+    expect(await recordOf(full)).toEqual({
+      reference: ref,
+      amount: { amount_minor: 8_700, currency: 'USD' },
+      occurred_at: AT.toISOString(),
+    });
+    expect(await recordOf(bare)).toEqual({
+      reference: null,
+      amount: null,
+      occurred_at: AT.toISOString(),
+    });
+    const [item] = await itemsOf(full);
+    await close(item);
+    const audit = (await readAuditEvents(db(), { actorId: STAFF })).filter(
+      (row) => row.resource_id === item?.id,
+    );
+    expect(audit).toHaveLength(1);
+    expect(JSON.stringify(audit)).not.toContain('needle');
+    expect(JSON.stringify(appended)).not.toContain('needle');
   });
 
   describe('the staff close', () => {

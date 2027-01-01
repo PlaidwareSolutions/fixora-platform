@@ -14,6 +14,7 @@ import type {
   ConsumedFactRepository,
   PayeeReferenceRepository,
   Payout,
+  PayoutOutcomeReviewRepository,
   PayoutReleaseIntent,
   PayoutReleaseIntentRepository,
   PayoutRepository,
@@ -34,14 +35,11 @@ import {
 import { PAYOUT_RELEASE_POLICY_NAME } from '../../policies/payout-release.js';
 import { moveTarget, precondition } from '../../domain/state-machines/common.js';
 import { PAYOUT_MACHINE } from '../../domain/state-machines/transitions.js';
-import type {
-  CommercePolicyDecision,
-  CommercePolicyPort,
-  PayoutRiskPort,
-  WorkOrderClaimsPort,
-} from '../ports/ports.js';
+import type { CommercePolicyDecision, CommercePolicyPort, PayoutRiskPort } from '../ports/ports.js';
 import { type ProviderAnswerDto, providerAnswerOf } from '../queries/provider-answer.js';
+import { isPayeeActive } from './payee-status.js';
 import { answerDisagrees } from './payout-advance.js';
+import { outcomeStep, requestOutcome } from './payout-outcome.js';
 import { mayRepeat } from './payout-repeat.js';
 import {
   closeItemsOfReplaced,
@@ -85,10 +83,11 @@ export interface PayoutRuntime extends CommerceRuntime {
   readonly consumedFacts: ConsumedFactRepository;
   readonly payeeReferences: PayeeReferenceRepository;
   readonly releaseIntents: PayoutReleaseIntentRepository;
+  /** Who read what became of a payout with contradicting reports, and who confirmed it. */
+  readonly payoutReviews: PayoutOutcomeReviewRepository;
   /** Trust & Risk's eligibility-block read; absent: the risk hold is unknown (never eligible). */
   readonly riskHolds: PayoutRiskPort | undefined;
   /** Trust & Risk's open-claim read; absent: the claim status is unknown (never eligible). */
-  readonly workOrderClaims: WorkOrderClaimsPort | undefined;
 }
 
 // the staff view ---------------------------------------------------------------------------------
@@ -123,7 +122,24 @@ export interface PayoutReleaseRequestDto {
     readonly id: string;
     readonly found: SilentPayoutFinding;
     readonly read_at: string;
+    /** Who asked, when another person must confirm it (G-COM-005-19); `null` when nobody has to. */
+    readonly read_by_user_id: string | null;
+    /**
+     * G-COM-005-19: how many payouts of the company's account name no request and did not fail, so somebody
+     * may have made them by hand. Only when the whole list was read and shows one.
+     */
+    readonly unnamed_payouts?: number;
+    /** The whole list was asked for too soon after the last attempt, so it settled nothing: ask again then. */
+    readonly too_early_until?: string;
   } | null;
+  /**
+   * G-COM-005-19: the reports about this request contradict each other, and only the provider's own
+   * record settles it (`ReconcilePayout`): one person asks the provider (`ASK_PROVIDER`), another one
+   * confirms what it showed (`CONFIRM_FOUND`). `null` when that is not so, or not possible.
+   */
+  readonly outcome_step: 'ASK_PROVIDER' | 'CONFIRM_FOUND' | null;
+  /** Which request paid the company and which did not; `null` while that is not certain. */
+  readonly outcome: 'PAID' | 'NOT_PAID' | null;
   /** FIX-OPSW-008: what the provider answered to this request. */
   readonly provider_answer: ProviderAnswerDto;
 }
@@ -138,6 +154,11 @@ export interface StaffPayoutDto extends PayoutDto {
    */
   readonly way_out: 'SEND_SAME_AGAIN' | null;
   /**
+   * G-COM-005-23: why nobody is offered `way_out`: whoever released the payout closed an item about it before
+   * closings kept their moment. `null` otherwise.
+   */
+  readonly way_out_refused: 'JUDGED_AT_UNKNOWN_TIME' | null;
+  /**
    * The same hint for what else moves a stuck payout: `StartPayoutAgain` (`START_NEW`), or
    * `ReconcilePayout` (`ASK_PROVIDER`: it can be read; `CONFIRM_FOUND`: what the latest read found can
    * be confirmed too). A field of its own: a published list of values does not grow (FIX-API-002).
@@ -145,10 +166,13 @@ export interface StaffPayoutDto extends PayoutDto {
   readonly stuck_step: StuckStep | null;
   /**
    * G-COM-005-7: a dispute the provider reported matches no payment, and nobody has looked at it: its
-   * item is open, or not opened yet (that can take a day). False again once a payment has the dispute.
-   * It may be about this payout's job, and Fixora cannot tell. A warning: it stops no release.
+   * item is open, or not opened yet (that takes some minutes). False again once a payment has the dispute.
+   * It may be about this payout's job, and Fixora cannot tell, so no payout is
+   * released or sent while it is true.
    */
   readonly unmatched_dispute_open: boolean;
+  /** OD-COM-002-06: who had a hand in setting up the company's account. None of them sends this payout. */
+  readonly set_up_by_user_ids: readonly string[];
 }
 
 /** Ids, amounts, states and Fixora times: never a provider or payee reference. */
@@ -172,6 +196,11 @@ export function toReleaseRequestDto(
   intent: PayoutReleaseIntent,
   read: SilentPayoutRead | undefined,
   answer: ProviderAnswerDto,
+  outcome: {
+    readonly step: PayoutReleaseRequestDto['outcome_step'];
+    readonly readByUserId: string | null;
+    readonly outcome: PayoutReleaseRequestDto['outcome'];
+  },
 ): PayoutReleaseRequestDto {
   return Object.freeze({
     operation_id: intent.operationId,
@@ -183,7 +212,16 @@ export function toReleaseRequestDto(
     provider_read:
       read === undefined
         ? null
-        : Object.freeze({ id: read.id, found: read.finding, read_at: read.readAt.toISOString() }),
+        : Object.freeze({
+            id: read.id,
+            found: read.finding,
+            read_at: read.readAt.toISOString(),
+            read_by_user_id: outcome.readByUserId,
+            ...((read.unnamedPayouts ?? 0) > 0 && { unnamed_payouts: read.unnamedPayouts ?? 0 }),
+            ...(read.tooEarlyUntil && { too_early_until: read.tooEarlyUntil.toISOString() }),
+          }),
+    outcome_step: outcome.step,
+    outcome: outcome.outcome,
     provider_answer: answer,
   });
 }
@@ -194,13 +232,16 @@ async function waysOut(
   tx: Transaction,
   payout: Payout,
   last: PayoutReleaseIntent | undefined,
-): Promise<Pick<StaffPayoutDto, 'way_out' | 'stuck_step'>> {
-  if (!('refusal' in (await mayRepeat(runtime, tx, payout, last)))) {
-    return { way_out: 'SEND_SAME_AGAIN', stuck_step: null };
+): Promise<Pick<StaffPayoutDto, 'way_out' | 'way_out_refused' | 'stuck_step'>> {
+  const again = await mayRepeat(runtime, tx, payout, last);
+  if (!('refusal' in again)) {
+    return { way_out: 'SEND_SAME_AGAIN', way_out_refused: null, stuck_step: null };
   }
+  const way_out_refused =
+    again.refusal === 'JUDGED_AT_UNKNOWN_TIME' ? ('JUDGED_AT_UNKNOWN_TIME' as const) : null;
   const startNew = await mayStartAgain(runtime, tx, payout, last);
   const stuck_step = startNew ? 'START_NEW' : await stuckReadStep(runtime, tx, payout, last);
-  return { way_out: null, stuck_step };
+  return { way_out: null, way_out_refused, stuck_step };
 }
 
 export async function getPayoutAsStaff(
@@ -214,17 +255,25 @@ export async function getPayoutAsStaff(
     if (payout === undefined) throw new AppError(COMMERCE_PAYOUT_NOT_FOUND);
     const intents = await runtime.releaseIntents.listReleaseIntents(tx, id);
     const requests: PayoutReleaseRequestDto[] = [];
+    const reviews = await runtime.payoutReviews.listReads(tx, id);
     for (const intent of intents) {
+      const read = await latestSilentPayoutRead(tx, intent.operationId);
       requests.push(
         toReleaseRequestDto(
           intent,
-          await latestSilentPayoutRead(tx, intent.operationId),
+          read,
           await providerAnswerOf(tx, {
             operationId: intent.operationId,
             operation: 'createPayout',
             amount: intent.amount,
             resolved: intent.resolution !== null,
           }),
+          {
+            step: await outcomeStep(runtime, tx, payout, intent),
+            readByUserId:
+              reviews.find((one) => one.providerReadId === read?.id)?.readByUserId ?? null,
+            outcome: await requestOutcome(runtime, tx, payout, intent),
+          },
         ),
       );
     }
@@ -233,6 +282,7 @@ export async function getPayoutAsStaff(
       release_requests: Object.freeze(requests),
       ...(await waysOut(runtime, tx, payout, intents.at(-1))),
       unmatched_dispute_open: await runtime.reconciliation.hasUnmatchedDispute(tx),
+      set_up_by_user_ids: await runtime.payeeReferences.listPayeeSetupPeople(tx, payout),
     });
   });
 }
@@ -379,18 +429,13 @@ export async function eligibilityFactsOf(
   const refunds = await refundsThatMayTakeMoney(runtime, tx, payment);
   const disputes = await runtime.payments.listDisputes(tx, payment.id);
   const disputeReported = await runtime.providerEvents.hasReportedDispute(tx, payment.id);
-  const disputeReports =
-    disputes.length === 0 ? [] : await runtime.providerEvents.listDisputeReports(tx, payment.id);
+  const disputeReports = await runtime.providerEvents.listDisputeReports(tx, payment.id);
   const disputeCheck = await runtime.providerEvents.latestDisputeCheck(tx, payment.id);
   const serviceFacts = await runtime.consumedFacts.serviceFactsOf(tx, payment.workOrderId);
   const completed = serviceFacts.find((f) => f.kind === 'WORK_COMPLETED');
   const signedOff = serviceFacts.find((f) => f.kind === 'CUSTOMER_SIGNED_OFF');
   const claimOpen = await claimOpenOf(runtime, tx, payment.workOrderId);
-  const reference = await runtime.payeeReferences.loadPayeeReference(
-    tx,
-    payout.payeeOrganizationId,
-    payout.provider,
-  );
+  const payeeActive = await isPayeeActive(runtime, tx, payout);
   return Object.freeze({
     paymentRecords: Object.freeze({
       payment,
@@ -404,8 +449,8 @@ export async function eligibilityFactsOf(
     customerSignoff: signedOff === undefined ? null : { signedOffAt: signedOff.occurredAt },
     claimOpen,
     riskHold,
-    // P3-D4: the payee is active exactly when its provider reference is recorded
-    payeeActive: reference !== undefined,
+    // G-COM-002-7: only a recent answer of the provider itself says that the company can be paid
+    payeeActive,
   });
 }
 
@@ -419,19 +464,29 @@ export async function earlierAnswerInConflict(
   payoutId: string,
 ): Promise<boolean> {
   for (const release of await runtime.releaseIntents.listReleaseIntents(tx, payoutId)) {
-    const { operationId } = release;
-    // G-COM-005-9: a confirmed failure that a later report denies stays in conflict, also once its
-    // item is closed: the payout may have been paid
-    if (await payoutFailureInDoubt(runtime, tx, release)) return true;
-    const open = await runtime.reconciliation.findOpenItemOfOperation(
-      tx,
-      operationId,
-      'PROVIDER_ANSWER_CONFLICT',
-    );
-    if (open !== undefined) return true;
-    if (await savedAnswerDisagrees(runtime, tx, payoutId, operationId)) return true;
+    if (await isAnswerInConflict(runtime, tx, release)) return true;
   }
   return false;
+}
+
+/** The same for one request of the payout. */
+export async function isAnswerInConflict(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  release: PayoutReleaseIntent,
+  itemsAside = false,
+): Promise<boolean> {
+  const { operationId, payoutId } = release;
+  // G-COM-005-9: a confirmed failure that a later report denies stays in conflict, also once its
+  // item is closed: the payout may have been paid
+  if (await payoutFailureInDoubt(runtime, tx, release, itemsAside)) return true;
+  const open = await runtime.reconciliation.findOpenItemOfOperation(
+    tx,
+    operationId,
+    'PROVIDER_ANSWER_CONFLICT',
+  );
+  if (open !== undefined && !itemsAside) return true;
+  return savedAnswerDisagrees(runtime, tx, payoutId, operationId);
 }
 
 /**
@@ -664,6 +719,54 @@ const START_AGAIN: ReleaseAsk = Object.freeze({
   action: 'payout.release.start-again',
 });
 
+/**
+ * OD-COM-002-06 (test money; the safe answer): whoever had a hand in setting up the company's account may have
+ * entered its bank account, so another person sends the money. The schema refuses it too. The lock is the one of
+ * `recordSetupPerson`, so a setup by the same person is seen here or refused there.
+ */
+export async function requireNotSetUpBy(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  { payeeOrganizationId, provider }: Payout,
+  { userId }: UserActor,
+): Promise<void> {
+  await runtime.payeeReferences.lockPayeePeople(tx, { payeeOrganizationId, provider });
+  if (
+    await runtime.payeeReferences.isPayeeSetupPerson(tx, { payeeOrganizationId, provider, userId })
+  ) {
+    throw precondition('PAYEE_SET_UP_BY_YOU');
+  }
+}
+
+/** The same just before the send, for the one who released and the one who repeated: `true` sends nothing. */
+export async function wasSetUpBySender(
+  runtime: Pick<PayoutRuntime, 'payeeReferences'>,
+  tx: Transaction,
+  { payeeOrganizationId, provider, askedByUserId, repeat }: PayoutReleaseIntent,
+): Promise<boolean> {
+  const people = await runtime.payeeReferences.listPayeeSetupPeople(tx, {
+    payeeOrganizationId,
+    provider,
+  });
+  return [askedByUserId, repeat?.askedByUserId].some(
+    (userId) => userId !== undefined && people.includes(userId),
+  );
+}
+
+/**
+ * G-COM-005-7 (option C, 2026-12-30): while a reported dispute matches no payment, it may be about any payout,
+ * so none is asked for. It ends when a person closes the dispute's item, or a payment gets the dispute. The
+ * claim of the send asks once more, under the lock (`payout-advance.ts`).
+ */
+export async function requireNoUnmatchedDispute(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+): Promise<void> {
+  if (await runtime.reconciliation.hasUnmatchedDispute(tx)) {
+    throw precondition('UNMATCHED_DISPUTE_OPEN');
+  }
+}
+
 /** The ask of a release, a retry and a start again: the same checks, the same record before any call. */
 async function askRelease(
   runtime: PayoutRuntime,
@@ -682,13 +785,11 @@ async function askRelease(
     if ((await organizationsOf(runtime, actor.userId)).includes(payout.payeeOrganizationId)) {
       throw notParticipant();
     }
-    // the homeowner who pays for the job does not send its payout again, as in ReconcilePayout
-    if (
-      ask === START_AGAIN &&
-      (await runtime.payments.loadPayment(tx, payout.paymentId))?.payerUserId === actor.userId
-    ) {
+    // nor the homeowner who pays for the job, as in ReconcilePayout
+    if ((await runtime.payments.loadPayment(tx, payout.paymentId))?.payerUserId === actor.userId) {
       throw notParticipant();
     }
+    await requireNotSetUpBy(runtime, tx, payout, actor);
     if (payout.provider !== providers.provider) {
       throw new TypeError(`${name}: the composed provider is not the payout provider`);
     }
@@ -726,7 +827,8 @@ async function askRelease(
     }
     const refused = await newRequestRefusal(runtime, tx, payout, retried, actor.userId);
     if (refused !== undefined) throw precondition(refused);
-    // eligible means the rule is configured and the payee reference recorded (P3-D4)
+    await requireNoUnmatchedDispute(runtime, tx);
+    // eligible means the rule is configured and the company's account answered as active
     const usedRule = asked.eligibility.rule;
     const reference = await runtime.payeeReferences.loadPayeeReference(
       tx,

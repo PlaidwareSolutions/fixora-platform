@@ -19,9 +19,9 @@ const row = (over: Partial<AppointmentView> = {}): AppointmentView => ({
 });
 
 describe('the schedule row (FIX-TECH-004)', () => {
-  it('shows the server window in UTC, the state in words and a link; never the address, contact or request id', () => {
+  it('shows the server window in the zone of the device, the state in words and a link; never the address, contact or request id', () => {
     const html = renderToStaticMarkup(<AppointmentCard appointment={row()} />);
-    expect(html.replace(/<[^>]+>/g, '')).toContain('Sat, Jan 5, 3:00 PM to 5:00 PM UTC');
+    expect(html.replace(/<[^>]+>/g, '')).toContain('Sat, Jan 5, 9:00 AM to 11:00 AM CST');
     expect(html).toContain('dateTime="2030-01-05T15:00:00Z"');
     expect(html.replace(/<[^>]+>/g, '')).toContain('Scheduled.');
     expect(html).toContain('href="/schedule/a1"');
@@ -54,7 +54,9 @@ describe('the schedule row (FIX-TECH-004)', () => {
     expect(note('kept')).toContain('could not be read again');
     expect(note('kept')).toContain('from the last time it was');
     expect(note('refused')).toContain('is not showing you your job list');
-    expect(note('failed')).toContain('Times are in UTC');
-    expect(note('waiting')).toContain('Times are in UTC until');
+    expect(note('failed')).toContain(
+      'Times are in Central Time (America/Indiana/Knox), the time zone of this device: your job list',
+    );
+    expect(note('waiting')).toContain('the time zone of this device, until your job list');
   });
 });

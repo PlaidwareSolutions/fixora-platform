@@ -1,5 +1,6 @@
 'use client';
 
+import type { ScreenReads } from '@fixora/staff-shell';
 import type {
   RevealedContactDetailsResponse,
   RoleChangeRequestResponse,
@@ -64,8 +65,14 @@ export const REQUEST_REPORTS: ActionReportNames = Object.freeze({
 
 export type UserFormContext = CommonFormContext<UserRefusal>;
 
-export function UserOutcomeView({ outcome }: { readonly outcome: Outcome<UserRefusal> }) {
-  return <OutcomeNotice outcome={outcome} copyOf={userRefusalCopy} />;
+export function UserOutcomeView({
+  outcome,
+  reads,
+}: {
+  readonly outcome: Outcome<UserRefusal>;
+  readonly reads: ScreenReads;
+}) {
+  return <OutcomeNotice outcome={outcome} reads={reads} copyOf={userRefusalCopy} />;
 }
 
 function ReasonField({
@@ -110,6 +117,7 @@ function ReasonCommand<T>({
   id,
   reportAs,
   title,
+  level = 3,
   operation,
   statement,
   ready = true,
@@ -123,6 +131,8 @@ function ReasonCommand<T>({
   readonly id: string;
   readonly reportAs: string;
   readonly title: string;
+  /** The heading level of its title: under a section of the account's page. */
+  readonly level?: 3 | 4;
   readonly operation: ManagementOperation;
   readonly statement: (reason: string) => ReactNode;
   /** The command's other fields are complete. */
@@ -142,7 +152,7 @@ function ReasonCommand<T>({
       operation={operation}
       reason={reason}
       title={title}
-      level={4}
+      level={level}
       statement={statement(reason)}
       valid={ready && reasonProblem(reason) === undefined}
       send={() => send(reason)}
@@ -484,6 +494,7 @@ export function DecisionForm({
       id={id}
       reportAs={`${decision}_role_change`}
       title={decision === 'approve' ? 'Approve this change' : 'Decline this change'}
+      level={4}
       operation={decision === 'approve' ? 'approveRoleChange' : 'declineRoleChange'}
       reasonLabel={`Reason to ${decision} this change`}
       statement={(reason) =>

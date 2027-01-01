@@ -119,6 +119,16 @@ transaction of its state change by the outbox transition sink; events of one tra
 correlation and are not ordered among themselves (`APPOINTMENT_RESCHEDULED` names its replacement).
 `SERVICE_REQUEST_CANCELLED` (named by the specification's consumed list, produced by none: ambiguity A-1) is **not** registered and not consumed: exactly fourteen events, no consumer without a producer. FIX-FUL-008 added two **optional** fields to `MANUAL_DISPATCH_REQUIRED` v1, a compatible additive change in the same version (canonical event catalog section 5; no consumer is implemented, Operations declares a planned one in `domains/operations/manifest.yaml:66`), always together: `ended_assignment_id` and `assignment_end_reason` (`STAFF_TAKEOVER`), present only when the move into manual dispatch ended an assignment, which only the staff takeover does.
 
+**`REQUEST_CLOSED_BEFORE_WORK` (G-FUL-002-1, Q7a).** Version 1, the fifteenth event of this
+domain, with the rules of the fourteen above and `INTERNAL`: staff closed a request before any work
+started. It says the request, its state, one of two reason codes and the instant. Engagement tells the
+homeowner from it. A cancellation by the homeowner still publishes no event of the request.
+
+**`HOMEOWNER_QUESTION_ASKED` (G-ID-009-4, part 2).** Version 1, the sixteenth event of this domain,
+`INTERNAL`: staff asked the homeowner in the app if Fixora should go on looking. It says the request and
+the instant, and never the question. No state moves. Engagement tells the homeowner from it. The answer
+publishes no event.
+
 ## Service Execution events (FIX-SVC-004)
 
 Fifteen v1 events under `service-execution/` (producer `service-execution`; aggregates `WorkOrder`,
@@ -171,12 +181,20 @@ status and source, subject and attribute key, and the fact it superseded with it
 event of `service-execution`, aggregate `WorkOrder`, `INTERNAL`: `work_order_id`, `service_request_id`,
 `state` (`CANCELLED`), `cause` (`REJECTED_SCOPE_CHANGE`, `SUPERSEDED` or `ASSIGNMENT_ENDED`) and
 `cancelled_at`. It is written in the transaction of every move into `CANCELLED`. It never carries the
-staff reason. Its one consumer is the Operations timeline (FIX-OPS-004 D-14).
+staff reason. Its consumers are the Operations timeline (FIX-OPS-004 D-14) and Commerce
+(`commerce.work-order-cancelled`, G-COM-004-1 step 3), which frees the card hold.
 
 **`PAYMENT_AUTHORIZATION_VOIDED` (G-COM-004-1 step 3; ADR-0023).** Version 1, producer `commerce`,
 aggregate `Payment`, `CONFIDENTIAL`: the payment, its work order, the amount that was held and `state`
 (`VOIDED`). The whole card hold was freed and nothing was charged. It carries no fee, reason or provider
 reference. Its one consumer is the Operations timeline.
+
+**`PAYEE_SETUP_REQUESTED` (FIX-CON-013 Part 3).** Version 1, producer `commerce`, aggregate `Payee` (the
+company), `CONFIDENTIAL`: the company and the instant. The company's administrator or a staff member
+asked for the payment setup or for a new address of it. It is written before the provider is asked, so
+it never says that an address was given. Its one consumer is Engagement
+(`engagement.payee-setup-requested`), which tells every administrator of the company. It names no case
+subject, so the Operations timeline does not read it.
 
 **`WORK_STOPPED_UNFINISHED` (G-FUL-002-1 step 3).** Version 1, the seventeenth event of
 `service-execution`, aggregate `WorkOrder`, `INTERNAL`: `work_order_id`, `service_request_id` and
@@ -257,7 +275,7 @@ no longer published (`RETIRED_TRUST_RISK_EVENTS`), still registered so delivered
 `commerce/reconciliation_exception_created.v2.schema.json` is the version 1 payload with `payment_id`
 nullable and five more kinds for a provider report that matches no payment (`UNMATCHED_AUTHORIZATION`,
 `UNMATCHED_CAPTURE`, `UNMATCHED_REFUND`, `UNMATCHED_DISPUTE`, `UNMATCHED_PAYOUT`), which always carry a
-null `payment_id`. `CONFIDENTIAL`, `delivered-outbox-event`. The Operations timeline reads versions 1
+null `payment_id`; so does `PAYEE_NOT_READY` (G-COM-002-7, 2026-12-29), about a company's account, and `UNREADABLE_PROVIDER_EVENT` (G-COM-006-3, 2026-12-29), about events of the provider that cannot be read. `CHARGED_JOB_ENDED` (G-COM-002-27, 2026-12-30) names its payment. Five kinds name a payment whose company's pay waits for an owner's rule (`PAY_WAITS_CHARGE_DIFFERS`, `PAY_WAITS_UNFINISHED_JOB`, `PAY_WAITS_DISPUTE_LOST`, `PAY_WAITS_DISPUTE_UNSETTLED`, `PAY_WAITS_REFUND_PAID`; FIX-COM-005, 2026-12-30), and `PAY_WAITS_REFUND_UNCLEAR` one whose company's pay waits for a refund that may have been paid. `CONFIDENTIAL`, `delivered-outbox-event`. The Operations timeline reads versions 1
 and 2; an event with no payment names no case subject and adds no entry. Commerce publishes
 version 2 for every item and is deployed only where the worker that reads it is live and every older
 one has stopped: an older worker refuses the event and its sweep settles the row

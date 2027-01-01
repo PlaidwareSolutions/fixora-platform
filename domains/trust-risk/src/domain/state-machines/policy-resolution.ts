@@ -30,9 +30,10 @@ import type { SubjectPath } from '../value-objects/subject-path.js';
  *   "first row wins".
  * - **Whole version (PE-6).** The winner's values are returned as stored, never merged.
  *
- * Stored versions have no trade (PE-2), and the database keeps one `ACTIVE` version per exact scope
- * and instant, so with stored rows only a moved ancestor can fail; the ambiguous paths are proven by
- * the unit table with synthetic trade candidates (FIX-RISK-003 hand-off H-7).
+ * A stored version may be for one trade where its policy is declared with `tradeScopes` (PE-2 as
+ * amended 2026-12-28, C-10). The database keeps one `ACTIVE` version per exact scope and instant, and
+ * PE-7 refuses an activation that would leave two versions with no winner (`scope-conflict.ts`), so
+ * `ambiguous` is the second line behind it; the unit table proves its paths.
  */
 
 /** One version as resolution reads it. */
@@ -43,21 +44,21 @@ export interface ResolutionCandidate {
   readonly state: PolicyVersionState;
   /** The stored geography path, root first. */
   readonly path: readonly GeographyNode[];
-  /** The trade node; always `null` for a stored version (PE-2). */
+  /** The trade node of a trade-scoped version; `null` for any trade (PE-2 as amended 2026-12-28). */
   readonly trade: string | null;
   readonly effectiveFrom: Date | null;
   readonly effectiveTo: Date | null;
   readonly values: PolicyConditions;
 }
 
-/** The candidate of a stored version: its geography path and no trade. */
+/** The candidate of a stored version: its geography path and its trade, if any. */
 export function resolutionCandidate(version: PolicyVersionAggregate): ResolutionCandidate {
   return Object.freeze({
     versionId: version.id,
     label: version.label,
     state: version.state,
     path: PolicyScope.geographyPath(version.scope),
-    trade: null,
+    trade: version.scope.trade ?? null,
     effectiveFrom: version.effectiveFrom,
     effectiveTo: version.effectiveTo,
     values: version.conditions,

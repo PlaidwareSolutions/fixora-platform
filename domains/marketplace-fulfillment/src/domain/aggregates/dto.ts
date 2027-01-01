@@ -15,8 +15,8 @@ import type { VisitAction } from '../state-machines/visit-allowance.js';
 
 /**
  * The DTOs of `contracts/public.ts` (FIX-FUL-001; specification section 8: purpose-built, never
- * persistence entities). Area-level only: no requester, property or diagnostic-case id, no
- * technician position and no ETA (OD-W4-05, OD-W4-06, OD-W4-09 fail closed), and nothing that
+ * persistence entities). Area-level only: no requester, no property or diagnostic-case id but in the
+ * household's own request read (`HomeownerServiceRequestDto`), no technician position and no ETA (OD-W4-05, OD-W4-06, OD-W4-09 fail closed), and nothing that
  * names a price (OD-W4-08).
  */
 
@@ -110,25 +110,50 @@ export const toAppointmentDto = (value: Appointment): AppointmentDto =>
  * The homeowner's request read: the request, its CURRENT appointment id (D-6) and, for a viewer, the
  * reasons a cancellation of the whole request may give now (G-FUL-002-1 step 1b). An empty list means
  * that cancelling is not offered.
+ *
+ * It names the home and the diagnostic case it was made for, so that the page can say what was reported
+ * and for which home. The route authorised the reader on that very home; the ids open nothing by
+ * themselves: the home and the case are read under their own permission.
  */
 export interface HomeownerServiceRequestDto extends ServiceRequestDto {
+  readonly property_id: string;
+  readonly diagnostic_case_id: string;
   readonly current_appointment_id: string | null;
   readonly allowed_actions?: { readonly cancel: { readonly reason_codes: readonly string[] } };
+  /** Fixora closed the request, and which of the two reasons a homeowner is told (Q7a); absent otherwise. */
+  readonly closed_by_staff?: { readonly reason_code: string | null };
+  /** G-ID-009-4: staff ask if Fixora should go on looking. Only for who may answer, only while open. */
+  readonly question?: { readonly question_id: string; readonly asked_at: string };
 }
 
 export const toHomeownerServiceRequestDto = (
   value: ServiceRequest,
   currentAppointmentId: string | null,
   cancelReasonCodes?: readonly string[],
+  closedByStaff?: { readonly reasonCode: string | null },
+  question?: { readonly id: string; readonly askedAt: Date },
 ): HomeownerServiceRequestDto =>
   Object.freeze({
     ...toServiceRequestDto(value),
+    property_id: value.propertyId,
+    diagnostic_case_id: value.diagnosticCaseId,
     current_appointment_id: currentAppointmentId,
     ...(cancelReasonCodes === undefined
       ? {}
       : {
           allowed_actions: Object.freeze({
             cancel: Object.freeze({ reason_codes: Object.freeze([...cancelReasonCodes]) }),
+          }),
+        }),
+    ...(closedByStaff === undefined
+      ? {}
+      : { closed_by_staff: Object.freeze({ reason_code: closedByStaff.reasonCode }) }),
+    ...(question === undefined
+      ? {}
+      : {
+          question: Object.freeze({
+            question_id: question.id,
+            asked_at: question.askedAt.toISOString(),
           }),
         }),
   });

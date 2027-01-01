@@ -1,3 +1,5 @@
+import { CALENDAR_ZONE, dayIn, monthIn, weekdayIn } from './zoned-time';
+
 /**
  * Calendar days as plain keys, `YYYY-MM-DD`, for the week calendar. Pure: it knows no visit, no
  * screen and no time zone. Which day an instant belongs to is decided by `localDateKey`
@@ -5,10 +7,11 @@
  */
 const DAY_MS = 86_400_000;
 const KEY = /^\d{4}-\d{2}-\d{2}$/;
+const midnight = (key: string): string => `${key}T00:00:00Z`;
 
 /** Midnight UTC of a day key, used only to step and to name days. */
 function at(key: string): number {
-  return KEY.test(key) ? Date.parse(`${key}T00:00:00Z`) : Number.NaN;
+  return KEY.test(key) ? Date.parse(midnight(key)) : Number.NaN;
 }
 
 const keyOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
@@ -41,16 +44,12 @@ export function addMonths(key: string, months: number): string {
   return keyOf(Date.UTC(year, month - 1 + months, Math.min(day, last)));
 }
 
-const named = (options: Intl.DateTimeFormatOptions): ((key: string) => string) => {
-  const format = new Intl.DateTimeFormat('en-US', { ...options, timeZone: 'UTC' });
-  return (key) => format.format(at(key));
-};
 /** "December 2026" */
-export const monthTitle = named({ month: 'long', year: 'numeric' });
+export const monthTitle = (key: string): string => monthIn(midnight(key), CALENDAR_ZONE);
 /** "Sat, Dec 26" */
-export const dayTitle = named({ weekday: 'short', month: 'short', day: 'numeric' });
+export const dayTitle = (key: string): string => dayIn(midnight(key), CALENDAR_ZONE);
 /** "Sat" */
-export const weekdayName = named({ weekday: 'short' });
+export const weekdayName = (key: string): string => weekdayIn(midnight(key), CALENDAR_ZONE);
 /** "26", without the zero of "05" */
 export const dayNumber = (key: string): string => String(new Date(at(key)).getUTCDate());
 

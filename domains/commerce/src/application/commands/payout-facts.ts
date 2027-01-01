@@ -3,7 +3,7 @@ import {
   NAMED_REQUEST_UNCLEAR,
   type NamedPayoutRequest,
   type PaymentProviderFact,
-  findCallOfAnswer,
+  listCallsOfAnswer,
   heldOperationIdOf,
   readPaymentCall,
 } from '@fixora/platform-payments';
@@ -24,9 +24,11 @@ import {
 } from '../../domain/state-machines/payout-operations.js';
 import type { CommerceEventActor } from '../ports/ports.js';
 import { type ReconciliationKind, asksReconciliation, isWriteConflict } from './advance.js';
-import { openItem, openItemForRelease } from './payout-advance.js';
+import { isRecordedElsewhere, openItem, openItemForRelease } from './payout-advance.js';
 import type { PayoutRuntime } from './payout-commands.js';
+import { requestsInOrder } from './payout-claims.js';
 import { isLaterAttemptTurnedDown } from './payout-repeat.js';
+import { requestOfState } from './payout-outcome.js';
 import { disagreesWithUnconfirmedRead, failureAwaits, recordPaid } from './payout-silence.js';
 import { openItemOfRelease, payoutFailureConfirmed, resolveApplied } from './payout-stuck.js';
 import { handOver } from './runtime.js';
@@ -90,13 +92,16 @@ export async function lockPayoutRelease(
 /**
  * G-COM-002-20 (ADR-0021 SC-5, amendment 2026-12-25): the request a report's own data names, kept
  * only when it is a payout request to the company whose provider account sent the report. Anything
- * else is `UNCLEAR`: the data can be edited at the provider.
+ * else is `UNCLEAR`: the data can be edited at the provider. `key` is the request that the report's own key
+ * names: one that names another payout request is kept beside it, and then both are doubted (G-COM-005-56);
+ * beside a key that Fixora does not know, the data is not believed.
  */
 export async function namedRequestToKeep(
   runtime: PayoutRuntime | undefined,
   tx: Transaction,
   provider: string,
   named: NamedPayoutRequest | null,
+  key: string | null,
 ): Promise<string | null> {
   if (named === null) return null;
   if (runtime === undefined || named.request === NAMED_REQUEST_UNCLEAR) {
@@ -108,48 +113,153 @@ export async function namedRequestToKeep(
     tx,
     intent.payeeProviderReferenceId,
   );
-  return payee?.providerPayeeReference === named.account ? named.request : NAMED_REQUEST_UNCLEAR;
+  if (payee?.providerPayeeReference !== named.account) return NAMED_REQUEST_UNCLEAR;
+  if (key !== null && key !== named.request) {
+    const other = await runtime.releaseIntents.loadReleaseIntent(tx, key);
+    if (other?.provider !== provider) return NAMED_REQUEST_UNCLEAR;
+  }
+  return named.request;
+}
+
+interface Release {
+  readonly intent: PayoutReleaseIntent;
+  readonly payout: Payout;
+  /** The provider payout is known for this request itself, not only for another one of the same payout. */
+  readonly known: boolean;
 }
 
 /**
- * G-COM-002-20: a payout report that joins no call still speaks about a request when it carries the
- * request's id, when its payout's own data names it, or when its payout is known for one. Those
- * requests are locked until the report is saved, so a send that is being claimed waits and then sees
- * it. In the order the requests were asked, as `lockReleaseRequests` takes them.
+ * Every request that this provider payout is known for: a report, the provider's list or an own answer names both.
+ * With `more`, those too, and with every other request of the same payouts of Fixora, because one open alert is
+ * shared by them. All are locked in the order they were asked, as `lockReleaseRequests` takes them.
  */
-export async function lockRequestsOfHeldReport(
+async function lockRequestsOfPayout(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  provider: string,
+  providerReference: string | null,
+  more: readonly (string | null)[],
+): Promise<readonly Release[]> {
+  const ids = new Set(more);
+  if (providerReference !== null) {
+    const named = { provider, providerReference };
+    for (const id of await runtime.providerEvents.listPayoutRequestsOfReference(tx, named)) {
+      ids.add(id);
+    }
+    for (const id of await listCallsOfAnswer(tx, { ...named, operation: 'createPayout' }))
+      ids.add(id);
+  }
+  const known = await requestsInOrder(runtime, tx, [...ids]);
+  const requests: string[] = [];
+  for (const payoutId of new Set(known.map((request) => request.payoutId))) {
+    const ofPayout = await runtime.releaseIntents.listReleaseIntents(tx, payoutId);
+    requests.push(...ofPayout.map((request) => request.operationId));
+  }
+  const locked: Release[] = [];
+  for (const { operationId } of await requestsInOrder(runtime, tx, requests)) {
+    const release = await lockPayoutRelease(runtime, tx, operationId);
+    if (release !== undefined) locked.push({ ...release, known: ids.has(operationId) });
+  }
+  return locked;
+}
+
+/**
+ * G-COM-002-20: a payout report speaks about the request whose call it joins, the one whose id it carries, the
+ * one its payout's own data names, and every other one that its payout is known for (G-COM-005-56). All of them
+ * are locked until the report is saved, so a send that is being claimed waits and then sees it.
+ */
+export async function lockRequestsOfReport(
   runtime: PayoutRuntime,
   tx: Transaction,
   provider: string,
   fact: PaymentProviderFact,
-  named: NamedPayoutRequest | null,
+  named: string | null,
 ): Promise<void> {
-  if (fact.ask.kind !== 'HELD' || !isPayoutFactSubject(fact.subject)) return;
-  const { providerReference } = fact;
-  const ofPayout =
-    providerReference === null
-      ? undefined
-      : ((await runtime.providerEvents.findPayoutRequestOfReference(tx, {
-          provider,
-          providerReference,
-        })) ??
-        (await findCallOfAnswer(tx, { provider, operation: 'createPayout', providerReference })));
-  const ofData = named === null || named.request === NAMED_REQUEST_UNCLEAR ? null : named.request;
-  const requests: PayoutReleaseIntent[] = [];
-  for (const operationId of new Set([heldOperationIdOf(fact), ofData, ofPayout])) {
-    if (operationId === null || operationId === undefined) continue;
-    const request = await runtime.releaseIntents.loadReleaseIntent(tx, operationId);
-    if (request !== undefined) requests.push(request);
+  if (!isPayoutFactSubject(fact.subject)) return;
+  await lockRequestsOfPayout(runtime, tx, provider, fact.providerReference, [
+    fact.ask.kind === 'RECORDED' ? fact.ask.operationId : heldOperationIdOf(fact),
+    named === NAMED_REQUEST_UNCLEAR ? null : named,
+  ]);
+}
+
+/**
+ * One provider payout, named for requests of two payouts of Fixora (G-COM-002-20): neither is sent again, so each of
+ * them gets an alert that says so. Answers the alert of each payout, first the one that was asked first. Not for
+ * `applied`: the payout whose call the report joins is told of by `applyPayoutFact` (G-COM-005-56).
+ */
+export async function tellOfEveryPayout(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  input: {
+    readonly provider: string;
+    readonly fact: PaymentProviderFact;
+    readonly namedRequest: string | null;
+    readonly providerEventId: string;
+    readonly actor: CommerceEventActor;
+    readonly applied?: Payout;
+  },
+): Promise<readonly string[]> {
+  const { provider, fact, namedRequest, providerEventId, actor, applied } = input;
+  if (!isPayoutFactSubject(fact.subject)) return [];
+  const releases = await lockRequestsOfPayout(runtime, tx, provider, fact.providerReference, [
+    namedRequest === NAMED_REQUEST_UNCLEAR ? null : namedRequest,
+  ]);
+  const told = new Set<string>(applied === undefined ? [] : [applied.id]);
+  const items: string[] = [];
+  for (const release of releases) {
+    if (!release.known || told.has(release.payout.id)) continue;
+    told.add(release.payout.id);
+    // the request of this payout that an open alert is about already, or the one that was asked first
+    const ofPayout = releases.filter(({ payout }) => payout.id === release.payout.id);
+    items.push(
+      (await joinOpenConflict(runtime, tx, ofPayout, providerEventId)) ??
+        (await openItemForRelease(runtime, tx, release, 'PROVIDER_ANSWER_CONFLICT', {
+          actor,
+          fact,
+          providerEventId,
+        })),
+    );
   }
-  requests.sort(
-    (one, other) =>
-      one.askedAt.getTime() - other.askedAt.getTime() ||
-      one.createdAt.getTime() - other.createdAt.getTime() ||
-      (one.operationId < other.operationId ? -1 : 1),
-  );
-  for (const { operationId } of requests) {
-    await runtime.releaseIntents.lockReleaseIntent(tx, operationId);
+  return items;
+}
+
+async function joinOpenConflict(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  releases: readonly Release[],
+  providerEventId: string,
+): Promise<string | undefined> {
+  const { reconciliation } = runtime;
+  for (const { intent } of releases) {
+    const open = await reconciliation.findOpenItemOfOperation(
+      tx,
+      intent.operationId,
+      'PROVIDER_ANSWER_CONFLICT',
+    );
+    if (open !== undefined && (await reconciliation.reportJoinedItem(tx, open, providerEventId))) {
+      return open;
+    }
   }
+  return undefined;
+}
+
+/**
+ * G-COM-002-20 part 3: the company whose provider account sent this payout report, when Fixora holds the
+ * account. A report that joins no call may turn out to be about any payout of that company, so its company
+ * is locked until the report is saved: a send that is being claimed waits, and then sees it.
+ */
+export async function lockCompanyOfHeldReport(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  provider: string,
+  fact: PaymentProviderFact,
+  account: string | null,
+): Promise<string | null> {
+  if (account === null || !isPayoutFactSubject(fact.subject)) return null;
+  const payee = await runtime.payeeReferences.loadPayeeByReference(tx, provider, account);
+  if (payee === undefined) return null;
+  if (fact.ask.kind === 'HELD') await runtime.payeeReferences.lockPayoutReports(tx, payee.id);
+  return payee.id;
 }
 
 const settled = (
@@ -216,7 +326,14 @@ export async function applyPayoutFact(
     // already with a person: kept with an open item of this release, also one the sweep opened again
     // or an earlier report opened (G-COM-005-9); with none open, an item of its own
     const held = await openItemOfRelease(runtime, tx, intent.operationId);
-    if (held !== undefined) return settled('KEPT', held);
+    // whoever loaded the page before this report has not seen it (G-COM-005-15). The payment is not locked here:
+    // the event's own row holds a shared lock on it, and two reports would each wait for the other
+    if (
+      held !== undefined &&
+      (await runtime.reconciliation.reportJoinedItem(tx, held, context.providerEventId))
+    ) {
+      return settled('KEPT', held);
+    }
     return unlinked(unsettledKind);
   }
   const open = intent.resolution === null;
@@ -238,6 +355,11 @@ export async function applyPayoutFact(
     // repeated decline is already applied, and nothing else it reports may move the payout, which
     // now belongs to the later attempt
     if (!last) {
+      // G-COM-005-19: two people confirmed that this earlier request paid; a failure of it is news
+      const paidHere =
+        payout.state === 'PAID' &&
+        (await requestOfState(runtime, tx, payout)) === intent.operationId;
+      if (paidHere && fact.outcome === 'DECLINED') return unlinked('PROVIDER_DECLINED');
       if (fact.subject === 'PAYOUT_RELEASE' && fact.outcome === 'DECLINED') {
         return settled('ALREADY_APPLIED');
       }
@@ -299,6 +421,11 @@ export async function applyPayoutFact(
   if (!turnedDown && (await context.contradicts())) return linked('PROVIDER_ANSWER_CONFLICT', true);
   if (await conflictsWithKept()) {
     return unlinked('PROVIDER_ANSWER_CONFLICT');
+  }
+  // G-COM-005-56: the report is kept and a person looks; the payout that has it on record is told of too. An applied
+  // release needs no such look: its payout has a provider payout already, and the rules refuse any other one
+  if (await isRecordedElsewhere(runtime, tx, payout, intent.provider, fact.providerReference)) {
+    return linked('PROVIDER_ANSWER_CONFLICT', true);
   }
   let applied;
   // a paid report before its release was applied (G-COM-002-10): the payout was released, and paid

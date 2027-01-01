@@ -31,6 +31,7 @@ import {
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import {
+  closeAlert,
   type CommandHooks,
   type Job,
   SEEN_BEFORE,
@@ -291,6 +292,61 @@ describe('G-COM-002-9: RecoverCustomerRecord', () => {
     expect(JSON.stringify([audit, looked])).not.toMatch(/acct_|cus_/);
   });
 
+  describe('the homeowner has a record by now, and this older request is still open', () => {
+    const own = () => `acct_payee/cus_own_${randomUUID()}`;
+    const recordHeld = async (paymentId: string) =>
+      (await app.queries.getPaymentAsStaff(paymentId)).reconciliation_items.map(
+        (item) => item.record_held,
+      );
+    const close = (one: { paymentId: string }, itemId: string, by = STAFF) =>
+      inTx((tx) =>
+        app.commands.resolveReconciliationItem(tx, {
+          actor: person(by),
+          paymentId: one.paymentId,
+          reconciliationItemId: itemId,
+          reason: 'looked at the provider',
+          expectedVersion: 1,
+        }),
+      );
+
+    test('closing its item ends it at once, without another card entry', async () => {
+      const one = await held();
+      expect(await recordHeld(one.paymentId)).toEqual([false]);
+      expect((await appRejection(close(one, one.itemId))).details).toEqual({
+        reason: 'INTENT_OPEN',
+      });
+      const first = own();
+      await storeWithoutCall(one.job, first);
+      expect(await recordHeld(one.paymentId)).toEqual([true]);
+      await close(one, one.itemId);
+      expect(await resolutions(one.job)).toEqual(['RECORDED']);
+      expect(await items(one.paymentId)).toEqual([
+        expect.objectContaining({ id: one.itemId, status: 'RESOLVED', resolved_by_user_id: STAFF }),
+      ]);
+      expect(await stored(one.job)).toEqual([first]);
+      expect(await audited(one.paymentId)).toContain('payment.customer-reference.close');
+      expect(fake.scripts.createCustomerReference.callCount).toBe(1);
+    });
+
+    test('not while its answer may still come', async () => {
+      const one = await held();
+      const first = own();
+      let meanwhile: unknown;
+      duringCall = async () => {
+        await storeWithoutCall(one.job, first);
+        meanwhile = (await appRejection(close(one, one.itemId))).details;
+      };
+      fake.scripts.createCustomerReference.script(made(one.reference));
+      await one.recover('REPEAT');
+      expect(meanwhile).toEqual({ reason: 'ANSWER_EXPECTED' });
+      expect(await stored(one.job)).toEqual([first]);
+      for (const item of await items(one.paymentId)) {
+        if (item.status === 'OPEN') await close(one, item.id);
+      }
+      expect(await resolutions(one.job)).toEqual(['RECORDED']);
+    });
+  });
+
   test('ask again: the identical request goes out under the same id, and its answer is stored', async () => {
     const one = await held();
     fake.scripts.createCustomerReference.script(made(one.reference));
@@ -531,7 +587,7 @@ describe('G-COM-002-9: RecoverCustomerRecord', () => {
 
   const close = (paymentId: string, reconciliationItemId: string) =>
     inTx((tx) =>
-      app.commands.resolveReconciliationItem(tx, {
+      closeAlert(app, tx, {
         actor: person(STAFF),
         paymentId,
         reconciliationItemId,
@@ -658,8 +714,9 @@ describe('G-COM-002-9: RecoverCustomerRecord', () => {
       scriptedFailure(PROVIDER_UNAVAILABLE, 'createCustomerReference'),
     );
     await appRejection(prepare(job, paymentId));
+    // the four before it ask about the company's account (G-COM-002-7)
     afterTransaction = {
-      left: 3,
+      left: 7,
       work: () =>
         rows(
           `UPDATE commerce.customer_reference_intents

@@ -1,4 +1,5 @@
 import type { ViewState } from '../../components/state-view';
+import { type ReadSince, withNewest } from '../property-dashboard/read-since';
 import type { RecordResult } from './send';
 import { RECORD_WORDS } from './words';
 
@@ -12,7 +13,7 @@ export type RecordNotice =
   | { readonly kind: 'confirm_closed' }
   | undefined;
 
-export function noticeWords(notice: RecordNotice): string {
+export function noticeWords(notice: RecordNotice, since: ReadSince = 'landed'): string {
   if (notice === undefined) return '';
   if (notice.kind === 'confirm_closed') return RECORD_WORDS.confirmClosed;
   const { result } = notice;
@@ -20,20 +21,21 @@ export function noticeWords(notice: RecordNotice): string {
     case 'recorded':
       return notice.correction ? RECORD_WORDS.recordedCorrection : RECORD_WORDS.recorded;
     case 'unreadable':
-      return RECORD_WORDS.unreadableAnswer;
+      return withNewest(RECORD_WORDS.unreadableAnswer, since);
     case 'already_corrected':
-      return RECORD_WORDS.alreadyCorrected;
+      return withNewest(RECORD_WORDS.alreadyCorrected, since);
     case 'archived':
       return RECORD_WORDS.archived;
     case 'subject_gone':
-      return RECORD_WORDS.subjectGone;
+      return withNewest(RECORD_WORDS.subjectGone, since);
     case 'refused':
       return RECORD_WORDS.refused;
     case 'invalid':
       return RECORD_WORDS.invalid;
     case 'property_gone':
+      return RECORD_WORDS.gone;
     case 'failed':
-      return RECORD_WORDS.failedPrefix;
+      return RECORD_WORDS.notConfirmed;
   }
 }
 

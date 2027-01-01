@@ -30,7 +30,9 @@ import {
   classifyStatus,
   deploymentOfUrl,
   httpAnswer,
+  isReadOnlyGh,
   isReadOnlyRailway,
+  isReadOnlyVerify,
   logRecords,
   STAFF_ROLES,
   accessProblem,
@@ -63,6 +65,42 @@ function staffUnbound() {
   return { railway, cloudflare };
 }
 
+/** The environment a `world` stands for: Staging as committed, unless a test brings its own. */
+const STAGING_STAND = Object.freeze({ railway: STAGING, edge: STAGING_EDGE });
+
+/**
+ * Production as it could look once the owner has created it: the committed configurations with every
+ * open value filled in with a **made-up** one. Nothing here is a decision (OD-W11-03, -04, -05) and no
+ * host, ID or team exists.
+ */
+function productionStand() {
+  const railway = readJson(manifestPathOf('production'));
+  const edge = readJson('deploy/cloudflare/production.json');
+  const uuid = (last) => `11111111-1111-4111-8111-${String(last).padStart(12, '0')}`;
+  railway.workspace = { name: 'Made-up workspace', id: uuid(1) };
+  railway.project.id = uuid(2);
+  railway.environment.id = uuid(3);
+  railway.budget = { monthlyDollars: 1, enforcement: 'monitored' };
+  railway.recovery = { ...railway.recovery, providerBackups: 'made-up', pitr: true };
+  edge.zone = { ...edge.zone, name: 'fixora.example', id: 'f'.repeat(32) };
+  for (const role of Object.keys(edge.hosts)) {
+    edge.hosts[role] =
+      `live-${role === 'fixora-api' ? 'api' : role.replace(/-web$/, '')}.fixora.example`;
+  }
+  for (const service of railway.services) {
+    service.region = 'us-east4-eqdc4a';
+    if (STAFF_ROLES.includes(service.name)) {
+      service.variables.STAFF_EDGE_ACCESS_TEAM_DOMAIN = 'made-up.cloudflareaccess.com';
+    }
+  }
+  railway.services.find(({ name }) => name === 'fixora-api').variables.API_CORS_ALLOWED_ORIGINS =
+    Object.entries(edge.hosts)
+      .filter(([role]) => role !== 'fixora-api' && !STAFF_ROLES.includes(role))
+      .map(([, host]) => `https://${host}`)
+      .join(',');
+  return { railway, edge };
+}
+
 const tempDir = mkdtempSync(join(tmpdir(), 'fixora-railway-smoke-test-'));
 after(() => rmSync(tempDir, { recursive: true, force: true }));
 
@@ -88,15 +126,18 @@ const deploymentId = (service, generation = 1) => {
   const index = SERVICES.indexOf(service) + 1;
   return `00000000-0000-4000-8${String(generation).padStart(3, '0')}-${String(index).padStart(12, '0')}`;
 };
-const targetUrl = (service, id, project = PROJECT) =>
-  `https://railway.com/project/${project}/service/${deploymentId(service, 9)}?environmentId=${ENVIRONMENT}&id=${id}`;
+const targetUrl = (service, id, project = PROJECT, environment = ENVIRONMENT) =>
+  `https://railway.com/project/${project}/service/${deploymentId(service, 9)}?environmentId=${environment}&id=${id}`;
 
-function status(service, { state = 'success', description = DEPLOYED, id, prefix } = {}) {
+function status(
+  service,
+  { state = 'success', description = DEPLOYED, id, prefix, project, environment } = {},
+) {
   return {
     context: `${prefix ?? 'Fixora Staging'} - ${service}`,
     state,
     description,
-    target_url: targetUrl(service, id ?? deploymentId(service)),
+    target_url: targetUrl(service, id ?? deploymentId(service), project, environment),
     updated_at: '2026-11-01T21:43:52Z',
   };
 }
@@ -176,9 +217,17 @@ function world(options = {}) {
     linkFails = false,
     statusSequence,
     verify = () => 0,
+    proveLink,
     verifyLines = [],
+    realVerify = false,
+    stand = STAGING_STAND,
+    ghFails = () => false,
+    railwayFails = () => false,
   } = options;
-  const calls = { gh: [], railway: [], fetch: [], verify: [] };
+  const environmentName = stand.railway.environment.name;
+  const project = stand.railway.project;
+  const standHosts = Object.entries(stand.edge.hosts).filter(([, host]) => host !== null);
+  const calls = { gh: [], railway: [], fetch: [], requests: [], verify: [] };
   const sleeps = [];
   let clock = Date.parse('2026-11-01T22:00:00Z');
   let statusReads = 0;
@@ -186,6 +235,7 @@ function world(options = {}) {
   const ok = (value) => ({ status: 0, stdout: JSON.stringify(value) });
   const gh = (args) => {
     calls.gh.push(args);
+    if (ghFails(args)) return { status: 1, stdout: '' };
     if (args[0] === 'auth') return { status: ghLoggedIn ? 0 : 1, stdout: '' };
     assert.deepEqual(args.slice(0, 3), ['api', '--method', 'GET']);
     const path = args[3];
@@ -223,22 +273,34 @@ function world(options = {}) {
     JSON.stringify({
       projects: {
         [repoRoot]: { project: DEVELOPMENT.project.id, environment: DEVELOPMENT.environment.id },
-        [linkDirOf(repoRoot, 'staging')]: { project: PROJECT, environment: ENVIRONMENT },
+        [linkDirOf(repoRoot, environmentName)]: {
+          project: project.id,
+          environment: stand.railway.environment.id,
+        },
       },
     }),
   );
   const flag = (args, name) => args[args.indexOf(name) + 1];
   const railway = (args) => {
     calls.railway.push(args);
+    if (railwayFails(args)) return { status: 1, stdout: '' };
     const [command] = args;
     if (command === 'link') return { status: linkFails ? 1 : 0, stdout: '' };
     if (command === 'status') {
       return ok({
-        id: PROJECT,
-        name: 'Fixora Staging',
-        workspaceId: STAGING.workspace.id,
-        environments: { edges: [{ node: { id: ENVIRONMENT, name: 'staging' } }] },
+        id: project.id,
+        name: project.name,
+        workspaceId: stand.railway.workspace.id,
+        environments: {
+          edges: [{ node: { id: stand.railway.environment.id, name: environmentName } }],
+        },
       });
+    }
+    if (realVerify && args[1] === 'list' && ['service', 'domain', 'tcp-proxy'].includes(command)) {
+      return ok(command === 'service' ? SERVICES.map((name) => ({ id: `svc-${name}`, name })) : []);
+    }
+    if (realVerify && command === 'environment' && args[1] === 'config') {
+      return ok({ services: {} });
     }
     if (command === 'deployment' && args[1] === 'list') {
       const service = flag(args, '--service');
@@ -268,12 +330,21 @@ function world(options = {}) {
       }
       assert.ok(args.includes('--deployment'));
       const service = flag(args, '--service');
-      return { status: 0, stdout: deployLogs[id] ?? deployLog(service) };
+      return {
+        status: 0,
+        stdout: deployLogs[id] ?? deployLog(service, { environment: environmentName }),
+      };
     }
     throw new Error(`unexpected railway call ${args.join(' ')}`);
   };
 
-  const roleOf = (host) => WEB.find(([, h]) => h === host)?.[0];
+  const roleOf = (host) => standHosts.find(([, h]) => h === host)?.[0];
+  const allowedOrigins = standHosts
+    .filter(([role]) => role !== 'fixora-api' && !STAFF_ROLES.includes(role))
+    .map(([, host]) => `https://${host}`);
+  const teamOf = (role) =>
+    stand.railway.services.find(({ name }) => name === role).variables
+      .STAFF_EDGE_ACCESS_TEAM_DOMAIN;
   const edgeHeaders = (role, extra = {}) => ({
     'cf-ray': '8f00000000000000-IAD',
     'cf-cache-status': 'DYNAMIC',
@@ -290,6 +361,7 @@ function world(options = {}) {
     const url = new URL(input);
     const method = init.method ?? 'GET';
     calls.fetch.push(`${method} ${url.href}`);
+    calls.requests.push({ host: url.hostname, path: url.pathname, init });
     assert.ok(['GET', 'OPTIONS'].includes(method), 'no mutating request');
     const override = await fetchOverride(url, init, { json, edgeHeaders });
     if (override !== undefined) return override;
@@ -302,7 +374,7 @@ function world(options = {}) {
       return new Response(null, {
         status: 302,
         headers: {
-          location: `https://solutions-db3.cloudflareaccess.com/cdn-cgi/access/login/${url.hostname}`,
+          location: `https://${teamOf(role)}/cdn-cgi/access/login/${url.hostname}`,
           'cf-ray': '8f00000000000000-IAD',
         },
       });
@@ -319,7 +391,7 @@ function world(options = {}) {
     }
     if (method === 'OPTIONS') {
       const origin = init.headers?.origin;
-      return BOUND_ORIGINS.includes(origin)
+      return allowedOrigins.includes(origin)
         ? new Response(null, {
             status: 204,
             headers: { 'access-control-allow-origin': origin, ...edgeHeaders(role) },
@@ -341,21 +413,30 @@ function world(options = {}) {
   };
 
   const lines = [];
-  const run = (argv = ['--environment', 'staging', '--sha', sha]) =>
+  const run = (argv = ['--environment', environmentName, '--sha', sha]) =>
     main(argv, {
       out: (line) => lines.push(line),
       root: repoRoot,
-      ...(options.manifests === undefined ? {} : { manifests: options.manifests }),
+      ...(options.manifests === undefined && stand === STAGING_STAND
+        ? {}
+        : { manifests: options.manifests ?? { railway: stand.railway, cloudflare: stand.edge } }),
       gh,
       railway,
       railwayConfig: configPath,
       git,
       fetch: fetchImpl,
-      verify: (environment, dir, write) => {
-        calls.verify.push([environment, dir]);
-        for (const line of verifyLines) write(line);
-        return verify(environment);
-      },
+      ...(realVerify
+        ? {}
+        : {
+            verify: (argv, { runner, out }) => {
+              const [mode, , environment, , dir] = argv;
+              assert.equal(mode, 'verify');
+              calls.verify.push([environment, dir]);
+              for (const line of verifyLines) out(line);
+              return verify(environment, runner);
+            },
+          }),
+      ...(proveLink === undefined ? {} : { proveLink }),
       tlsProtocol: async (host) => tls(host),
       resolves: async (name) =>
         unresolvable.includes(name) ? undefined : resolvesNames.includes(name),
@@ -736,6 +817,677 @@ describe('smoke.mjs and Production (FIX-DEP-003; hand-off H-1 of FIX-DEP-008 D-4
   });
 });
 
+describe('the Production smoke on a made-up, filled manifest (FIX-DEP-008 AC-3, D-7)', () => {
+  const production = productionStand();
+  const inProduction = (overrides = {}) => {
+    const { project, environment } = production.railway;
+    const all = Object.fromEntries(
+      SERVICES.map((service) => [
+        service,
+        status(service, {
+          prefix: project.name,
+          project: project.id,
+          environment: environment.id,
+          ...overrides[service],
+        }),
+      ]),
+    );
+    return combined(all);
+  };
+  const productionWorld = (options = {}) =>
+    world({ stand: production, statuses: { [SHA]: inProduction() }, ...options });
+  const HOSTS = production.edge.hosts;
+  /** `main` moved on after the approval: a change every service watches, never released. */
+  const mainMovedOn = {
+    compare: { [SHA]: { status: 'ahead', commits: [{ sha: NEWER }] } },
+    checkRuns: {
+      [SHA]: { conclusion: 'success', status: 'completed' },
+      [NEWER]: {
+        conclusion: 'success',
+        status: 'completed',
+        completed_at: '2026-11-01T20:00:00Z',
+      },
+    },
+  };
+
+  test('it passes, and every call it makes is a read: Railway, GitHub and the public hosts', async () => {
+    const w = productionWorld();
+    assert.equal(await w.run(), 0, w.text());
+    assert.match(w.lines.at(-1), /SUMMARY environment=production .*result=PASS/);
+    for (const args of w.calls.railway) assert.ok(isReadOnlyRailway(args), args.join(' '));
+    for (const args of w.calls.gh) {
+      assert.ok(
+        args.join(' ') === 'auth status' || args.slice(0, 3).join(' ') === 'api --method GET',
+        args.join(' '),
+      );
+      assert.ok(args.length <= 4, 'no field and no input');
+    }
+    assert.ok(w.calls.railway.length > 0 && w.calls.gh.length > 0);
+    assertNoLeak(w);
+  });
+
+  test('it writes nothing: no body, no credential, only the known addresses of the declared hosts', async () => {
+    const w = productionWorld();
+    await w.run();
+    assert.ok(w.calls.requests.length > 0);
+    for (const { host, init } of w.calls.requests) {
+      assert.ok(Object.values(HOSTS).includes(host), host);
+      assert.ok(['GET', 'OPTIONS'].includes(init.method ?? 'GET'));
+      assert.equal(init.body, undefined);
+      const names = Object.keys(init.headers ?? {});
+      assert.deepEqual(
+        names.filter((name) => !['origin', 'access-control-request-method'].includes(name)),
+        [],
+      );
+    }
+    const paths = (hosts) => [
+      ...new Set(
+        w.calls.requests.filter(({ host }) => hosts.includes(host)).map(({ path }) => path),
+      ),
+    ];
+    assert.deepEqual(paths([HOSTS['fixora-api']]).sort(), [
+      '/',
+      '/api/v1',
+      '/api/v1/smoke-check-unknown-route',
+      '/health/live',
+      '/health/ready',
+    ]);
+    assert.deepEqual(
+      paths(Object.values(HOSTS).filter((host) => host !== HOSTS['fixora-api'])).sort(),
+      ['/', '/health'],
+    );
+  });
+
+  const down = (matches) => (url) => {
+    if (matches(url)) throw new TypeError('fetch failed');
+    return undefined;
+  };
+  const crashed = (service) => ({
+    deployments: { [service]: [{ id: deploymentId(service), status: 'CRASHED', meta: {} }] },
+  });
+  for (const [what, options, named] of [
+    [
+      'the API host does not answer',
+      { fetchOverride: down((url) => url.hostname === HOSTS['fixora-api']) },
+      /FAIL \(2\) live-api\.fixora\.example: \/health\/ready answered nothing/,
+    ],
+    [
+      'the database is away, so the API is not ready',
+      {
+        fetchOverride: (url, _init, { json, edgeHeaders }) =>
+          url.pathname === '/health/ready'
+            ? json({ error: { code: 'API_NOT_READY' } }, 503, edgeHeaders('fixora-api'))
+            : undefined,
+      },
+      /FAIL \(2\) live-api\.fixora\.example: \/health\/ready answered 503/,
+    ],
+    [
+      'a web app does not answer',
+      { fetchOverride: down((url) => url.hostname === HOSTS['homeowner-web']) },
+      /FAIL \(2\) live-homeowner\.fixora\.example: \/health answered nothing/,
+    ],
+    [
+      'a staff app does not answer',
+      { fetchOverride: down((url) => url.hostname === HOSTS['operations-web']) },
+      /FAIL \(2\) live-operations\.fixora\.example: \/health no answer/,
+    ],
+    [
+      'the encrypted connection cannot be made',
+      { tls: (host) => (host === HOSTS['fixora-api'] ? undefined : 'TLSv1.3') },
+      /FAIL \(2\) live-api\.fixora\.example: TLS handshake failed/,
+    ],
+    ['the worker is down', crashed('fixora-worker'), /FAIL \(5\) fixora-worker: .*CRASHED/],
+    [
+      'the AI worker is down',
+      crashed('fixora-ai-worker'),
+      /FAIL \(5\) fixora-ai-worker: .*CRASHED/,
+    ],
+  ]) {
+    test(`a dependency that cannot be reached is a failure, exit 1: ${what}`, async () => {
+      const w = productionWorld(options);
+      assert.equal(await w.run(), 1, w.text());
+      assert.match(w.text(), named);
+      assert.match(w.lines.at(-1), /environment=production .*result=FAIL/);
+    });
+  }
+
+  for (const [what, options] of [
+    ['GitHub stops answering', { ghFails: (args) => /\/status\?/.test(args[3] ?? '') }],
+    ['Railway stops answering', { railwayFails: (args) => args[0] === 'deployment' }],
+    ['the log cannot be read', { railwayFails: (args) => args[0] === 'logs' }],
+    ['the resolver fails', { unresolvable: ['live-smoke-undeclared.fixora.example'] }],
+  ]) {
+    test(`what the smoke itself needs and cannot reach is never a pass, exit 2: ${what}`, async () => {
+      const w = productionWorld(options);
+      assert.equal(await w.run(), 2, w.text());
+      assert.match(w.lines.at(-1), /environment=production .*result=REFUSED/);
+    });
+  }
+
+  test('main has moved on since the approval: the released commit still passes (D-7)', async () => {
+    const w = productionWorld({
+      ...mainMovedOn,
+      git: (args) => ({
+        status: 0,
+        stdout: args[0] === 'diff' ? 'apps/homeowner/src/page.tsx\0' : '',
+      }),
+    });
+    assert.equal(await w.run(), 0, w.text());
+    assert.equal(linesOf(w, 'PASS', 10).length, SERVICES.length);
+    assert.match(w.text(), new RegExp(`serves the released commit ${SHA}`));
+    assert.doesNotMatch(w.text(), /newest main commit/);
+  });
+
+  test('a service left out of the release fails (10), and is not excused by a deploy to come', async () => {
+    const w = productionWorld({
+      ...mainMovedOn,
+      statuses: { [SHA]: inProduction({ 'homeowner-web': { description: SKIPPED } }) },
+      deployments: {
+        'homeowner-web': [
+          { id: deploymentId('homeowner-web'), status: 'SUCCESS', meta: { commitHash: OLD } },
+        ],
+      },
+      git: (args) => {
+        if (args[0] !== 'diff') return { status: 0, stdout: '' };
+        assert.deepEqual(args.slice(-2), [OLD, SHA], 'compared with the release, not with main');
+        return { status: 0, stdout: 'apps/homeowner/src/page.tsx\0' };
+      },
+    });
+    assert.equal(await w.run(), 1, w.text());
+    assert.match(w.text(), /FAIL \(10\) homeowner-web: left out of the release: serves b{40}/);
+    assert.equal(linesOf(w, 'FAIL', 10).length, 1);
+  });
+
+  const release = (service, status, commit = SHA, generation = 1) => ({
+    id: deploymentId(service, generation),
+    status,
+    meta: { commitHash: commit },
+  });
+  const PUBLIC_SERVICES = Object.keys(HOSTS);
+  test('the services asked below include the staff apps', () => {
+    for (const role of STAFF_ROLES) assert.ok(PUBLIC_SERVICES.includes(role), role);
+  });
+  for (const service of PUBLIC_SERVICES) {
+    for (const [what, list, code, line] of [
+      ['crashed', [release(service, 'CRASHED')], 1, /FAIL \(1\).* is CRASHED/],
+      [
+        'serves the older commit again',
+        [release(service, 'SUCCESS', OLD, 2), release(service, 'REMOVED')],
+        2,
+        /REFUSED \(1\).* is REMOVED; the newer deployment .* of commit b{40} now runs/,
+      ],
+      ['has an empty deployment list', [], 2, /REFUSED \(1\).* is not in its deployment list/],
+      [
+        'has a state the tool does not know',
+        [release(service, 'NEW_STATE', SHA, 2), release(service, 'SUCCESS')],
+        2,
+        /REFUSED \(1\).* unrecognised state NEW_STATE/,
+      ],
+      [
+        'is about to get another commit',
+        [release(service, 'BUILDING', NEWER, 2), release(service, 'SUCCESS')],
+        2,
+        /REFUSED \(1\).* a newer deployment .* is BUILDING/,
+      ],
+      ...['QUEUED', 'BUILDING', 'DEPLOYING'].map((state) => [
+        `is being deployed again at the same commit, ${state}`,
+        [release(service, state, SHA, 2), release(service, 'SUCCESS')],
+        2,
+        new RegExp(`REFUSED \\(1\\).* a newer deployment .* is ${state}`),
+      ]),
+    ]) {
+      test(`${service} ${what}: no pass, although its status is green (exit ${String(code)})`, async () => {
+        const w = productionWorld({ deployments: { [service]: list } });
+        assert.equal(await w.run(), code, w.text());
+        const named = w.lines.filter((text) => text.includes(`(1) ${service}:`));
+        assert.equal(named.length, 1, w.text());
+        assert.match(named[0], line);
+      });
+    }
+  }
+
+  test('a web app may be asleep only where its manifest says so', async () => {
+    const asleep = { deployments: { 'operations-web': [release('operations-web', 'SLEEPING')] } };
+    const w = productionWorld(asleep);
+    assert.equal(await w.run(), 0, w.text());
+    const awake = structuredClone(production);
+    awake.railway.services.find(({ name }) => name === 'operations-web').deploy.sleepApplication =
+      false;
+    assert.equal(await productionWorld({ ...asleep, stand: awake }).run(), 1);
+  });
+
+  /** A rollback: `main` and a newer release exist, and every service serves the smoked commit again. */
+  const rolledBack = (overrides = {}) => ({
+    ...mainMovedOn,
+    statuses: { [SHA]: inProduction(), [NEWER]: inProduction() },
+    git: (args) => ({
+      // the newer commit is no ancestor of the one that is smoked
+      status: args[0] === 'merge-base' && args[2] === NEWER ? 1 : 0,
+      stdout: '',
+    }),
+    deployments: Object.fromEntries(
+      SERVICES.map((service) => [
+        service,
+        overrides[service] ?? [
+          release(service, 'SUCCESS', SHA, 3),
+          release(service, 'REMOVED', NEWER, 2),
+          release(service, 'REMOVED', SHA),
+        ],
+      ]),
+    ),
+    httpAnswers: Object.fromEntries(
+      SERVICES.map((service) => [`req-${service}`, deploymentId(service, 3)]),
+    ),
+  });
+
+  test('after a rollback the smoke passes for the commit that serves again (D-7)', async () => {
+    const w = productionWorld(rolledBack());
+    assert.equal(await w.run(), 0, w.text());
+    assert.match(
+      w.text(),
+      new RegExp(
+        `PASS \\(5\\) fixora-worker: deployment ${deploymentId('fixora-worker', 3)} SUCCESS`,
+      ),
+    );
+    assert.doesNotMatch(w.text(), /superseded/);
+  });
+
+  for (const service of ['operations-web', 'fixora-worker']) {
+    test(`a service the rollback forgot is no pass: ${service} still serves the newer release`, async () => {
+      const w = productionWorld(
+        rolledBack({
+          [service]: [release(service, 'SUCCESS', NEWER, 2), release(service, 'REMOVED', SHA)],
+        }),
+      );
+      assert.equal(await w.run(), 2, w.text());
+      assert.match(
+        w.text(),
+        new RegExp(`REFUSED \\([15]\\) ${service}: .* of commit ${NEWER} now runs`),
+      );
+    });
+    test(`the deployment of the rollback crashed: ${service} fails`, async () => {
+      const w = productionWorld(
+        rolledBack({
+          [service]: [release(service, 'CRASHED', SHA, 3), release(service, 'REMOVED', SHA)],
+        }),
+      );
+      assert.equal(await w.run(), 1, w.text());
+      assert.match(w.text(), new RegExp(`FAIL \\([15]\\) ${service}: .* is CRASHED`));
+    });
+  }
+
+  test('a skipped service that the rollback forgot is no pass either (10)', async () => {
+    const w = productionWorld({
+      ...rolledBack({
+        'homeowner-web': [release('homeowner-web', 'SUCCESS', NEWER, 3)],
+      }),
+      statuses: {
+        [SHA]: inProduction({ 'homeowner-web': { description: SKIPPED } }),
+        [NEWER]: inProduction(),
+      },
+    });
+    assert.equal(await w.run(), 2, w.text());
+    assert.match(w.text(), /REFUSED \(10\) homeowner-web: .*not an ancestor/);
+  });
+
+  test('the live configuration check reads the committed manifest: while its values are open, no pass', async () => {
+    const w = productionWorld({ realVerify: true });
+    assert.equal(await w.run(), 2, w.text());
+    assert.match(w.text(), /REFUSED \(9\) production: .*not set/);
+  });
+});
+
+describe('a Staging rolled back on purpose: --rolled-back --sha <the older commit> (FIX-DEP-008 D-8)', () => {
+  const ARGS = ['--environment', 'staging', '--sha', SHA];
+  const BACK = [...ARGS, '--rolled-back'];
+  const entry = (service, status, commit = SHA, generation = 1) => ({
+    id: deploymentId(service, generation),
+    status,
+    meta: { commitHash: commit },
+  });
+  const gitWith =
+    ({
+      migrations = [],
+      changed = [],
+      ledger = ['0005_x.sql'],
+      fails = () => false,
+      seen = [],
+    } = {}) =>
+    (args) => {
+      seen.push(args);
+      if (fails(args)) return { status: 1, stdout: '' };
+      // the newer commit is no ancestor of the one Staging was put back to
+      if (args[0] === 'merge-base') return { status: args[2] === NEWER ? 1 : 0, stdout: '' };
+      if (args[0] === 'ls-tree') {
+        return {
+          status: 0,
+          stdout: ledger.map((name) => `platform/database/migrations/${name}\n`).join(''),
+        };
+      }
+      if (args[0] !== 'diff') return { status: 0, stdout: '' };
+      const files = args.at(-1) === 'platform/database/migrations' ? migrations : changed;
+      return { status: 0, stdout: files.map((name) => `${name}\0`).join('') };
+    };
+  /** `main` is at NEWER, which Staging deployed; every service was then put back to SHA. */
+  const back = ({ lists = {}, ...overrides } = {}) =>
+    world({
+      statuses: { [SHA]: combined(), [NEWER]: combined() },
+      compare: { [SHA]: { status: 'ahead', commits: [{ sha: NEWER }] } },
+      git: gitWith(),
+      deployments: Object.fromEntries(
+        SERVICES.map((service) => [
+          service,
+          lists[service] ?? [
+            entry(service, 'SUCCESS', SHA, 3),
+            entry(service, 'REMOVED', NEWER, 2),
+            entry(service, 'REMOVED'),
+          ],
+        ]),
+      ),
+      httpAnswers: Object.fromEntries(
+        SERVICES.map((service) => [`req-${service}`, deploymentId(service, 3)]),
+      ),
+      ...overrides,
+    });
+
+  test('it passes for the commit that serves again, and says in the summary what it judged', async () => {
+    const w = back();
+    assert.equal(await w.run(BACK), 0, w.text());
+    assert.match(w.text(), new RegExp(`rolled back on purpose from ${NEWER} to ${SHA}`));
+    assert.equal(linesOf(w, 'PASS', 1).length, SERVICES.length);
+    assert.equal(linesOf(w, 'PASS', 10).length, SERVICES.length);
+    assert.match(w.lines.at(-1), /environment=staging .*result=PASS .* rolled_back=true at=/);
+    assertReadOnlyRailway(w);
+  });
+
+  test('also when Railway starts the old deployment again instead of making a new one', async () => {
+    const w = back({
+      lists: Object.fromEntries(
+        SERVICES.map((service) => [
+          service,
+          [entry(service, 'REMOVED', NEWER, 2), entry(service, 'SUCCESS')],
+        ]),
+      ),
+      httpAnswers: {},
+    });
+    assert.equal(await w.run(BACK), 0, w.text());
+  });
+
+  test('without the option the same Staging stays superseded: never a pass', async () => {
+    const w = back();
+    assert.equal(await w.run(ARGS), 2, w.text());
+    assert.equal(linesOf(w, 'REFUSED', 1).length, SERVICES.length);
+    assert.match(w.text(), /superseded by the deployment of the newer main commit/);
+    assert.doesNotMatch(w.lines.at(-1), /rolled_back/);
+  });
+
+  test('the newest commit is no pass while Staging is rolled back', async () => {
+    const w = back({
+      sha: NEWER,
+      compare: { [NEWER]: { status: 'identical', commits: [] } },
+      checkRuns: { [NEWER]: { conclusion: 'success', status: 'completed' } },
+      deployLogs: Object.fromEntries(
+        SERVICES.map((service) => [
+          deploymentId(service, 2),
+          START_LINES[service] === undefined ? '' : deployLog(service, { version: NEWER }),
+        ]),
+      ),
+      statuses: {
+        [NEWER]: combined(
+          Object.fromEntries(
+            SERVICES.map((service) => [service, status(service, { id: deploymentId(service, 2) })]),
+          ),
+        ),
+      },
+    });
+    assert.equal(await w.run(), 2, w.text());
+    assert.match(w.text(), /REFUSED \(4\) fixora-api: .*answered by the newer deployment/);
+  });
+
+  for (const [what, argv] of [
+    ['without a commit', ['--environment', 'staging', '--rolled-back']],
+    ['for Development', ['--environment', 'development', '--sha', SHA, '--rolled-back']],
+    ['for Production', ['--environment', 'production', '--sha', SHA, '--rolled-back']],
+  ]) {
+    test(`it is refused ${what}, before any call`, async () => {
+      const w = back();
+      assert.equal(await w.run(argv), 2);
+      assert.match(w.text(), /--rolled-back is for Staging only and needs --sha/);
+      assert.equal(w.calls.gh.length + w.calls.railway.length, 0);
+    });
+  }
+
+  test('it is refused when no newer commit was deployed: that is not a rollback', async () => {
+    for (const statuses of [{ [SHA]: combined() }, { [SHA]: combined(), [NEWER]: allSkipped() }]) {
+      const w = back({ statuses });
+      assert.equal(await w.run(BACK), 2, w.text());
+      assert.match(w.text(), /no newer main commit was deployed/);
+    }
+  });
+
+  test('it is refused when a migration lies between: never go back over one', async () => {
+    const seen = [];
+    const w = back({
+      git: gitWith({ migrations: ['platform/database/migrations/0006_new.sql'], seen }),
+    });
+    assert.equal(await w.run(BACK), 2, w.text());
+    assert.match(w.text(), /a migration \(.*0006_new\.sql\) lies between .*roll forward/);
+    assert.ok(
+      seen.some((args) => args[0] === 'diff' && args.includes(SHA) && args.includes(NEWER)),
+    );
+    assert.equal(w.calls.fetch.length, 0);
+  });
+
+  test('a release that failed counts too: its migration may have run before it did', async () => {
+    const BROKEN = 'e'.repeat(40);
+    const failed = combined(
+      Object.fromEntries(
+        SERVICES.map((service) => [
+          service,
+          status(service, { state: 'failure', description: 'Deployment failed' }),
+        ]),
+      ),
+    );
+    const onlyInBroken = (args) =>
+      args[0] === 'diff' && args.at(-1) === 'platform/database/migrations' && args.includes(BROKEN)
+        ? { status: 0, stdout: 'platform/database/migrations/0006_broken.sql\0' }
+        : gitWith()(args);
+    const w = back({
+      statuses: { [SHA]: combined(), [NEWER]: combined(), [BROKEN]: failed },
+      compare: { [SHA]: { status: 'ahead', commits: [{ sha: NEWER }, { sha: BROKEN }] } },
+      git: onlyInBroken,
+    });
+    assert.equal(await w.run(BACK), 2, w.text());
+    assert.match(w.text(), /a migration \(.*0006_broken\.sql\).* may have run even if its release/);
+    assert.equal(w.calls.fetch.length, 0);
+  });
+
+  test('it is refused when GitHub does not list every newer commit', async () => {
+    const w = back({
+      compare: { [SHA]: { status: 'ahead', ahead_by: 300, commits: [{ sha: NEWER }] } },
+    });
+    assert.equal(await w.run(BACK), 2, w.text());
+    assert.match(w.text(), /300 commits ahead .* cannot be compared/);
+  });
+
+  test('it is refused when git cannot answer whether a migration lies between', async () => {
+    for (const command of ['cat-file', 'diff']) {
+      const w = back({ git: gitWith({ fails: (args) => args[0] === command }) });
+      assert.equal(await w.run(BACK), 2, w.text());
+      assert.equal(w.calls.fetch.length, 0);
+    }
+  });
+
+  test('a backend whose database is ahead of its build fails (6), whatever git says', async () => {
+    const ahead = deployLog('fixora-worker').replace(
+      '"ledger_version":"0005"',
+      '"ledger_version":"0007"',
+    );
+    const w = back({ deployLogs: { [deploymentId('fixora-worker', 3)]: ahead } });
+    assert.equal(await w.run(BACK), 1, w.text());
+    assert.match(w.text(), /FAIL \(6\) fixora-worker: .*ledger 0007, build 0005/);
+  });
+
+  for (const service of ['operations-web', 'fixora-api', 'fixora-ai-worker']) {
+    test(`a service the rollback forgot is no pass: ${service}`, async () => {
+      const w = back({
+        lists: { [service]: [entry(service, 'SUCCESS', NEWER, 2), entry(service, 'REMOVED')] },
+      });
+      assert.equal(await w.run(BACK), 2, w.text());
+      assert.match(
+        w.text(),
+        new RegExp(`REFUSED \\([15]\\) ${service}: .* of commit ${NEWER} now runs`),
+      );
+    });
+    test(`a service that crashed after the rollback fails: ${service}`, async () => {
+      const w = back({
+        lists: { [service]: [entry(service, 'CRASHED', SHA, 3), entry(service, 'REMOVED')] },
+      });
+      assert.equal(await w.run(BACK), 1, w.text());
+      assert.match(w.text(), new RegExp(`FAIL \\([15]\\) ${service}: .* is CRASHED`));
+    });
+  }
+
+  test('a rollback still on its way is no pass', async () => {
+    const service = 'management-web';
+    const w = back({
+      lists: {
+        [service]: [entry(service, 'DEPLOYING', SHA, 3), entry(service, 'SUCCESS', NEWER, 2)],
+      },
+    });
+    assert.equal(await w.run(BACK), 2, w.text());
+    assert.match(w.text(), /REFUSED \(1\) management-web: .* is DEPLOYING/);
+  });
+
+  test('a service put back too far fails (10): a file it watches changed up to the commit', async () => {
+    const w = back({
+      statuses: {
+        [SHA]: combined({ 'homeowner-web': status('homeowner-web', { description: SKIPPED }) }),
+        [NEWER]: combined(),
+      },
+      lists: { 'homeowner-web': [entry('homeowner-web', 'SUCCESS', OLD, 3)] },
+      git: gitWith({ changed: ['apps/homeowner/src/page.tsx'] }),
+    });
+    assert.equal(await w.run(BACK), 1, w.text());
+    assert.match(w.text(), /FAIL \(10\) homeowner-web: left out of the rollback: serves b{40}/);
+  });
+
+  test('the other checks stay as strict: a silent API, a red page, live drift', async () => {
+    for (const [options, line] of [
+      [
+        {
+          fetchOverride: (url) =>
+            url.pathname === '/health/ready' ? new Response('', { status: 503 }) : undefined,
+        },
+        /FAIL \(2\)/,
+      ],
+      [
+        {
+          fetchOverride: (url) =>
+            url.pathname === '/' && url.protocol === 'https:'
+              ? new Response('', { status: 500 })
+              : undefined,
+        },
+        /FAIL \(8\)/,
+      ],
+      [{ verify: () => 1 }, /FAIL \(9\)/],
+    ]) {
+      const w = back(options);
+      assert.equal(await w.run(BACK), 1, w.text());
+      assert.match(w.text(), line);
+    }
+  });
+});
+
+describe('the smoke holds the read-only line itself, whatever calls it', () => {
+  test('the real apply.mjs verify makes only its known reads, and the smoke lets no other through', async () => {
+    const w = world({ realVerify: true });
+    assert.equal(await w.run(), 1, w.text()); // the fake project is empty: findings, not a crash
+    const kinds = new Set(w.calls.railway.map((args) => args.slice(0, 2).join(' ')));
+    for (const kind of [
+      'service list',
+      'environment config',
+      'domain list',
+      'tcp-proxy list',
+      'deployment list',
+    ])
+      assert.ok(kinds.has(kind), `${kind} in ${[...kinds].join(', ')}`);
+    for (const args of w.calls.railway) {
+      assert.ok(isReadOnlyRailway(args) || isReadOnlyVerify(args), args.join(' '));
+    }
+  });
+
+  test('a write that verify would make never reaches Railway: ambiguous (9), exit 2', async () => {
+    const w = world({ verify: (_environment, runner) => runner(['environment', 'edit']).status });
+    assert.equal(await w.run(), 2, w.text());
+    assert.match(w.text(), /REFUSED \(9\) staging/);
+    assert.equal(
+      w.calls.railway.some((args) => args[0] === 'environment'),
+      false,
+    );
+  });
+
+  test('a write that the link check would make never reaches Railway: exit 2', async () => {
+    const w = world({
+      proveLink: (_manifest, runner) => runner(['environment', 'edit', '--json'], { input: '' }),
+    });
+    assert.equal(await w.run(), 2, w.text());
+    assert.match(w.text(), /railway environment edit is not a read this tool may make/);
+    assert.deepEqual(w.calls.railway, []);
+  });
+
+  test('a gh call that is not a plain read is refused before it is made, exit 2', async () => {
+    const stand = structuredClone(STAGING_STAND);
+    for (const service of stand.railway.services) {
+      if (service.source !== undefined) service.source.repo = '--input=x';
+    }
+    const w = world({ stand });
+    assert.equal(await w.run(), 2, w.text());
+    assert.match(w.text(), /a gh call is not a read/);
+    assert.deepEqual(w.calls.gh, [['auth', 'status']]);
+  });
+
+  test('isReadOnlyVerify and isReadOnlyGh refuse every write', () => {
+    for (const args of [
+      // a flag that turns a read into a write
+      ['environment', 'config', '--set', 'A=B'],
+      // a write in the shape of a read
+      ['environment', 'edit', '--environment', 'e', '--json'],
+      ['service', 'delete', '--project', 'p', '--environment', 'e', '--json'],
+      ['domain', 'delete', '--service', 's', '--project', 'p', '--environment', 'e', '--json'],
+      ['tcp-proxy', 'create', '--service', 's', '--project', 'p', '--environment', 'e', '--json'],
+      ['environment', 'config', '--environment', 'e', '--json', '--set', 'A=B'],
+      ['environment', 'config', '--environment', '--set', '--json'],
+      ['domain', 'list', 'delete'],
+      ['domain', 'list', '--service', 's', '--project', 'p', '--environment', 'e', 'delete'],
+      ['environment', 'edit', '--json'],
+      ['environment', 'delete'],
+      ['domain', 'live.example', '--port', '80'],
+      ['domain', 'delete'],
+      ['service', 'source', 'connect'],
+      ['tcp-proxy', 'create'],
+      ['variables', '--set', 'A=B'],
+      ['add', '--database', 'postgres'],
+      ['api'],
+      [],
+      'link',
+    ])
+      assert.equal(isReadOnlyVerify(args), false, String(args));
+    for (const args of [
+      ['api', 'repos/a/b/commits'],
+      ['api', '--method', 'POST', 'repos/a/b/statuses/c'],
+      ['api', '--method', 'GET', 'repos/a/b', '-f', 'x=1'],
+      ['api', '--method', 'GET', 'graphql'],
+      ['pr', 'merge', '--admin', '1'],
+      ['auth', 'token'],
+      [],
+      'auth status',
+    ])
+      assert.equal(isReadOnlyGh(args), false, String(args));
+    assert.equal(isReadOnlyGh(['api', '--method', 'GET', 'repos/a/b/commits/c']), true);
+  });
+});
+
 describe('smoke.mjs deliberate failures and ambiguities', () => {
   test('a context superseded by a newer main commit with a real deployment is refused, naming it', async () => {
     const pending = combined({
@@ -1043,6 +1795,56 @@ describe('smoke.mjs deliberate failures and ambiguities', () => {
     });
   }
 
+  test('Staging: a crashed staff app fails (1); one deployed again by hand stays as it was (D-7)', async () => {
+    const service = 'operations-web';
+    const crashed = world({
+      deployments: {
+        [service]: [{ id: deploymentId(service), status: 'CRASHED', meta: { commitHash: SHA } }],
+      },
+    });
+    assert.equal(await crashed.run(), 1, crashed.text());
+    assert.match(crashed.text(), /FAIL \(1\) operations-web: deployment .* is CRASHED/);
+    const again = world({
+      deployments: {
+        [service]: [
+          { id: deploymentId(service, 2), status: 'SUCCESS', meta: { commitHash: SHA } },
+          { id: deploymentId(service), status: 'REMOVED', meta: { commitHash: SHA } },
+        ],
+      },
+    });
+    assert.equal(await again.run(), 0, again.text());
+    const crashedAgain = world({
+      deployments: {
+        [service]: [
+          { id: deploymentId(service, 2), status: 'CRASHED', meta: { commitHash: SHA } },
+          { id: deploymentId(service), status: 'REMOVED', meta: { commitHash: SHA } },
+        ],
+      },
+    });
+    assert.equal(await crashedAgain.run(), 1, crashedAgain.text());
+    assert.match(
+      crashedAgain.text(),
+      new RegExp(`FAIL \\(1\\) ${service}: deployment ${deploymentId(service, 2)} is CRASHED`),
+    );
+  });
+
+  test('Staging: a newer deployment of the same commit does not stand in for the one the status names (D-7)', async () => {
+    const service = 'fixora-worker';
+    const w = world({
+      deployments: {
+        [service]: [
+          { id: deploymentId(service, 2), status: 'SUCCESS', meta: { commitHash: SHA } },
+          { id: deploymentId(service), status: 'REMOVED', meta: { commitHash: SHA } },
+        ],
+      },
+    });
+    assert.equal(await w.run(), 2, w.text());
+    assert.match(
+      w.text(),
+      new RegExp(`REFUSED \\(5\\) ${service}: .* newer deployment ${deploymentId(service, 2)}`),
+    );
+  });
+
   for (const service of ['fixora-worker', 'fixora-ai-worker']) {
     test(`${service} replaced by a newer deployment after its status is superseded (5), exit 2`, async () => {
       const w = world({
@@ -1205,16 +2007,23 @@ describe('smoke.mjs deliberate failures and ambiguities', () => {
 });
 
 describe('the read-only guard, DNS and the Railway readers', () => {
+  const SCOPE = ['--project', 'p', '--environment', 'e'];
   test('the guard admits exactly the link guard and the two reads, never a deployment write', () => {
     for (const args of [
-      ['link', '--project', 'p'],
+      ['link', '--workspace', 'w', ...SCOPE],
       ['status', '--json'],
-      ['deployment', 'list', '--json'],
-      ['logs', deploymentId('fixora-api'), '--deployment', '--lines', '1', '--json'],
+      ['deployment', 'list', '--service', 's', ...SCOPE, '--limit', '20', '--json'],
+      ['logs', 'd', '--deployment', '--service', 's', ...SCOPE, '--lines', '1', '--json'],
     ])
       assert.equal(isReadOnlyRailway(args), true, args.join(' '));
     for (const args of [
       ['deployment', 'redeploy', '--service', 'fixora-worker', '--yes'],
+      // a read with something added, or without its bounds
+      ['deployment', 'list', '--service', 's', ...SCOPE, '--limit', '20', '--json', 'redeploy'],
+      ['deployment', 'list', '--json'],
+      ['logs', 'd', '--deployment', '--service', 's', ...SCOPE, '--json'],
+      ['logs', '--deployment', '--service', 's', ...SCOPE, '--lines', '1', '--json'],
+      ['status', '--json', '--set'],
       ['deployment', 'up'],
       ['deployment', 'deploy'],
       ['deployment'],

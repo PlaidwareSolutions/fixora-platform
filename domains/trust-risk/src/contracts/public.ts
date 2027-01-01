@@ -255,6 +255,8 @@ export interface DecidedPolicyValuesFacadeResult {
 export interface ActivePolicyValuesFacadeResult {
   readonly policyVersion: string;
   readonly values: DecidedPolicyValuesFacadeResult['values'] | null;
+  /** How far the version is narrowed: levels of geography (0 to 4), and whether to one trade. */
+  readonly scope: { readonly levels: number; readonly trade: boolean };
 }
 
 /** The Trust & Risk operations other domains call (ADR-0011). */
@@ -412,3 +414,5 @@ export function createPolicyEffectiveDateJob(options: PolicyEffectiveDateJobOpti
     settings: options.settings,
   });
 }
+// FIX-COM-005 box 4: the same rule of founder round 25, for the staff decision to charge a kept hold
+export { relaxesProductionRules } from '../domain/value-objects/deployment-environment.js';

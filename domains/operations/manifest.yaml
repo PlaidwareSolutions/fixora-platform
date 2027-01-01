@@ -65,6 +65,10 @@ publishes:
 consumes:
   - HUMAN_REVIEW_REQUESTED
   - MANUAL_DISPATCH_REQUIRED
+  # G-FUL-002-1 (Q7a): staff closed a request before its work started; a timeline source only
+  - REQUEST_CLOSED_BEFORE_WORK
+  # G-ID-009-4, part 2: staff asked the homeowner in the app; a timeline source only
+  - HOMEOWNER_QUESTION_ASKED
   - PAYMENT_CAPTURE_FAILED
   - PAYOUT_FAILED
   - CREDENTIAL_REJECTED

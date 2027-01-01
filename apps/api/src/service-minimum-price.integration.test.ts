@@ -133,18 +133,19 @@ describe('G-SVC-006-1: the minimum price of the area of the job, as Production c
     (response.body as { data: { work_order: { id: string; version: number } } }).data.work_order;
 
   /** An accepted work order in the area `scope`; its scope is confirmed at `minor` cents. */
-  async function confirmAt(scope: unknown, minor: number) {
+  async function confirmAt(scope: unknown, minor: number, tradeCode = 'PLUMBING') {
     const requestId = randomUUID();
     await world.sql(
       `INSERT INTO fulfillment.service_requests
          (id, requested_at, requester_user_id, property_id, diagnostic_case_id, trade_code, postal_code, state, geography_scope)
-       VALUES ($1, now(), $2, $3, $4, 'PLUMBING', '77406', 'ASSIGNED', $5::jsonb)`,
+       VALUES ($1, now(), $2, $3, $4, $6, '77406', 'ASSIGNED', $5::jsonb)`,
       [
         requestId,
         owner.userId,
         propertyId,
         randomUUID(),
         scope === null ? null : JSON.stringify(scope),
+        tradeCode,
       ],
     );
     const candidateId = randomUUID();
@@ -279,5 +280,49 @@ describe('G-SVC-006-1: the minimum price of the area of the job, as Production c
     expect(await alerts()).toEqual([...before, record(texas.number, first.id, 'resolved')]);
     await retire(canada.id);
     await retire(country.id);
+  });
+
+  test('C-10: a minimum for one trade binds that trade only, before the one for every trade, and a placeholder of it hides none', async () => {
+    const unique = randomUUID().slice(0, 8).toUpperCase();
+    const [plumbing, electrical] = [`PLUMBING_${unique}`, `ELECTRICAL_${unique}`];
+    const tradeId = async (code: string) =>
+      String(
+        (
+          await world.sql('INSERT INTO supply.trades (trade_code) VALUES ($1) RETURNING id', [code])
+        )[0]?.id,
+      );
+    const forPlumbing = { ...TEXAS, trade: await tradeId(plumbing) };
+    await tradeId(electrical);
+    const everyTrade = await version(approved(MINIMUM), TEXAS);
+    const sample = await version({ ...SAMPLE_MINIMUM_PRICE }, forPlumbing);
+    expect((await confirmAt(TEXAS, MINIMUM - 1, plumbing)).code).toBe(
+      'SERVICE_PRICE_BELOW_MINIMUM',
+    );
+    // the same scope: the new version closes the sample at its start
+    const one = await version(approved(MINIMUM * 2), forPlumbing);
+    expect((await confirmAt(TEXAS, MINIMUM * 2 - 1, plumbing)).code).toBe(
+      'SERVICE_PRICE_BELOW_MINIMUM',
+    );
+    const exact = await confirmAt(TEXAS, MINIMUM * 2, plumbing);
+    expect(exact.code).toBe('ACCEPTED');
+    expect(await confirmAudit(exact.id)).toContain(`"policy_version":${String(one.number)}`);
+    expect((await confirmAt(TEXAS, MINIMUM, electrical)).code).toBe('ACCEPTED');
+    expect((await confirmAt(TEXAS, MINIMUM - 1, electrical)).code).toBe(
+      'SERVICE_PRICE_BELOW_MINIMUM',
+    );
+    // a code Supply does not hold: a minimum for a trade is in force, and nobody can say whose job it is
+    expect((await confirmAt(TEXAS, 99_999, 'NO_SUCH_TRADE')).code).toBe(
+      'SERVICE_MINIMUM_PRICE_NOT_USABLE',
+    );
+    // retired, the trade keeps its minimum for the jobs already booked
+    await world.sql('UPDATE supply.trades SET retired_at = now() WHERE trade_code = $1', [
+      plumbing,
+    ]);
+    expect((await confirmAt(TEXAS, MINIMUM, plumbing)).code).toBe('SERVICE_PRICE_BELOW_MINIMUM');
+    await retire(one.id);
+    expect((await confirmAt(TEXAS, MINIMUM, plumbing)).code).toBe('ACCEPTED');
+    expect((await confirmAt(TEXAS, MINIMUM, 'NO_SUCH_TRADE')).code).toBe('ACCEPTED');
+    await retire(everyTrade.id);
+    expect(sample.number).toBeLessThan(one.number);
   });
 });

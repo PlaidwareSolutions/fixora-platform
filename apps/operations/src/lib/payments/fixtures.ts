@@ -39,6 +39,15 @@ export function payment(overrides: Partial<StaffPaymentResponse> = {}): StaffPay
     fee_splits: [],
     hold_release: null,
     hold_release_request: null,
+    replaced_hold_releases: [],
+    unfinished_work_charge: null,
+    charge_difference: null,
+    charge_in_doubt: false,
+    dispute_return: null,
+    dispute_left_aside: null,
+    recorded_charge: false,
+    kept_hold_decisions: [],
+    reported_charge: null,
     intents: [],
     reconciliation_items: [],
     disputes: [],
@@ -74,12 +83,17 @@ export const intent = (overrides: Partial<Intent> = {}): Intent => ({
   refund_id: null,
   provider_answer: { status: 'UNKNOWN', amount: null, needs_confirmation: false },
   provider_read: null,
+  not_taken: null,
+  not_taken_at: null,
+  not_taken_by_user_id: null,
+  refund_shown: null,
   ...overrides,
 });
 
 export type Item = StaffPaymentResponse['reconciliation_items'][number];
 export const item = (overrides: Partial<Item> = {}): Item => ({
   about: 'PAYMENT',
+  about_dispute: true,
   id: ITEM_ID,
   kind: 'DISPUTE_OPENED',
   status: 'OPEN',
@@ -106,8 +120,10 @@ export function payout(overrides: Partial<StaffPayoutResponse> = {}): StaffPayou
     created_at: AT,
     release_requests: [],
     way_out: null,
+    way_out_refused: null,
     stuck_step: null,
     unmatched_dispute_open: false,
+    set_up_by_user_ids: [],
     ...overrides,
   };
 }
@@ -121,6 +137,8 @@ export const release = (overrides: Partial<Release> = {}): Release => ({
   resolved_at: null,
   reconciliation_item_id: null,
   provider_read: null,
+  outcome_step: null,
+  outcome: null,
   provider_answer: { status: 'NOT_ASKED', amount: null, needs_confirmation: false },
   ...overrides,
 });

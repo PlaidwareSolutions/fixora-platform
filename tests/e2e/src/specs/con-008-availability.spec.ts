@@ -65,6 +65,8 @@ const technician = (id: string, status: string) => ({
   id,
   contractor_id: ORG,
   status,
+  created_at: '2026-10-28T18:00:00.000Z',
+  profile_started_at: '2026-10-30T18:00:00.000Z',
   status_changed_at: '2026-11-02T10:00:00.000Z',
   version: 2,
   service_profile_approved: false,
@@ -152,6 +154,9 @@ test('AC: an administrator sees each technician windows as supply intent, read-o
     return answer(route, 200, { data: windows(id, []), meta });
   });
   await signIn(page);
+  // the dashboard reads the first technicians too: only what this page asks for is counted
+  await expect(page.getByTestId('to-do')).toHaveAttribute('data-phase', /^(complete|incomplete)$/);
+  seen.length = 0;
   await page
     .getByRole('navigation', { name: 'Main' })
     .getByRole('link', { name: 'Availability' })

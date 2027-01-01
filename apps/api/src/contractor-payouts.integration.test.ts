@@ -28,9 +28,9 @@ describe('FIX-CON-010: GET /api/v1/contractors/{contractorId}/payouts', () => {
 
   const payouts = (who: Person | undefined, contractorId: string) =>
     a().call({
-      operationId: 'listContractorPayouts',
+      operationId: 'listContractorPayoutsV2',
       method: 'GET',
-      path: `/api/v1/contractors/${contractorId}/payouts`,
+      path: `/api/v1/contractors/${contractorId}/payouts/v2`,
       ...(who === undefined ? {} : { principal: who.principal }),
     });
 
@@ -51,8 +51,22 @@ describe('FIX-CON-010: GET /api/v1/contractors/{contractorId}/payouts', () => {
   test("the company's administrator reads the company's payouts: none recorded yet (G-COM-002-6)", async () => {
     const got = await payouts(company.admin, company.id);
     expect(got.status, JSON.stringify(got.body)).toBe(200);
-    const data = got.data as { contractor_id: string; has_more: boolean; payouts: unknown[] };
-    expect(Object.keys(data).sort()).toEqual(['as_of', 'contractor_id', 'has_more', 'payouts']);
+    const data = got.data as {
+      contractor_id: string;
+      has_more: boolean;
+      payouts: unknown[];
+      unfinished_jobs: unknown[];
+    };
+    expect(Object.keys(data).sort()).toEqual([
+      'as_of',
+      'contractor_id',
+      'has_more',
+      'pay_waiting',
+      'payouts',
+      'unfinished_jobs',
+    ]);
+    // FIX-COM-005 box 4: a finished job with no payout yet is told apart from "no payouts"
+    expect(data.unfinished_jobs).toEqual([]);
     expect(data.contractor_id).toBe(company.id);
     expect(data.has_more).toBe(false);
     expect(data.payouts).toEqual([]);

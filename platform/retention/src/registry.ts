@@ -739,6 +739,13 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     "What the payment provider showed when a staff member asked for every dispute of a payment: the staff member's internal id, a closed code and instants (append only).",
   ),
+  // G-COM-005-16 (migration 0175): what the bank gave back, as such a check showed it
+  commerceRecord(
+    'commerce-dispute-check-return',
+    'commerce.dispute_check_returns',
+    'CONFIDENTIAL',
+    'What the bank gave back in all, as the payment provider showed it when a staff member asked for every dispute of a payment (append only).',
+  ),
   // FIX-COM-002 Part 3 (plan P3-D4, P3-D7, P3-D15; migration 0117): a payee's provider reference and a
   // person's payout release requests, financial records
   commerceRecord(
@@ -774,12 +781,163 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     "What a staff member asked the payment provider for when it created a payee company's provider account, recorded before the call under its operation id, with who asked and its resolution; no reference, address or bank field (no row deleted).",
   ),
+  commerceRecord(
+    'commerce-payee-setup-person',
+    'commerce.payee_setup_people',
+    'CONFIDENTIAL',
+    "Which staff members had a hand in setting up a payee company's account at the payment provider, and since when, so that none of them releases its payouts (no row deleted).",
+  ),
   // G-COM-002-31 (migration 0162): the failures in a row of a scheduled check
   commerceRecord(
     'commerce-check-failure',
     'commerce.check_failures',
     'INTERNAL',
     'How often in a row a scheduled check of payments or of one payout failed: a check name, a payout id, a number, a stable code and instants only (no row deleted).',
+  ),
+  // FIX-COM-005 box 4 (migration 0169): the ways out for a payment that no command could move
+  commerceRecord(
+    'commerce-kept-hold-charge',
+    'commerce.kept_hold_charges',
+    'CONFIDENTIAL',
+    'The amount staff decided to charge of the card hold of a job that ended unfinished: the hold, the limit, the amount and the id of the job record that shows the work (append only).',
+  ),
+  commerceRecord(
+    'commerce-kept-hold-decision',
+    'commerce.kept_hold_decisions',
+    'CONFIDENTIAL',
+    'What staff decided about such a hold: freed or charged, who proposed, who confirmed and when. Ids, codes and instants only: the reason in staff words is in the audit record (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-false-charge-review',
+    'commerce.false_charge_reviews',
+    'CONFIDENTIAL',
+    'Which two staff members found at the provider that a reported charge of an ended payment is false, and when: ids and instants only (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-item-settlement',
+    'commerce.item_settlements',
+    'CONFIDENTIAL',
+    'How an alert about money ended outside Fixora: what one staff member found, in fixed words, and which second one confirmed it. Ids, codes, a digest and instants only: the reason in staff words is in the audit record (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-payout-list-check',
+    'commerce.payout_list_checks',
+    'CONFIDENTIAL',
+    "When the payment provider's list of payouts of a company's account was last read, and whether to its end: ids and an instant only (no row deleted).",
+  ),
+  commerceRecord(
+    'commerce-found-payout',
+    'commerce.found_payouts',
+    'CONFIDENTIAL',
+    "A payout in the payment provider's list that nothing in Fixora names: the provider's own reference, its amount, when it was made, and the item that told staff of it (no row deleted).",
+  ),
+  commerceRecord(
+    'commerce-request-confirmer',
+    'commerce.request_confirmers',
+    'CONFIDENTIAL',
+    'Which staff member confirmed what became of a request for a hold, a charge, a release, a refund or a payout, or sent it once more, and when. Ids and instants only (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-refund-check',
+    'commerce.refund_checks',
+    'CONFIDENTIAL',
+    'What the payment provider showed when a staff member asked about a refund that did not go through: who asked, when, and whether nothing was paid that Fixora does not know of. Ids, a yes or no and instants only (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-not-taken-read',
+    'commerce.not_taken_reads',
+    'CONFIDENTIAL',
+    'What the payment provider showed when a staff member asked whether a request with an unknown outcome ever arrived: who asked, when, and yes or no. Ids and instants only (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-not-taken-read-hold',
+    'commerce.not_taken_read_holds',
+    'CONFIDENTIAL',
+    'Which card holds of a request the payment provider showed in such a read: the opaque references of the provider only (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-not-taken-confirmation',
+    'commerce.not_taken_confirmations',
+    'CONFIDENTIAL',
+    'The second staff member who confirmed that a request never arrived at the payment provider, by which read, and when. Ids and instants only (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-payout-outcome-review',
+    'commerce.payout_outcome_reviews',
+    'CONFIDENTIAL',
+    'Which staff member read at the provider what became of a payout whose reports contradict each other, what it showed, and who confirmed it: ids, codes and instants only (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-payee-status-reading',
+    'commerce.payee_status_readings',
+    'CONFIDENTIAL',
+    'What the payment provider answered about the account of a payee company, and when it was asked: ids, one status word and instants only (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-payee-status-item',
+    'commerce.payee_status_items',
+    'CONFIDENTIAL',
+    'Which payee company an item about its account status concerns: ids, the provider key and an instant only (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-unreadable-provider-event',
+    'commerce.unreadable_provider_events',
+    'CONFIDENTIAL',
+    'An authentic payment provider event Fixora could not read: its id, type and account and the item that tells a person, never its content (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-refund-confirmation',
+    'commerce.refund_confirmations',
+    'CONFIDENTIAL',
+    'What the payment provider really gave back for a refund that two staff members settled: the amount, who asked, who confirmed, by which read, and when (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-refund-take-back',
+    'commerce.refund_take_backs',
+    'CONFIDENTIAL',
+    'A refund recorded as paid that failed at the payment provider afterwards: the two staff members who took the record back, by which read, and when. Ids and instants only (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-found-refund',
+    'commerce.found_refunds',
+    'CONFIDENTIAL',
+    'A paid refund that the payment provider keeps and Fixora never asked for: the amount, the provider reference, who asked for the list, and when (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-found-refund-record',
+    'commerce.found_refund_records',
+    'CONFIDENTIAL',
+    'Which refund two staff members recorded from what the payment provider showed: who asked, who confirmed, the provider reference, and when (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-found-refund-look',
+    'commerce.found_refund_looks',
+    'CONFIDENTIAL',
+    'That a later look at the payment provider did not show such a recorded refund as paid: what it showed, who asked, and when. Ids, a code and instants only (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-found-refund-take-back',
+    'commerce.found_refund_take_backs',
+    'CONFIDENTIAL',
+    'That such a recorded refund failed at the payment provider afterwards and its record was taken back: who looked, who had recorded it, who confirmed, and when. Ids, a code and instants only (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-refund-outside-record',
+    'commerce.refund_outside_records',
+    'CONFIDENTIAL',
+    'Money of a refund that the payment provider did not pay out and that staff gave back another way: the day, the amount, the reference, who wrote it down, and when (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-refund-outside-decision',
+    'commerce.refund_outside_decisions',
+    'CONFIDENTIAL',
+    'What became of a record of money given back another way: confirmed by a second staff member or withdrawn, who both are, and when. Ids and instants only (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-refund-fee-reading',
+    'commerce.refund_fee_readings',
+    'CONFIDENTIAL',
+    "What the payment provider showed of Fixora's fee beside its list of refunds: taken and returned. Ids, amounts and instants only (no row deleted).",
   ),
   Object.freeze({
     id: 'commerce-aggregate-operation',
@@ -1031,6 +1189,16 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
         'payment-call-answer-amount',
         'platform.payment_call_answer_amounts',
         'The amount the payment provider own answer to one attempt of a money call named (G-COM-005-13).',
+      ],
+      [
+        'payment-closed-call-charge',
+        'platform.payment_closed_call_charges',
+        'The amount the payment provider showed as charged when a staff member asked about a card hold (FIX-COM-005 box 4).',
+      ],
+      [
+        'payment-closed-call-fee',
+        'platform.payment_closed_call_fees',
+        'The platform fee the payment provider showed on a charge when a staff member asked about it (G-COM-005-21).',
       ],
       [
         'payment-closed-call-read',
@@ -1778,7 +1946,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'fulfillment-dispatch-attempt',
     'fulfillment.dispatch_attempts',
     'INTERNAL',
-    'Dispatch attempts of a request (append only).',
+    'Dispatch attempts of a request (append only). Each names who acted: staff, the matching program, or the customer who answered a question in the app.',
     FULFILLMENT_APPEND_ONLY_REASON,
   ),
   fulfillmentRecord(

@@ -49,6 +49,9 @@ export const ISOLATION_GLOBAL_SETUP = '@fixora/platform-database/testing-isolati
 /** The setup file that gives each Vitest worker its own environment (`workers` >= 2). */
 export const WORKER_SETUP_FILE = '@fixora/test-utils/integration-worker';
 
+/** The setup file that does not run the rest of a file after a test in it reached its time limit. */
+export const TIMEOUT_SETUP_FILE = '@fixora/test-utils/stop-after-timeout';
+
 export interface FixoraIntegrationConfigOptions extends IntegrationIsolationOptions {
   /** `import.meta.url` of the package's `vitest.integration.config.ts`. */
   readonly configUrl: string;
@@ -80,6 +83,7 @@ export function defineFixoraIntegrationConfig(
   const decided = effectiveWorkers(options.workers ?? 1, options);
   if (decided.reason !== undefined) process.stderr.write(`${name}: ${decided.reason}\n`);
   const workers = decided.workers;
+  const setupFiles = [TIMEOUT_SETUP_FILE, ...[base.test?.setupFiles ?? []].flat()];
   const globalSetup = options.database
     ? { globalSetup: [options.globalSetup ?? ISOLATION_GLOBAL_SETUP] }
     : {};
@@ -90,6 +94,7 @@ export function defineFixoraIntegrationConfig(
         ...base.test,
         include: ['src/**/*.integration.test.ts'],
         fileParallelism: false,
+        setupFiles,
         env: { ...base.test?.env, ...isolatedIntegrationEnv(name, options) },
         ...globalSetup,
       },
@@ -106,7 +111,7 @@ export function defineFixoraIntegrationConfig(
       include: ['src/**/*.integration.test.ts'],
       fileParallelism: true,
       maxWorkers: workers,
-      setupFiles: [WORKER_SETUP_FILE, ...[base.test?.setupFiles ?? []].flat()],
+      setupFiles: [WORKER_SETUP_FILE, ...setupFiles],
       env: {
         ...base.test?.env,
         // worker 1's environment as the default; the setup file applies each worker's own

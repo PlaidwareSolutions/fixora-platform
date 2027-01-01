@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AppointmentView } from '../lib/appointments';
 import type { JobView } from '../lib/jobs';
 import type { Offer, ScheduleSettled } from '../lib/visit-time';
-import { UTC_ZONE, zoneOf } from '../lib/zoned-time';
+import { deviceZone, zoneOf } from '../lib/zoned-time';
 import { type Visit, VisitBody, announcementOf, takesFocus } from './visit-time';
 
 /** The key of the unresolved send a screen shows. */
@@ -91,9 +91,9 @@ describe('the visit-time form (lead ruling items 1 to 3)', () => {
     }
   });
 
-  it('without a stated zone the times are UTC and say so', () => {
-    expect(html(form({ zone: UTC_ZONE }))).toContain(
-      'Times are in UTC: Fixora did not state this area&#x27;s time zone.',
+  it('without a stated zone the times are in the zone of the device and say so', () => {
+    expect(html(form({ zone: deviceZone() }))).toContain(
+      'Fixora did not state this area&#x27;s time zone. Times are in Central Time (America/Indiana/Knox), the time zone of this device.',
     );
   });
 
@@ -182,7 +182,7 @@ describe('the visit-time form (lead ruling items 1 to 3)', () => {
       phase: 'unconfirmed',
       sendKey: SHOWN_KEY,
       job: undefined,
-      zone: UTC_ZONE,
+      zone: deviceZone(),
       sent,
     });
     expect(orphan).toContain('data-testid="visit-forget"');
@@ -265,7 +265,7 @@ describe('the settled states: truthful copy and a way forward', () => {
 describe('announcements and focus', () => {
   it('announce sending, not confirmed, not taken, a returned refusal; a first-load intent takes no focus', () => {
     const sent = { startsAt: 'a', endsAt: 'b' };
-    expect(announcementOf({ phase: 'sending', zone: UTC_ZONE, sent })).toContain(
+    expect(announcementOf({ phase: 'sending', zone: deviceZone(), sent })).toContain(
       'not confirmed yet',
     );
     expect(
@@ -273,7 +273,7 @@ describe('announcements and focus', () => {
         phase: 'unconfirmed',
         sendKey: SHOWN_KEY,
         job: job(),
-        zone: UTC_ZONE,
+        zone: deviceZone(),
         sent,
         notTaken: true,
       }),
@@ -286,13 +286,19 @@ describe('announcements and focus', () => {
         phase: 'unconfirmed',
         sendKey: SHOWN_KEY,
         job: job(),
-        zone: UTC_ZONE,
+        zone: deviceZone(),
         sent,
         initial: true,
       }),
     ).toBe(false);
     expect(
-      takesFocus({ phase: 'unconfirmed', sendKey: SHOWN_KEY, job: job(), zone: UTC_ZONE, sent }),
+      takesFocus({
+        phase: 'unconfirmed',
+        sendKey: SHOWN_KEY,
+        job: job(),
+        zone: deviceZone(),
+        sent,
+      }),
     ).toBe(true);
     expect(takesFocus(form())).toBe(false);
     expect(takesFocus(form({ notice: { kind: 'window_past' } }))).toBe(true);

@@ -133,3 +133,5 @@
   - L-4 (fixed): the browser test asserts the only controls in answered lists are paging; D-11 and break 12 reworded.
   - L-5 (fixed): a refused list read never shows the write-recovery text.
 - After the fixes: app unit 570, browser 116, build green.
+
+**Note 2026-12-30 (D-11, layout only).** Codes, versions and the names of withheld fields stand under "Details for support" of each list, with the whole references; the rows say them in words. A record's request is a link for a holder of `dispatch.exception.read`, the key of the page it opens. The page still decides and changes nothing.

@@ -27,6 +27,9 @@ export interface ManualActionCall {
   readonly targetId: string;
   /** The person who executes the action: the owning command's actor and its own checks' subject. */
   readonly actorUserId: string;
+  /** Who proposed and who authorized it, as the action records them: an owning rule may ask about them too. */
+  readonly proposedByUserId: string;
+  readonly authorizedByUserId: string | null;
   /** The reason the proposal recorded (invariant 3), passed to an owning command that takes one. */
   readonly reasonCode: string;
   /** FIX-OPS-006 D-7: the input the proposal recorded; the adapter sends exactly it. `{}` for none. */

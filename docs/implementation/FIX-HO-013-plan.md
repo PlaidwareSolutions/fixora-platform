@@ -105,17 +105,17 @@ Filled in section 8 with the evidence. Key: **U** unit/component (`apps/homeowne
 
 **Two parts are stand-ins:** the card provider behind the server is the scripted fake (`apps/api/src/test-support/e2e-payments.ts`), and the provider's card form in the browser is a stand-in served at the provider's address. No card, no Stripe and no money are involved. **So AC-1 stays open:** it asks for the round trip in the provider's test mode, which is the Staging smoke of H-2 (G-HO-013-P2-1).
 
-**The acceptance boxes on 2026-12-25.** No box is ticked here: that is for the review of the change that completes the requirement.
+**The acceptance boxes on 2026-12-31** (first written 2026-12-25). Boxes 2, 3, 4 and 6 are ticked in the requirement. Boxes 1, 5 and 7 are open.
 
 | Box | Where it stands | Evidence |
 | --- | --- | --- |
 | 1. The round trip in provider test mode | **Needs the provider's test mode** (Staging, G-HO-013-P2-1) | On the real server with the scripted provider only: `ho-013-payment-live.spec.ts` |
-| 2. A double submission authorizes once | Proven in the repository | Real server: two taps, one ask, one hold. Stub: a lost answer and a resend with the same key (`ho-013-payment-states.spec.ts`) |
-| 3. A decline and a timeout each show the right way on; a timeout never shows success | Proven in the repository | Real server: both, the timeout also after a reload |
-| 4. A non-payer is refused; a stale sign-in is asked to sign in again | Proven in two halves, not in one run | The server: `commerce-matrix.integration.test.ts`, `commerce-routes.integration.test.ts`. The page: against the stub |
+| 2. A double submission authorizes once | **Met** | Real server: two taps, one ask, one hold. Stub: a lost answer and a resend with the same key (`ho-013-payment-states.spec.ts`). Two requests at once with different keys, as from two windows: one asks, the other is refused, and the provider is called once (`concurrency.integration.test.ts`). The same key over HTTP: `commerce-routes.integration.test.ts` |
+| 3. A decline and a timeout each show the right way on; a timeout never shows success | **Met** | Real server: a decline says that no card is authorized and another card can be tried; a lost answer settles on waiting or "a person is checking", offers no second entry and shows no hold, also after a reload. The words and the support contact: `ho-013-payment-states.spec.ts` "AC-3" |
+| 4. A non-payer is refused; a stale sign-in is asked to sign in again | **Met**, since 2026-12-30 in one run | Real server and page together: `ho-013-payment-live.spec.ts` "AC-4" (two tests: another member of the household and somebody outside it; a sign-in of 20 minutes ago). The server alone: `commerce-matrix.integration.test.ts`, `commerce-routes.integration.test.ts`. The page alone: against the stub |
 | 5. No card data in requests, logs or storage | Proven for Fixora's page and its traffic, with a stand-in for the provider's form | `ho-013-payment-states.spec.ts` "AC-5", `source-scan.test.ts`. With the provider's own form: part of the Staging smoke |
-| 6. The amount is the approved version's `price.total`; the client computes none | Proven in the repository | Real server: $125.50, then $185.50, each the amount asked for. `read.test.ts`, the source scan. The change page shows the other prices (FIX-HO-022) |
-| 7. Wording marked not for release until counsel answers | The mark is built; the answer **waits for counsel** (OD-W6-12) | `payment-view.test.tsx`; C-1 below is open |
+| 6. The amount is the approved version's `price.total`; the four prices are shown; the client computes none | **Met** | Real server: $125.50, then $185.50, each the amount asked for, and a proposed total asks for nothing before it is approved. `price` is on the payment page. `base_price`, `proposed_price` and `price_change` are on the page of the change (FIX-HO-022, DONE): real server in `ho-012-scope-change-live.spec.ts` and `vs-005-006-service-execution.spec.ts`. No amount is computed: `source-scan.test.ts` D-17 covers both pages; the client only checks that the server's numbers agree, and shows nothing when they do not |
+| 7. Wording marked not for release until counsel answers | **Open.** The mark is built; the answer waits for counsel (OD-W6-12) | `payment-view.test.tsx`; C-1 below is open. Since 2026-12-26 a draft ends on the screen with a small "(Placeholder)" instead of "not for release" (`owner-decision-2026-12-26-placeholder-wording.md`); the status `not-for-release` stays in the markup, and in Production the payment page shows no payment wording and offers no card entry |
 
 ## 5. Contradictions with higher-authority sources
 
@@ -272,8 +272,8 @@ An independent review of `57625c6a7` found two major and five minor problems. Ea
 | --- | --- | --- | --- |
 | H5-1 | **Who says whether a raise is possible** | The server: `payment.hold_raise` on `getPaymentStatus`, one of `NEEDED`, `WAITING`, `NOT_RAISED`, `CHECKING`, or null (nothing to offer) | The page comparing the price with the hold (a client rule about money) |
 | H5-2 | **One set of rules** | `prepareHoldRaise` (`commands/hold-raise.ts`) holds every rule of `AdjustAuthorization`. The command throws its refusal; the read turns the same refusal into a word. It reads the price through `approvedPriceOf`, so a rule added there (G-COM-002-22) counts in both | A second list of conditions in the read |
-| H5-3 | **What is sent** | The payment version of the status read, and nothing else. No amount leaves the browser | An amount to confirm |
-| H5-4 | **One request** | The `Idempotency-Key` is derived from the payment's id and version, so two taps, a retry and a reload are the same request. Fixora recording a request moves the version, so "Try again" is a new one. The server scopes keys to the signed-in person and the operation (`platform/idempotency`), so nothing about the person is added | A key kept in browser storage |
+| H5-3 | **What is sent** | The payment version of the status read, and nothing else (since 2026-12-29 also the approved scope on the page, section 12). No amount leaves the browser | An amount to confirm |
+| H5-4 | **One request** | The `Idempotency-Key` is derived from the payment's id and version (since 2026-12-29 also from the scope, section 12), so two taps, a retry and a reload are the same request. Fixora recording a request moves the version, so "Try again" is a new one. The server scopes keys to the signed-in person and the operation (`platform/idempotency`), so nothing about the person is added | A key kept in browser storage |
 | H5-5 | **"Nothing was charged"** | Said in `NOT_RAISED`, where the payment is still `AUTHORIZED`. `CHECKING` says "This request never charges your card": the adapter's raise is Stripe's incremental authorization, which changes the held amount and cannot capture | The sentence without a server fact behind it |
 | H5-6 | **Timed reads** | No new timer. D-11 of this plan already reads this page every 5 s while a provider request waits and every 60 s while the payment can move (Client Experience Standard section 20 names polling as the step before a stream, and no payment stream exists). OD-W8-20 A ("no polling interval") is the staff screens' decision. After a lost answer the page reads at once, then every 60 s. Corrected 2026-12-26: "a provider request waits" is also what `hold_raise` `WAITING` says. The status and the payment are two reads, and the provider may answer between them; the page then showed "no final answer yet" for up to 60 s. It now reads again after 5 s | A 5 s timer after a lost raise (not in D-11) |
 | H5-7 | **Where nothing is offered** | No button where no card entry exists (production). Nothing at all for an equal or lower price (OD-COM-003-02), a price that cannot be read as approved, a cancelled job, or no provider | A button the server would refuse |
@@ -285,7 +285,7 @@ An independent review of `57625c6a7` found two major and five minor problems. Ea
 ### 11.2 Open
 
 - OD-COM-003-02: an equal or lower price offers nothing and stays undecided.
-- G-HO-013-H5-1: no way to another card after repeated declines. Blocks live keys.
+- G-HO-013-H5-1: no way to another card after repeated declines. Blocks live keys. Part (i) is section 12.
 - G-HO-013-H5-2: Stripe's incremental authorization is not confirmed for Fixora's pricing. Blocks live keys.
 - The new sentences are drafts on the OD-W6-12 list.
 
@@ -296,3 +296,83 @@ An independent review of `57625c6a7` found two major and five minor problems. Ea
 - **Page, browser against the stubbed API** (`ho-013-payment-states.spec.ts`, 4 new): two taps, a lost answer and a reload are one request; a decline and an unclear answer; an offer out of date; a stale sign-in.
 - **Broken by hand, each caught and restored:** an earlier request offers nothing; any earlier raise counts whatever its version; an open item still reads "waiting"; the shared function without the earlier-request rule; a failed read of the price as "nothing"; no provider check; a random key; an unknown word passed over; a refused raise not read as a change; a button while the answer is unclear.
 - **Found by the browser test:** the client library sends a uuid as the key and nothing else, so the key is a uuid made from the payment's id and version.
+
+## 12. A new hold in place of the old one (G-HO-013-H5-1, part (i), 2026-12-29)
+
+**Sources:** ADR-0023 RH-11 to RH-15, ADR-0021 (the amendment of 2026-12-29), Commerce specification (the amendment of the same date). Accepted by the engineering lead; the recommended option under the part-owner's standing instruction; test money only.
+
+### 12.1 Decisions
+
+| # | Topic | Decision | Rejected |
+| --- | --- | --- | --- |
+| NH-1 | **Order** | The new hold first, the old one freed after it is confirmed | Freeing first: nothing held in between |
+| NH-2 | **Which way** | The server chooses: a raise where the account can do it; a new hold otherwise, after a declined raise, and always with another card | The page choosing |
+| NH-3 | **The card** | The same one, read by the adapter from the old hold; or another, entered as for a first hold | Storing a card reference |
+| NH-4 | **Freeing the old hold** | `ReleaseReplacedHold`, internal, once for each hold, recorded with the new hold and sent by the regular check | A send inside the answer's transaction |
+| NH-5 | **The page** | Says before the press that the bank may show both holds for a short time. Nothing says the extra work is covered until it is held | Saying it afterwards |
+| NH-6 | **A hold that ran out** | The same path, also for an unchanged price | A dead end with support only |
+| NH-7 | **No card holds it** | The old hold stays, a person has an item, a card can be entered later | Charging the old total: an owner's rule (OD-COM-001-01) |
+
+### 12.2 Tests
+
+- **Real PostgreSQL, scripted provider** (`replacement-hold.integration.test.ts`): the path on the same card and on another one, declines, lost and unclear answers, two sends at once, a job that ends while both stand, a release that fails, news that the old hold was charged, a hold that ran out.
+- **Adapter** (`platform/payments-stripe`): the card read from the old hold, the request, the search after a lost answer.
+- **Pages** (`lib/payment`, `components/payment`; Operations `lib/payments`), and in the browser `ho-013-payment-live.spec.ts` and `ho-013-payment-states.spec.ts`.
+
+### 12.3 Open
+
+What the register names under G-HO-013-H5-1 as still open.
+
+## 13. The price on the page is the price that is held (G-COM-005-33, 2026-12-29)
+
+| # | Decision | Rejected |
+| --- | --- | --- |
+| S-1 | The hold and the raise name the approved scope version on the page. It stands for the words and the price together | Sending the amount as a check: two scopes with the same total but other work would pass |
+| S-2 | New versions of both requests need it: `authorizePaymentV2` and `adjustAuthorizationV2`. The first versions are retired in place and hold nothing (contract README; precedent G-COM-005-1) | Adding a required field to the published requests: that breaks the contract (`OAS_BREAKING`). Making it optional: a page that forgets it would be back to the old gap |
+| S-3 | A refusal as out of date is said only once the page was read again. Until then the buttons are off and one line says why (the shared pattern of the homeowner's other forms) | Buttons that carry the old version: a second refusal |
+| S-4 | The derived key of a raise counts the scope as well | The old key: another price would have been answered as the same request |
+| S-5 | "Nothing was sent. The payment or its price changed in the meantime. Check what this page shows now, then try again." It is true also when the new read failed. Draft wording | "this page now shows what Fixora holds" |
+
+Tests: `hold-raise.integration` (the gap itself: it failed before the change, for the hold and for the raise), `commerce-routes.integration`, `commands.test`, and in the browser `ho-013-payment-states.spec`.
+
+## 14. The page says what comes next (2026-12-30)
+
+Found by walking the page on a phone, against the real server with the scripted provider. Presentation only: no read, request, route or rule changes.
+
+| What the homeowner saw | Now |
+| --- | --- |
+| "Nothing is confirmed until the card provider answers" stayed at the top after the answer was shown, above "Your card is authorized" as well as above "No card is authorized" | It goes once the page shows the answer to that request (`isAnswered`): the same payment, a newer version, nothing waiting |
+| A held card and a charged card did not say whether something is left to do | One line below the status (`nextStep`). It is left out where another part of the page says what comes next, or nobody can tell yet |
+| After a refused card: "You can try again with a card", also where the page offered none because the job had ended | Said only where the page offers another try, with what to do when a card is not accepted |
+| "What you are authorizing" stood above a card that was held or charged | "The work and its price" once nothing is left to authorize |
+| Times in UTC | In the reader's own time zone, named, as on the page of the work |
+
+The new sentences are drafts on the OD-W6-12 list. Tests: `status.test.ts` ("the next step is always said ..."), `ho-013-payment-live.spec.ts`.
+
+## 15. The pages of the work lead to the payment (2026-12-30)
+
+Found by walking the journey on a phone: once the technician confirmed the work and its price, nothing told the homeowner that a card is asked for. The request's page showed the same quiet link "Payment for this work" before and after. After an approved change, its page had no way to the new total.
+
+| # | Decision | Rejected |
+| --- | --- | --- |
+| PA-1 | The request's page and the page of a change say what the payment page waits for, with the way there: a card, another card, a new total, a hold that ran out. Only what the server's reads state; nothing is worked out from amounts (`loadPaymentAsk`) | A line in "What happens next": the work does not wait for a card, so it is no step of it |
+| PA-2 | One read more for each refresh of these pages (`getPaymentStatus`), two while no card is authorized (the confirmed price must exist). ONE, of the status only, when the page of ended work opens: who may see the payment. None before the scope is confirmed (one where earlier work of the request exists), and where the payment wording is not shown | The payment page's own four or five reads |
+| PA-3 | A reader whom the server refuses sees neither the card nor the link, in any state of the work and after it ended, and is not asked for again. One line says who can pay (`NOT_THE_PAYER`; the server's rule is the request's creator only). Until the scope is confirmed nobody sees a link, unless earlier work of the request exists. The payer keeps the link after the work ended: that page shows the charge | The link for everybody; the line on the payment page only |
+| PA-4 | A failed or unreadable read asks for nothing and keeps the plain link; the payment page says what went wrong | An error on the page of the work |
+| PA-5 | Nobody is asked again for a card that was given: not while the answer is awaited, held, charged, with a person, nor once the job ended and its hold is freed (`state` then reads `CREATED` again, so `hold_release` is read too). After a new approved price only the new total is spoken of | `state` alone |
+| PA-6 | Nothing says that the work waits for a card (OD-W6-03: it does not) | A stronger sentence |
+
+This changes D-1 ("it reads nothing") for the time from the confirmed scope on. No contract, route, permission or migration changes. The new sentences are drafts on the OD-W6-12 list. Tests: `load.test.ts`, `payment-ask.test.tsx`, `ho-013-payment-live.spec.ts`.
+
+## 16. No card is asked for where the server takes none (2026-12-30)
+
+Commerce refuses a card for a work order that was cancelled or closed, and while a change waits for the homeowner (`approvedPriceFrom`). The page offered one all the same in two cases that the routes of today reach, both shown on the real server:
+
+- **The work was cancelled and its request still counts as active.** The homeowner declines a change, the technician ends the work, a person confirms it: the work order is `CANCELLED`, the request stays `SCHEDULED`.
+- **A change waits for the answer and no card was given yet.**
+
+`CLOSED` with an active request is not reached today: no route runs `closeWorkOrder`. The same rule covers it.
+
+The page says why (`noCardWhy`, `NO_CARD_COPY`) and leads to the change; the pages of the work ask for nothing. The sentences are drafts on the OD-W6-12 list. Tests: `status.test.ts`, `load.test.ts`, `ho-013-payment-live.spec.ts`.
+
+**A page left open follows the news, both ways.** Without a card form it reads every minute and offers the card once the change was answered elsewhere. If it learns of a waiting change, or of the end of the work, while the card form is open or an entered card waits to be sent, the form closes for good and the reason takes its place and its focus: the change may bring another price, so the card is entered anew. Tests: `ho-013-payment-states.spec.ts`, the three "a change ..." cases.

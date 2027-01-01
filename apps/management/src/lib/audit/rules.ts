@@ -1,3 +1,4 @@
+import { instantOfLocal, localTimeProblem } from '@fixora/staff-shell';
 import type { AuditEventListResponse } from '@fixora/api-client';
 
 /**
@@ -47,6 +48,10 @@ export const NO_FILTER: AuditFilter = Object.freeze({
   before: '',
 });
 
+/** Nothing is filtered: a cleared form sends the same four empty fields as `NO_FILTER`. */
+export const isUnfiltered = (filter: AuditFilter): boolean =>
+  filter.area === '' && filter.actorId === '' && filter.from === '' && filter.before === '';
+
 /** The filter as typed: the window in the browser's local time (`datetime-local`). */
 export interface AuditFilterDraft {
   readonly area: AuditArea;
@@ -56,28 +61,8 @@ export interface AuditFilterDraft {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const LOCAL = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?$/;
 
 export const isUuid = (value: string): boolean => UUID.test(value);
-
-/** A `datetime-local` value as an instant, or undefined when it names no real moment. */
-export function instantOf(local: string): string | undefined {
-  if (!LOCAL.test(local)) return undefined;
-  const date = new Date(local);
-  if (!Number.isFinite(date.getTime())) return undefined;
-  // a date that rolls over (30 February, 24:00) is refused, not moved to another day
-  const [year, month, day, hour, minute] = local.split(/[-T:]/).map(Number);
-  if (
-    date.getFullYear() !== year ||
-    date.getMonth() + 1 !== month ||
-    date.getDate() !== day ||
-    date.getHours() !== hour ||
-    date.getMinutes() !== minute
-  ) {
-    return undefined;
-  }
-  return date.toISOString();
-}
 
 export type AuditFilterField = 'actorId' | 'fromLocal' | 'beforeLocal';
 
@@ -88,10 +73,12 @@ export function filterProblems(draft: AuditFilterDraft): Partial<Record<AuditFil
   if (actor !== '' && !isUuid(actor)) {
     problems.actorId = 'An account identifier has the form 8-4-4-4-12 hexadecimal characters.';
   }
-  const from = draft.fromLocal === '' ? '' : instantOf(draft.fromLocal);
-  const before = draft.beforeLocal === '' ? '' : instantOf(draft.beforeLocal);
-  if (from === undefined) problems.fromLocal = 'Give a real date and time.';
-  if (before === undefined) problems.beforeLocal = 'Give a real date and time.';
+  const from = draft.fromLocal === '' ? '' : instantOfLocal(draft.fromLocal);
+  const before = draft.beforeLocal === '' ? '' : instantOfLocal(draft.beforeLocal);
+  if (from === undefined)
+    problems.fromLocal = localTimeProblem(draft.fromLocal, 'Give a real date and time.');
+  if (before === undefined)
+    problems.beforeLocal = localTimeProblem(draft.beforeLocal, 'Give a real date and time.');
   if (
     from !== undefined &&
     before !== undefined &&
@@ -110,8 +97,8 @@ export function filterOf(draft: AuditFilterDraft): AuditFilter | undefined {
   return Object.freeze({
     area: draft.area,
     actorId: draft.actorId.trim().toLowerCase(),
-    from: draft.fromLocal === '' ? '' : (instantOf(draft.fromLocal) ?? ''),
-    before: draft.beforeLocal === '' ? '' : (instantOf(draft.beforeLocal) ?? ''),
+    from: draft.fromLocal === '' ? '' : (instantOfLocal(draft.fromLocal) ?? ''),
+    before: draft.beforeLocal === '' ? '' : (instantOfLocal(draft.beforeLocal) ?? ''),
   });
 }
 

@@ -54,8 +54,25 @@ const open = (n: number) => `/ops/ai-review/${reviewId(n)}`;
 const refusal = (page: Page): Locator => page.locator('[data-refusal]');
 const press = (scope: Locator, name: string | RegExp) => scope.getByRole('button', { name });
 
-async function confirm(page: Page, id: string, title: string): Promise<void> {
-  await press(panel(page, id), 'Review and confirm').click();
+/** The words of the button that shows what an action does, each its own. */
+const REVIEW = {
+  start: 'Review and confirm: Start review',
+  'take-over': 'Review and confirm: Take over from a reviewer who may not review this case',
+  conclude: 'Review the result',
+  'send-back': 'Send back to the household',
+  'safety-close': 'Close the case for safety',
+  complete: 'Complete the review',
+} as const;
+
+/** Opens the line that folds an action away, as a person does. */
+async function unfold(page: Page, line: string): Promise<void> {
+  await page.locator('details:not([open]) > summary', { hasText: line }).click();
+}
+const MORE_EVIDENCE = 'Not enough evidence? Ask the household for more';
+const CLOSE_INSTEAD = 'Close the case instead';
+
+async function confirm(page: Page, id: keyof typeof REVIEW, title: string): Promise<void> {
+  await press(panel(page, id), REVIEW[id]).click();
   await expect(page.getByTestId(`${id}-statement`)).toBeVisible();
   await press(panel(page, id), `Confirm: ${title}`).click();
 }
@@ -101,7 +118,8 @@ test('queue: the lists the server returned, who started each, and rule R-1 on th
   ];
   const world = await enter(page, rs);
   await expect(page.getByRole('heading', { name: 'AI review', exact: true })).toBeVisible();
-  await expect(page.getByTestId('r1-notice')).toContainText('do not use this with real data');
+  // the test version is said at the sign-in and under "About this app", not on the page itself
+  await expect(page.getByTestId('r1-notice')).toBeHidden();
   const queue = page.locator('[data-section="queue"] tbody tr');
   await expect(queue).toHaveCount(3);
   await expect(queue.nth(0)).toContainText('No active safety policy (held for a person)');
@@ -258,15 +276,287 @@ test('AC-04 (FIX-OPSW-015): a video and an audio element play from the storage o
   noViolations(rs);
 });
 
+test('a case that leaves the review while a person looks at it: said once for the page, with the way on; axe', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  rs.reviews = [review(1, { hold_reasons: HELD_PERSON })];
+  // the answers to the safety questions are still being read when the case leaves
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/safety-answers', async (route) => {
+    if (route.request().method() === 'GET') await held;
+    await route.fallback();
+  });
+  await enter(page, rs, open(1));
+  await expect(panel(page, 'conclude')).toBeVisible();
+  rs.reviews = [];
+  const second = page.waitForResponse(
+    (r) => r.url().endsWith('/safety-answers') && r.request().method() === 'GET',
+  );
+  await page.getByRole('button', { name: 'Show evidence' }).click();
+  const said = page.locator('main [data-refusal="not_under_review"]');
+  await expect(said).toHaveCount(1);
+  await expect(said).toHaveAttribute('role', 'alert');
+  release();
+  await second;
+  await expect(said).toHaveCount(1);
+  await expect(page.locator('main').getByRole('alert')).toHaveCount(1);
+  // the parts of the page are gone without a word of their own, and nothing can be decided any more
+  await expect(page.locator('main [data-section]')).toHaveCount(0);
+  await expect(page.locator('main [data-action]')).toHaveCount(0);
+  await expect(page.getByTestId('not-in-queue')).toHaveCount(0);
+  await expect(page.getByTestId('typed-not-shown')).toHaveCount(0);
+  await axe(page);
+  const wayOn = page.getByTestId('left-review-way-on');
+  await expect(wayOn).toBeFocused();
+  await wayOn.press('Enter');
+  await expect(page.getByTestId('queue-empty')).toBeVisible();
+});
+
+/** The page cannot know whether typed text was sent or recorded, so it says neither. */
+async function claimsNothingOfTheText(page: Page): Promise<void> {
+  await expect(page.locator('main')).not.toContainText(/typed was not (sent|recorded)/);
+}
+
+/** Fills the result of review 1, confirms it, and lets the case leave while the answer is held back. */
+async function leaveWhileSending(page: Page, rs: ReviewStub) {
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  rs.reviews = [review(1, { hold_reasons: HELD_PERSON })];
+  await page.route('**/conclude-with-result', async (route) => {
+    if (route.request().method() === 'POST') await held;
+    await route.fallback();
+  });
+  const { stubs } = await enter(page, rs, open(1));
+  const form = panel(page, 'conclude');
+  await form.getByLabel('Recommendation code').fill('CODE_ONE');
+  await form.getByLabel('Trade the household can book').selectOption('PLUMBING');
+  await form.getByLabel(/Private note/).fill('my private note');
+  await press(form, REVIEW.conclude).click();
+  await press(form, 'Confirm: Write the result').click();
+  await expect(page.getByText('Sending.')).toBeVisible();
+  const kept = rs.reviews;
+  rs.leavesAtEvidence = true;
+  await page.getByRole('button', { name: 'Show evidence' }).click();
+  await expect(page.locator('main [data-refusal="not_under_review"]')).toHaveCount(1);
+  return { release, kept, stubs };
+}
+
+test('a result under way when the case leaves: the page waits for its answer, says when there is none, and the same can be sent again', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  const { release, kept } = await leaveWhileSending(page, rs);
+  const waiting = page.getByText('What you confirmed was sent. Waiting for the answer.');
+  await expect(waiting).toBeVisible();
+  await claimsNothingOfTheText(page);
+
+  // no answer: whether the result was recorded is not known, with a reference, also after a Refresh
+  rs.failNext = { match: /\/conclude-with-result$/, answer: unavailable, times: 3 };
+  release();
+  const answer = page.locator('main [data-refusal="unavailable"]');
+  await expect(answer).toContainText('its result is not known');
+  await expect(answer.getByTestId('support-reference')).toBeVisible();
+  await expect(page.locator('main [data-refusal="not_under_review"]')).toHaveCount(1);
+  // no form is on the page, so nothing is said of one
+  await expect(answer).not.toContainText(/is kept|send it again only|read the record/);
+  await claimsNothingOfTheText(page);
+  await axe(page);
+  const reads = queueReads(rs);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  // the list is read without the case before the case is put back below
+  await expect.poll(() => queueReads(rs)).toBeGreaterThan(reads);
+  await expect(page.getByTestId('not-in-queue')).toBeVisible();
+  await expect(answer).toBeVisible();
+  await claimsNothingOfTheText(page);
+
+  // the same request under the same key says what became of it
+  rs.reviews = kept;
+  let answerIt: () => void = () => undefined;
+  const again = new Promise<void>((resolve) => {
+    answerIt = resolve;
+  });
+  await page.route('**/conclude-with-result', async (route) => {
+    if (route.request().method() === 'POST') await again;
+    await route.fallback();
+  });
+  await page.getByRole('button', { name: 'Send the same again' }).press('Enter');
+  // the button is gone, and the focus is on the part that waits for the answer
+  await expect(waiting).toBeVisible();
+  await expect(page.getByTestId('last-step')).toBeFocused();
+  answerIt();
+  await expect(page.getByTestId('done')).toContainText('The result was recorded');
+  // the part that waited is gone, and the focus is on what became of it, not at the top of the page
+  await expect(page.getByRole('group', { name: 'The result was recorded' })).toBeFocused();
+  const sent = rs.requestsTo(/conclude-with-result$/);
+  expect(sent).toHaveLength(4);
+  expect(new Set(sent.map((r) => r.key)).size).toBe(1);
+  expect(new Set(sent.map((r) => JSON.stringify(r.body))).size).toBe(1);
+  noViolations(rs);
+});
+
+for (const [when, answered] of [
+  ['got no answer', true],
+  ['is still under way', false],
+] as const) {
+  test(`a result that ${when}, then the queue and the browser's Back: the page does not say that it was not sent`, async ({
+    page,
+  }) => {
+    expectConsoleErrors(REFUSED_STATUS);
+    const rs = new ReviewStub();
+    const { release } = await leaveWhileSending(page, rs);
+    if (answered) {
+      rs.failNext = { match: /\/conclude-with-result$/, answer: unavailable, times: 3 };
+      release();
+      await expect(page.locator('main [data-refusal="unavailable"]')).toBeVisible();
+    }
+    await page.getByTestId('left-review-way-on').click();
+    await expect(page.getByTestId('queue-empty')).toBeVisible();
+    await page.goBack();
+    await expect(page.getByTestId('not-in-queue')).toBeVisible();
+    await expect(page.getByTestId('typed-not-shown')).toBeVisible();
+    await claimsNothingOfTheText(page);
+    release();
+  });
+}
+
+test('a result whose first try got no answer and whose retries were too many: the page does not say that it was not recorded', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  const { release, stubs } = await leaveWhileSending(page, rs);
+  let tries = 0;
+  stubs.handler = (request) => {
+    if (request.method !== 'POST' || !request.path.endsWith('/conclude-with-result'))
+      return rs.handler(request);
+    tries += 1;
+    return tries === 1 ? unavailable : tooMany;
+  };
+  release();
+  const answer = page.locator('main [data-refusal="rate_limited"]');
+  await expect(answer).toBeVisible({ timeout: 20_000 });
+  await expect(answer).not.toContainText('is kept');
+  expect(tries).toBeGreaterThan(1);
+  await claimsNothingOfTheText(page);
+});
+
+test('two commands under way, and the last one is refused: the page does not say that the text was not recorded', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  rs.reviews = [review(1, { hold_reasons: HELD_PERSON })];
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let refuse: () => void = () => undefined;
+  const second = new Promise<void>((resolve) => {
+    refuse = resolve;
+  });
+  await page.route('**/conclude-with-result', async (route) => {
+    if (route.request().method() === 'POST') await held;
+    await route.fallback();
+  });
+  await page.route('**/complete', async (route) => {
+    if (route.request().method() === 'POST') await second;
+    await route.fallback();
+  });
+  await enter(page, rs, open(1));
+  const form = panel(page, 'conclude');
+  await form.getByLabel('Recommendation code').fill('CODE_ONE');
+  await form.getByLabel('Trade the household can book').selectOption('PLUMBING');
+  await confirm(page, 'conclude', 'Write the result');
+  await unfold(page, MORE_EVIDENCE);
+  await confirm(page, 'send-back', 'Send back for more evidence');
+  rs.leavesAtEvidence = true;
+  await page.getByRole('button', { name: 'Show evidence' }).click();
+  await expect(page.locator('main [data-refusal="not_under_review"]')).toHaveCount(1);
+  rs.failNext = { match: /\/complete$/, answer: unroutable };
+  refuse();
+  await expect(page.locator('main [data-refusal="return_unroutable"]')).toBeVisible();
+  const other = page.getByText('Something else you confirmed was sent too.');
+  await expect(other).toBeVisible();
+  await expect(page.getByTestId('typed-not-shown')).toBeVisible();
+  await claimsNothingOfTheText(page);
+  release();
+  await expect(other).toHaveCount(0);
+});
+
+test('a result that is recorded after the case left the page: the page says so', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  const { release, kept } = await leaveWhileSending(page, rs);
+  rs.reviews = kept;
+  release();
+  await expect(page.getByTestId('done')).toContainText('The result was recorded');
+});
+
+test('a case that leaves while something is typed: the page says that it is no longer shown', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  rs.reviews = [review(1, { hold_reasons: HELD_PERSON })];
+  await enter(page, rs, open(1));
+  await panel(page, 'conclude').getByLabel('Scope note for the household').fill('inspect the fan');
+  rs.leavesAtEvidence = true;
+  await page.getByRole('button', { name: 'Show evidence' }).click();
+  await expect(page.locator('main [data-refusal="not_under_review"]')).toHaveCount(1);
+  await expect(page.getByTestId('typed-not-shown')).toHaveText(
+    'What you typed is no longer shown here.',
+  );
+  await claimsNothingOfTheText(page);
+  expect(rs.requests.filter((r) => r.method === 'POST')).toHaveLength(0);
+});
+
 test('evidence refused once the case is no longer under review', async ({ page }) => {
   expectConsoleErrors(REFUSED_STATUS);
   const rs = new ReviewStub();
   rs.reviews = [review(1, { hold_reasons: HELD_PERSON })];
   await enter(page, rs, open(1));
   await expect(panel(page, 'conclude')).toBeVisible();
-  rs.reviews = [];
+  rs.leavesAtEvidence = true;
+  // the safety questions read again at any moment and may say the same, so the proof is the answer to
+  // the evidence itself; the page then says it once for all its parts
+  const evidence = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/evidence'));
   await page.getByRole('button', { name: 'Show evidence' }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'no longer under review' })).toBeVisible();
+  const answer = await evidence;
+  expect(answer.status()).toBe(409);
+  expect(await answer.json()).toMatchObject({ error: { code: 'DIAGNOSIS_CASE_NOT_UNDER_REVIEW' } });
+  await expect(page.locator('main').getByRole('alert')).toHaveCount(1);
+  await expect(page.locator('main').getByRole('alert')).toContainText('no longer under review');
+  await expect(page.locator('main img, main video, main audio')).toHaveCount(0);
+});
+
+test('Refresh after the case left the review reads the queue again, and shows the review when it is back', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  const held = review(1, { hold_reasons: HELD_PERSON });
+  rs.reviews = [held];
+  await enter(page, rs, open(1));
+  await expect(panel(page, 'conclude')).toBeVisible();
+  rs.leavesAtEvidence = true;
+  await page.getByRole('button', { name: 'Show evidence' }).click();
+  await expect(page.locator('main [data-refusal="not_under_review"]')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByTestId('not-in-queue')).toBeVisible();
+  await expect(page.locator('main [data-refusal]')).toHaveCount(0);
+  rs.reviews = [held];
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(panel(page, 'conclude')).toBeVisible();
 });
 
 test('a written result for a case held for a person: the exact request, then the review leaves the queue', async ({
@@ -287,12 +577,12 @@ test('a written result for a case held for a person: the exact request, then the
     'Plumbing',
     'No trade fits (the household cannot book)',
   ]);
-  await expect(press(form, 'Review and confirm')).toBeDisabled();
+  await expect(press(form, REVIEW.conclude)).toBeDisabled();
   await trade.selectOption('PLUMBING');
   await form.getByLabel('Scope note for the household').fill('inspect the blower');
   await form.getByLabel(/Private note/).fill('my private note');
   await axe(page);
-  await press(form, 'Review and confirm').click();
+  await press(form, REVIEW.conclude).click();
   // the statement is shown and the fields are locked while it is
   await expect(page.getByTestId('conclude-statement')).toContainText(
     'preliminary result that a person wrote',
@@ -336,6 +626,10 @@ test('the floor: no result is offered without a usable upload or while one is ar
   await expect(page.getByTestId('result-not-offered')).toContainText('an upload is still arriving');
   await expect(panel(page, 'conclude')).toHaveCount(0);
   await expect(page.getByTestId('arriving-count')).toHaveText('1');
+  // waiting is the way on here, so the send-back is not a button to press by mistake
+  await expect(panel(page, 'send-back')).toBeHidden();
+  await unfold(page, MORE_EVIDENCE);
+  await expect(panel(page, 'send-back')).toBeVisible();
   expect(rs.requestsTo(/conclude-with-result$/)).toHaveLength(0);
 });
 
@@ -353,7 +647,7 @@ test('conclude refusals keep the typed text; the same body reuses its key and an
   await form.getByLabel('Trade the household can book').selectOption('HVAC');
   const attempt = async (value: string): Promise<void> => {
     await code.fill(value);
-    await press(form, 'Review and confirm').click();
+    await press(form, REVIEW.conclude).click();
     await press(form, 'Confirm: Write the result').click();
   };
 
@@ -368,7 +662,7 @@ test('conclude refusals keep the typed text; the same body reuses its key and an
   await expect(code).toHaveValue('OTHER_CODE');
   await expect(refusal(page).getByTestId('support-reference')).toBeVisible();
   // the same body sent again is the same submission: the same key
-  await press(form, 'Review and confirm').click();
+  await press(form, REVIEW.conclude).click();
   await press(form, 'Confirm: Write the result').click();
   // the request reaches the stub through the app's server, so it is awaited, not assumed
   await expect.poll(() => rs.requestsTo(/conclude-with-result$/).length).toBe(4);
@@ -386,9 +680,47 @@ test('conclude refusals keep the typed text; the same body reuses its key and an
   await axe(page);
   // an approved code goes through
   await code.fill('APPROVED_CODE');
-  await press(form, 'Review and confirm').click();
+  await press(form, REVIEW.conclude).click();
   await press(form, 'Confirm: Write the result').click();
   await expect(page.getByTestId('done')).toBeVisible();
+  noViolations(rs);
+});
+
+test('the send-back is folded below the result, its button has its own words, and the result says what it waits for', async ({
+  page,
+}) => {
+  const rs = new ReviewStub();
+  rs.reviews = [review(1, { hold_reasons: HELD_PERSON })];
+  await enter(page, rs, open(1));
+  const form = panel(page, 'conclude');
+  const missing = page.getByTestId('conclude-missing');
+  await expect(press(form, REVIEW.conclude)).toBeDisabled();
+  await expect(press(form, REVIEW.conclude)).toHaveAccessibleDescription(
+    'To go on, fill in: the recommendation code and the trade the household can book.',
+  );
+  // the one other button that ends the review cannot be pressed before its line is opened
+  const actions = page.locator('[data-section="actions"]');
+  await expect(actions.getByRole('button')).toHaveText([REVIEW.conclude]);
+  await form.getByLabel('Recommendation code').fill('CODE_ONE');
+  await expect(missing).toHaveText('To go on, fill in: the trade the household can book.');
+  await form.getByLabel('Trade the household can book').selectOption('HVAC');
+  await expect(missing).toHaveCount(0);
+  await expect(press(form, REVIEW.conclude)).toBeEnabled();
+  await unfold(page, MORE_EVIDENCE);
+  await expect(actions.getByRole('button')).toHaveText([REVIEW.conclude, REVIEW['send-back']]);
+  await axe(page);
+  // a line that holds something typed is open when the review comes back
+  await panel(page, 'send-back')
+    .getByLabel(/Private note/)
+    .fill('begun');
+  await page.getByRole('link', { name: 'Back to the queue' }).click();
+  await page
+    .locator(`a[href="${open(1)}"]`)
+    .first()
+    .click();
+  await expect(panel(page, 'send-back').getByLabel(/Private note/)).toHaveValue('begun');
+  await expect(panel(page, 'send-back')).toBeVisible();
+  expect(rs.requestsTo(/\/(complete|conclude-with-result)$/)).toHaveLength(0);
   noViolations(rs);
 });
 
@@ -404,13 +736,13 @@ test('free text is refused for invited users: the scope refusal is shown and the
   await form.getByLabel('Recommendation code').fill('CODE_ONE');
   await form.getByLabel('Trade the household can book').selectOption('none');
   await form.getByLabel('Scope note for the household').fill('some words');
-  await press(form, 'Review and confirm').click();
+  await press(form, REVIEW.conclude).click();
   await press(form, 'Confirm: Write the result').click();
   await expect(refusal(page)).toContainText('Free text for the household is not accepted here');
   await expect(form.getByLabel('Scope note for the household')).toHaveValue('some words');
   // removing it lets the approved code go through
   await form.getByLabel('Scope note for the household').fill('');
-  await press(form, 'Review and confirm').click();
+  await press(form, REVIEW.conclude).click();
   await press(form, 'Confirm: Write the result').click();
   await expect(page.getByTestId('done')).toBeVisible();
   expect(
@@ -429,15 +761,15 @@ test('a reviewer who may not read the trades types the code; an unknown one is r
   const form = panel(page, 'conclude');
   const trade = form.getByLabel(/^Trade the household can book/);
   await form.getByLabel('Recommendation code').fill('CODE_ONE');
-  await expect(press(form, 'Review and confirm')).toBeDisabled();
+  await expect(press(form, REVIEW.conclude)).toBeDisabled();
   await trade.fill('ROOFING');
   await axe(page);
-  await press(form, 'Review and confirm').click();
+  await press(form, REVIEW.conclude).click();
   await press(form, 'Confirm: Write the result').click();
   await expect(refusal(page)).toContainText('Fixora does not know that trade');
   await expect(trade).toHaveValue('ROOFING');
   await form.getByLabel(/No trade fits/).check();
-  await press(form, 'Review and confirm').click();
+  await press(form, REVIEW.conclude).click();
   await expect(page.getByTestId('conclude-statement')).toContainText('cannot book');
   await press(form, 'Confirm: Write the result').click();
   await expect(page.getByTestId('done')).toBeVisible();
@@ -467,7 +799,7 @@ test('a refused case: the safety close is the only action, an unapproved referen
   await form.getByLabel('Guidance reference').fill('NOT_APPROVED');
   await form.getByLabel('Guidance version').fill('1');
   await axe(page);
-  await press(form, 'Review and confirm').click();
+  await press(form, REVIEW['safety-close']).click();
   await expect(page.getByTestId('safety-close-statement')).toContainText(
     'The household receives no result',
   );
@@ -475,7 +807,7 @@ test('a refused case: the safety close is the only action, an unapproved referen
   await expect(refusal(page)).toContainText('not on the approved list');
   await expect(form.getByLabel('Guidance reference')).toHaveValue('NOT_APPROVED');
   await form.getByLabel('Guidance reference').fill('GUIDE_ONE');
-  await press(form, 'Review and confirm').click();
+  await press(form, REVIEW['safety-close']).click();
   await press(form, 'Confirm: Close with safety guidance').click();
   await expect(page.getByTestId('done')).toContainText('The case is closed');
   const sent = rs.requestsTo(/close-with-safety-guidance$/);
@@ -504,20 +836,84 @@ test('send back for more evidence: the request, and the server refusing it at it
     review(2, { hold_reasons: HELD_PERSON, returns: 2 }),
   ];
   await enter(page, rs, open(1));
-  await expect(panel(page, 'send-back')).toContainText('Sent back 0 time(s) already');
+  await expect(panel(page, 'send-back')).toContainText('It has not been sent back yet.');
+  await unfold(page, MORE_EVIDENCE);
   await confirm(page, 'send-back', 'Send back for more evidence');
   await expect(page.getByTestId('done')).toContainText('sent back for more evidence');
   const first = rs.requestsTo(/\/complete$/);
   expect(first[0]?.body).toEqual({ expected_version: 7, outcome: 'MORE_EVIDENCE_REQUIRED' });
   await page.goto(open(2));
-  await expect(panel(page, 'send-back')).toContainText('Sent back 2 time(s) already');
+  await expect(panel(page, 'send-back')).toContainText('It has been sent back 2 times already.');
   const form = panel(page, 'send-back');
+  await unfold(page, MORE_EVIDENCE);
   await form.getByLabel(/Private note/).fill('kept note');
-  await press(form, 'Review and confirm').click();
+  await press(form, REVIEW['send-back']).click();
   await press(form, 'Confirm: Send back for more evidence').click();
   await expect(refusal(page)).toContainText('cannot go back for more evidence');
   await expect(form.getByLabel(/Private note/)).toHaveValue('kept note');
   await axe(page);
+  noViolations(rs);
+});
+
+for (const [name, before, after] of [
+  ['an upload became usable', { hold_reasons: HELD_PERSON, usable: 0 }, { usable: 1 }],
+  ['the case was held for a person', {}, { hold_reasons: HELD_PERSON }],
+] as const) {
+  test(`a send-back refused because ${name}: its line stays open, and the focus returns to its button`, async ({
+    page,
+  }) => {
+    expectConsoleErrors(REFUSED_STATUS);
+    const rs = new ReviewStub();
+    rs.reviews = [review(1, before)];
+    const { stubs } = await enter(page, rs, open(1));
+    const form = panel(page, 'send-back');
+    await expect(form).toHaveCount(1);
+    if (!(await form.isVisible())) await unfold(page, MORE_EVIDENCE);
+    stubs.handler = (request) => {
+      const current = rs.find(1);
+      if (request.method === 'POST' && current?.case_version === 7)
+        Object.assign(current, after, { case_version: 8 });
+      const answer = rs.handler(request);
+      return answer === undefined ? answer : { ...answer, delayMs: 300 };
+    };
+    await press(form, REVIEW['send-back']).focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await expect(refusal(page)).toBeVisible();
+    await expect(panel(page, 'conclude')).toBeVisible();
+    await expect(press(form, REVIEW['send-back'])).toBeEnabled();
+    await expect(press(form, REVIEW['send-back'])).toBeFocused();
+  });
+}
+
+test('a send-back that needed the code: its line is open again after the code, with nothing typed in it', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  rs.reviews = [review(1, { hold_reasons: HELD_PERSON })];
+  await enter(page, rs, open(1));
+  await unfold(page, MORE_EVIDENCE);
+  rs.failNext = {
+    match: /\/complete$/,
+    answer: {
+      status: 403,
+      body: {
+        error: {
+          code: 'AUTH_MULTI_FACTOR_REQUIRED',
+          message: 'SERVER PROSE',
+          retryable: false,
+          details: {},
+        },
+      },
+    },
+  };
+  await confirm(page, 'send-back', 'Send back for more evidence');
+  await page.getByRole('button', { name: 'Enter the code' }).click();
+  await expect(press(panel(page, 'send-back'), REVIEW['send-back'])).toBeFocused();
+  await confirm(page, 'send-back', 'Send back for more evidence');
+  await expect(page.getByTestId('done')).toContainText('sent back for more evidence');
   noViolations(rs);
 });
 
@@ -555,7 +951,7 @@ test('another reviewer sees the review read only; losing it between the read and
   const form = panel(page, 'conclude');
   await form.getByLabel('Recommendation code').fill('CODE_ONE');
   await form.getByLabel('Trade the household can book').selectOption('PLUMBING');
-  await press(form, 'Review and confirm').click();
+  await press(form, REVIEW.conclude).click();
   rs.steal(2);
   await press(form, 'Confirm: Write the result').click();
   await expect(
@@ -614,6 +1010,28 @@ test('a safety close refused for the reviewer sends them to another reviewer at 
   await axe(page);
 });
 
+test('a version conflict whose new read fails: the page does not say that it was read again', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  rs.reviews = [review(1, { escalation: true })];
+  await enter(page, rs, open(1));
+  const form = panel(page, 'safety-close');
+  await form.getByLabel('Guidance reference').fill('GUIDE_ONE');
+  await form.getByLabel('Guidance version').fill('1');
+  const current = rs.find(1);
+  if (current !== undefined) current.case_version = 9;
+  await press(form, REVIEW['safety-close']).click();
+  rs.failNext = { match: /\/manage\/diagnostic-reviews$/, answer: unavailable };
+  await press(form, 'Confirm: Close with safety guidance').click();
+  const said = page.locator('[data-refusal="conflict"]');
+  await expect(said).toContainText('could not be read again just now');
+  await expect(said).not.toContainText('was read again');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(said).toContainText('was read again');
+});
+
 test('a version conflict reads the lists again, keeps the text and sends the new version under a new key', async ({
   page,
 }) => {
@@ -624,7 +1042,7 @@ test('a version conflict reads the lists again, keeps the text and sends the new
   const form = panel(page, 'safety-close');
   await form.getByLabel('Guidance reference').fill('GUIDE_ONE');
   await form.getByLabel('Guidance version').fill('1');
-  await press(form, 'Review and confirm').click();
+  await press(form, REVIEW['safety-close']).click();
   const reads = rs.requestsTo(/^GET \/api\/v1\/manage\/diagnostic-reviews$/).length;
   const current = rs.find(1);
   if (current !== undefined) current.case_version = 9;
@@ -634,7 +1052,7 @@ test('a version conflict reads the lists again, keeps the text and sends the new
   await expect
     .poll(() => rs.requestsTo(/^GET \/api\/v1\/manage\/diagnostic-reviews$/).length)
     .toBeGreaterThan(reads);
-  await press(form, 'Review and confirm').click();
+  await press(form, REVIEW['safety-close']).click();
   await press(form, 'Confirm: Close with safety guidance').click();
   await expect(page.getByTestId('done')).toBeVisible();
   const sent = rs.requestsTo(/close-with-safety-guidance$/);
@@ -665,14 +1083,14 @@ test('M-2: typed text survives a 503 on tab focus, and the actions come back wit
   // the shell, the page and the text are still there; the action is off
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
   await expect(form.getByLabel(/Private note/)).toHaveValue('a note typed before the outage');
-  await expect(press(form, 'Review and confirm')).toBeDisabled();
+  await expect(press(form, REVIEW.complete)).toBeDisabled();
   await axe(page);
   // the server answers again on the next focus
   stubs.me = good;
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(page.getByTestId('degraded')).toHaveCount(0);
   await expect(form.getByLabel(/Private note/)).toHaveValue('a note typed before the outage');
-  await expect(press(form, 'Review and confirm')).toBeEnabled();
+  await expect(press(form, REVIEW.complete)).toBeEnabled();
   // a refusal of the person is not kept: the shell goes
   stubs.me = {
     status: 403,
@@ -821,6 +1239,21 @@ const unavailable = {
     error: { code: 'AUTH_AUTHORIZER_UNAVAILABLE', message: 'x', retryable: true, details: {} },
   },
 } as const;
+const tooMany = {
+  status: 429,
+  body: { error: { code: 'RATE_LIMITED', message: 'x', retryable: true, details: {} } },
+} as const;
+const unroutable = {
+  status: 409,
+  body: {
+    error: {
+      code: 'DIAGNOSIS_REVIEW_OUTCOME_UNROUTABLE',
+      message: 'x',
+      retryable: false,
+      details: {},
+    },
+  },
+} as const;
 const mfa = {
   status: 401,
   body: {
@@ -846,7 +1279,13 @@ test('M1: with nothing usable the safety close is offered beside the send-back, 
   ];
   await enter(page, rs, open(1));
   await expect(panel(page, 'send-back')).toBeVisible();
+  await expect(panel(page, 'safety-close')).toBeHidden();
+  await unfold(page, CLOSE_INSTEAD);
   await expect(panel(page, 'safety-close')).toBeVisible();
+  // the way on is drawn as a button to press, the other end of the case is not
+  const colour = (id: keyof typeof REVIEW) =>
+    press(panel(page, id), REVIEW[id]).evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(await colour('send-back')).not.toBe(await colour('safety-close'));
   await expect(panel(page, 'conclude')).toHaveCount(0);
   await expect(page.getByTestId('result-not-offered')).toContainText(
     'Fixora refuses it once its limit is reached',
@@ -855,7 +1294,7 @@ test('M1: with nothing usable the safety close is offered beside the send-back, 
   const form = panel(page, 'safety-close');
   await form.getByLabel('Guidance reference').fill('GUIDE_ONE');
   await form.getByLabel('Guidance version').fill('1');
-  await press(form, 'Review and confirm').click();
+  await press(form, REVIEW['safety-close']).click();
   const statement = page.getByTestId('safety-close-statement');
   await expect(statement).toContainText('held for a person; it was not refused');
   await expect(statement).toContainText('safety-stop notice');
@@ -941,12 +1380,12 @@ test('a failed re-read keeps the lists, says so, switches the actions off and co
   await focus(page);
   await expect(refusal(page)).toContainText('Fixora is temporarily unavailable');
   await expect(form.getByLabel(/Private note/)).toHaveValue('kept through a failed re-read');
-  await expect(press(form, 'Review and confirm')).toBeDisabled();
+  await expect(press(form, REVIEW.complete)).toBeDisabled();
   await expect(form).toContainText('The list could not be read again');
   await axe(page);
   await page.getByRole('button', { name: 'Refresh' }).click();
   await expect(refusal(page)).toHaveCount(0);
-  await expect(press(form, 'Review and confirm')).toBeEnabled();
+  await expect(press(form, REVIEW.complete)).toBeEnabled();
   await expect(form.getByLabel(/Private note/)).toHaveValue('kept through a failed re-read');
 });
 
@@ -1013,7 +1452,7 @@ test('a command that meets a 503, a 429 or a deadline keeps the text and reuses 
   await form.getByLabel(/Private note/).fill('a note for a flaky server');
   // 503 on all three attempts of the runner: the refusal, the same key each time, the text kept
   rs.failNext = { match: /\/complete$/, answer: unavailable, times: 3 };
-  await press(form, 'Review and confirm').click();
+  await press(form, REVIEW.complete).click();
   await press(form, 'Confirm: Complete as result ready').click();
   await expect(refusal(page)).toContainText('Fixora is temporarily unavailable');
   await expect(refusal(page)).toContainText('read the record again first');
@@ -1022,7 +1461,7 @@ test('a command that meets a 503, a 429 or a deadline keeps the text and reuses 
   expect(attempts).toHaveLength(3);
   expect(new Set(attempts.map((r) => r.key)).size).toBe(1);
   // pressing again is the same submission: the same key, and now it goes through
-  await press(form, 'Review and confirm').click();
+  await press(form, REVIEW.complete).click();
   await press(form, 'Confirm: Complete as result ready').click();
   await expect(page.getByTestId('done')).toBeVisible();
   const all = rs.requestsTo(/\/complete$/);
@@ -1040,7 +1479,7 @@ test('a command that meets a 503, a 429 or a deadline keeps the text and reuses 
     },
   };
   const form2 = panel(page, 'complete');
-  await press(form2, 'Review and confirm').click();
+  await press(form2, REVIEW.complete).click();
   await press(form2, 'Confirm: Complete as result ready').click();
   await expect(page.getByTestId('done')).toBeVisible();
   const limited = rs.requestsTo(/\/complete$/).slice(4);
@@ -1059,7 +1498,7 @@ test('a command that meets a 503, a 429 or a deadline keeps the text and reuses 
   };
   const form3 = panel(page, 'complete');
   await form3.getByLabel(/Private note/).fill('kept after a deadline');
-  await press(form3, 'Review and confirm').click();
+  await press(form3, REVIEW.complete).click();
   await press(form3, 'Confirm: Complete as result ready').click();
   await expect(refusal(page)).toContainText('This is taking too long');
   await expect(form3.getByLabel(/Private note/)).toHaveValue('kept after a deadline');
@@ -1081,7 +1520,7 @@ test('G-CMD-RETRY-PERSON-1: a 503, then a sign-out and a sign-in during the wait
     answer: { status: 503, headers: { 'retry-after': '6' }, body: unavailable.body },
   };
   const form = panel(page, 'complete');
-  await press(form, 'Review and confirm').click();
+  await press(form, REVIEW.complete).click();
   await press(form, 'Confirm: Complete as result ready').click();
   await expect.poll(() => rs.requestsTo(/\/complete$/).length).toBe(1);
   const startedAt = Date.now();

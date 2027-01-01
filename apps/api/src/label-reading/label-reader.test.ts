@@ -238,6 +238,13 @@ const ON = {
   LABEL_READING_RATE_LIMIT: '7',
   LABEL_READING_RATE_WINDOW_MS: '60000',
 };
+/** The day's limits, as somebody who decided them would set them. */
+const DAY = {
+  LABEL_READING_PERSON_DAILY_LIMIT: '2',
+  LABEL_READING_HOME_DAILY_LIMIT: '3',
+  LABEL_READING_DAILY_LIMIT: '6',
+  LABEL_READING_DAILY_SPEND_LIMIT_MICRO_USD: '500000',
+};
 const REDIS = { REDIS_URL: 'redis://127.0.0.1:1/0' };
 
 function start(
@@ -290,7 +297,58 @@ describe('label reading is off until all of it is configured', () => {
   });
 
   test('production refuses a provider until its signed terms are recorded (OD-W2-09)', () => {
-    expect(refused({ ...ON, ...REDIS }, 'production')).toEqual(['LABEL_READING_PROVIDER']);
+    expect(refused({ ...ON, ...REDIS, ...DAY }, 'production')).toEqual(['LABEL_READING_PROVIDER']);
+  });
+
+  test("the day's limits: a low placeholder that says so outside production, and each one required in production (D-47)", () => {
+    const placeholder = start({ ...ON, ...REDIS });
+    expect(placeholder?.placeholderLimits).toBe(true);
+    expect(placeholder?.composition).toMatchObject({
+      dailyReadLimit: 25,
+      dailySpendLimitMicroUsd: 1_000_000,
+    });
+    const decided = start({ ...ON, ...REDIS, ...DAY });
+    expect(decided?.placeholderLimits).toBe(false);
+    expect(decided?.composition).toMatchObject({
+      dailyReadLimit: 6,
+      dailySpendLimitMicroUsd: 500_000,
+    });
+    for (const key of Object.keys(DAY)) {
+      expect(start({ ...ON, ...REDIS, ...DAY, [key]: '' })?.placeholderLimits, key).toBe(true);
+      expect(refused({ ...ON, ...REDIS, ...DAY, [key]: '' }, 'production'), key).toEqual(
+        [key, 'LABEL_READING_PROVIDER'].sort(),
+      );
+      expect(refused({ ...ON, ...REDIS, ...DAY, [key]: '0' }), key).toEqual([key]);
+    }
+  });
+
+  test('a spend limit that one call does not fit into is refused at the start: every read would be', () => {
+    const DAY_SPEND = 'LABEL_READING_DAILY_SPEND_LIMIT_MICRO_USD';
+    const MONTH_SPEND = 'LABEL_READING_MONTHLY_SPEND_LIMIT_MICRO_USD';
+    for (const key of [DAY_SPEND, MONTH_SPEND]) {
+      expect(refused({ ...ON, ...REDIS, [key]: '70399' }), key).toEqual([key]);
+      expect(start({ ...ON, ...REDIS, [key]: '70400' }), key).toBeDefined();
+    }
+    expect(refused({ ...ON, ...REDIS, [DAY_SPEND]: '1', [MONTH_SPEND]: '1' })).toEqual([
+      DAY_SPEND,
+      MONTH_SPEND,
+    ]);
+  });
+
+  test('one person’s day has to be smaller than the day of everybody, placeholders included', () => {
+    const PERSON = 'LABEL_READING_PERSON_DAILY_LIMIT';
+    const ALL = 'LABEL_READING_DAILY_LIMIT';
+    for (const [person, all] of [
+      ['6', '6'],
+      ['7', '6'],
+      ['25', ''],
+      ['', '5'],
+    ]) {
+      expect(refused({ ...ON, ...REDIS, [PERSON]: person ?? '', [ALL]: all ?? '' })).toEqual([
+        PERSON,
+      ]);
+    }
+    expect(start({ ...ON, ...REDIS, [PERSON]: '5', [ALL]: '6' })).toBeDefined();
   });
 
   test('the measured values can be lowered by configuration, never raised past the safe maximum', () => {

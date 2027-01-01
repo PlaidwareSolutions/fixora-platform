@@ -1,6 +1,7 @@
 import { type Page, expect } from '@playwright/test';
 
 import { signInWithEmailCode, stub, test } from '../fixtures';
+import { AGENT_ID, CaseStub } from '../case-stub';
 import { SCREENS } from '../screens';
 
 /**
@@ -10,11 +11,11 @@ import { SCREENS } from '../screens';
 
 const WIDTHS = [1440, 1024, 390] as const;
 
-async function open(page: Page, name: string): Promise<void> {
+async function open(page: Page, name: string, cs?: CaseStub): Promise<void> {
   const row = SCREENS.find((screen) => screen.page === name);
   if (row === undefined) throw new Error(`no screen ${name}`);
   const stubs = await stub(page, row.me);
-  stubs.handler = row.handler();
+  stubs.handler = cs?.handler ?? row.handler();
   await page.goto(row.path);
   await signInWithEmailCode(page);
   await expect(page.locator(row.ready).first()).toBeVisible();
@@ -22,7 +23,10 @@ async function open(page: Page, name: string): Promise<void> {
 
 /** The step is one box: an inline one is drawn once for each line, over the line before. */
 async function expectOneBox(page: Page, button: string): Promise<void> {
-  await page.getByRole('button', { name: button, exact: true }).first().click();
+  await page
+    .getByRole('button', { name: new RegExp(`^${button}: case `) })
+    .first()
+    .click();
   const step = page.getByRole('group', { name: `Confirm: ${button}` });
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 900 });
@@ -64,8 +68,24 @@ test('a request: its candidates and work orders before the actions', async ({ pa
 });
 
 test('a case: its escalations and notes before the actions', async ({ page }) => {
-  await open(page, '/ops/cases/[caseId]');
+  const cs = new CaseStub();
+  cs.state = 'ESCALATED';
+  cs.escalations.push({
+    id: '71000000-0000-4000-8000-000000000001',
+    escalated_by_user_id: AGENT_ID,
+    reason_code: 'CUSTOMER_COMPLAINT',
+    escalated_at: '2026-12-01T10:02:00.000Z',
+  });
+  await open(page, '/ops/cases/[caseId]', cs);
   await expectBefore(page, ['escalations', 'notes'], 'case-actions');
+});
+
+test('a case that was not escalated says so in its facts, without an empty section', async ({
+  page,
+}) => {
+  await open(page, '/ops/cases/[caseId]');
+  await expect(page.locator('dt', { hasText: /^Escalated$/ })).toBeVisible();
+  await expect(page.locator('[data-section="escalations"]')).toHaveCount(0);
 });
 
 test('an AI review says openly what the reviewer is not shown', async ({ page }) => {
@@ -75,7 +95,7 @@ test('an AI review says openly what the reviewer is not shown', async ({ page })
       'The model output and the property context are not available to a reviewer yet.',
     ),
   ).toBeVisible();
-  await expect(page.getByText('the wording is not final')).toBeVisible();
+  await expect(page.getByText('are not available to a reviewer yet')).toBeVisible();
 });
 
 test('the confirm step of Send to review is one box', async ({ page }) => {

@@ -57,6 +57,8 @@ const technician = (id: string, status: string) => ({
   id,
   contractor_id: ORG,
   status,
+  created_at: '2026-10-28T18:00:00.000Z',
+  profile_started_at: '2026-10-30T18:00:00.000Z',
   status_changed_at: '2026-11-02T10:00:00.000Z',
   version: 2,
   service_profile_approved: status === 'ACTIVE',
@@ -89,6 +91,17 @@ function dispatch(path: string, refused: boolean): { status: number; body: unkno
           role_keys: ['contractor_admin'],
         },
       ],
+    });
+  }
+  // FIX-MGMT-008 Part 2: the example support contact, so the support page is on screen with one
+  if (path === '/support-contact') {
+    return ok({
+      support_contact: {
+        phone: '+12025550142',
+        email: 'support@fixora.example',
+        hours: 'Monday to Friday, 8 am to 6 pm Central',
+        placeholder: true,
+      },
     });
   }
   if (path === `/contractors/${ORG}`) {
@@ -164,8 +177,41 @@ function dispatch(path: string, refused: boolean): { status: number; body: unkno
       },
     });
   }
+  // FIX-CON-013: the state with the most on the card
+  if (path === `/contractors/${ORG}/payment-setup`) {
+    return ok({
+      contractor_id: ORG,
+      state: 'DETAILS_NEEDED',
+      provider_answered_at: '2026-12-01T13:00:00.000Z',
+      next_step: 'ADDRESS',
+    });
+  }
+  // FIX-CON-013 Part 3: one unread notice of the company and one that is not about it
+  if (path === '/notifications/unread-count') return ok({ unread_count: 2 });
+  if (path === '/notifications') {
+    const notice = (n: number, type: string, record: string, body: string) => ({
+      id: `44444444-4444-4444-8444-10000000000${String(n)}`,
+      notification_type: type,
+      message_class: 'TRANSACTIONAL',
+      topic: 'account_notices',
+      related_record: { type: record, id: ORG },
+      subject: 'An update from Fixora',
+      body,
+      created_at: '2026-12-01T12:59:00.000Z',
+      delivered_at: '2026-12-01T13:00:00.000Z',
+      read_at: null,
+      version: 3,
+    });
+    return ok({
+      notifications: [
+        notice(1, 'PAYEE_SETUP_REQUESTED', 'ORGANIZATION', 'Somebody asked about your company.'),
+        notice(2, 'APPOINTMENT_SCHEDULED', 'APPOINTMENT', 'Your visit is booked.'),
+      ],
+      next_after: '44444444-4444-4444-8444-100000000002',
+    });
+  }
   // FIX-CON-010: two payouts, so the table and the export are on screen
-  if (path === `/contractors/${ORG}/payouts`) {
+  if (path === `/contractors/${ORG}/payouts/v2`) {
     const row = (n: number, status: string) => ({
       payout_id: `44444444-4444-4444-8444-00000000000${String(n)}`,
       work_order_id: `66666666-6666-4666-8666-00000000000${String(n)}`,
@@ -179,6 +225,8 @@ function dispatch(path: string, refused: boolean): { status: number; body: unkno
       as_of: '2026-12-01T14:05:00.000Z',
       has_more: false,
       payouts: [row(1, 'HOLD'), row(2, 'PAID')],
+      unfinished_jobs: [],
+      pay_waiting: [],
     });
   }
   if (path === `/contractors/${ORG}/service-zone-options`) {
@@ -384,7 +432,17 @@ const SCREENS: readonly Screen[] = [
     signedIn: false,
     ready: heading(/./),
   },
-  { name: 'dashboard', path: '/dashboard', signedIn: true, ready: heading(/./) },
+  {
+    name: 'dashboard',
+    path: '/dashboard',
+    signedIn: true,
+    ready: async (page) => {
+      await heading(/./)(page);
+      await expect(page.getByTestId('to-do')).not.toHaveAttribute('data-phase', 'loading');
+    },
+    // the license that was not accepted and the technician who is not active yet
+    marker: { selector: '[data-testid="to-do-item"]', min: 2 },
+  },
   { name: 'profile', path: '/profile', signedIn: true, ready: heading(/./) },
   { name: 'team', path: '/team', signedIn: true, ready: heading(/./) },
   {
@@ -398,7 +456,7 @@ const SCREENS: readonly Screen[] = [
     name: 'technician detail',
     path: `/technicians/${T1}`,
     signedIn: true,
-    ready: heading(/Technician/),
+    ready: heading(/^Profile started /),
     marker: { selector: '[data-testid="eligibility"]', min: 1 },
   },
   { name: 'invite technician', path: '/technicians/invite', signedIn: true, ready: heading(/./) },
@@ -413,6 +471,7 @@ const SCREENS: readonly Screen[] = [
     marker: { selector: 'ul[aria-label="Credentials"] > li', min: 2 },
   },
   { name: 'insurance', path: '/insurance', signedIn: true, ready: heading(/./) },
+  { name: 'support', path: '/support', signedIn: true, ready: heading('Support') },
   {
     name: 'job report',
     path: '/jobs',
@@ -426,6 +485,13 @@ const SCREENS: readonly Screen[] = [
     signedIn: true,
     ready: heading('Payouts'),
     marker: { selector: '[data-testid="payout-row"]', min: 2 },
+  },
+  {
+    name: 'notifications',
+    path: '/notifications',
+    signedIn: true,
+    ready: heading('Notifications'),
+    marker: { selector: '[data-testid="notification"]', min: 2 },
   },
 ];
 

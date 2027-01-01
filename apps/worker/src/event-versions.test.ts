@@ -119,10 +119,19 @@ describe('G-COM-004-9: Operations lists the RECONCILIATION_EXCEPTION_CREATED ver
   const valid = (payload: Record<string, unknown>) =>
     validateEvent(contracts, { ...example, payload }).ok;
 
-  test('version 2: an unmatched report never names a payment; any other kind may name one or none', () => {
-    const matched = ['PROVIDER_OUTCOME_UNKNOWN', 'PROVIDER_ANSWER_CONFLICT', 'DISPUTE_OPENED'];
+  test('version 2: an unmatched or unreadable report never names a payment; any other kind may name one or none', () => {
+    const matched = [
+      'PROVIDER_OUTCOME_UNKNOWN',
+      'PROVIDER_ANSWER_CONFLICT',
+      'DISPUTE_OPENED',
+      'CHARGED_JOB_ENDED',
+    ];
     const subjects = ['AUTHORIZATION', 'CAPTURE', 'REFUND', 'DISPUTE', 'PAYOUT'];
-    for (const kind of [...matched, ...subjects.map((s) => `UNMATCHED_${s}`)]) {
+    for (const kind of [
+      ...matched,
+      ...subjects.map((s) => `UNMATCHED_${s}`),
+      'UNREADABLE_PROVIDER_EVENT',
+    ]) {
       expect(valid({ ...withoutPayment, kind, payment_id: null }), kind).toBe(true);
       expect(valid({ ...withoutPayment, kind, payment_id: paymentId }), kind).toBe(
         matched.includes(kind),

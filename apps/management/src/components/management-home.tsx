@@ -1,8 +1,11 @@
 'use client';
 
+import { PageTitle } from '@fixora/staff-shell';
+
 import {
   AI_ROLLOUT_READ_PERMISSION,
   ANALYTICS_READ_PERMISSION,
+  BUSINESS_SETTING_READ_PERMISSION,
   CAMPAIGN_READ_PERMISSION,
   AUDIT_READ_PERMISSION,
   ECOSYSTEM_PARTNER_READ_PERMISSION,
@@ -40,6 +43,20 @@ const GROUPS = [
         title: 'Trades and skills',
         icon: 'tools',
         note: 'The kinds of work on offer',
+      },
+      {
+        permission: TRADE_MANAGE_PERMISSION,
+        href: '/manage/pricing',
+        title: 'Lowest job prices',
+        icon: 'wallet',
+        note: 'The least a job may cost, by trade',
+      },
+      {
+        permission: BUSINESS_SETTING_READ_PERMISSION,
+        href: '/manage/config',
+        title: 'Support contact',
+        icon: 'message',
+        note: 'How customers reach Fixora',
       },
     ],
   },
@@ -118,6 +135,7 @@ export function ManagementHome() {
     <>
       <div className="page-head">
         <div>
+          <PageTitle name="Home" />
           <h1>Management</h1>
           <p className="lead">Set how Fixora works: places, rules, people and features.</p>
         </div>

@@ -189,12 +189,16 @@ button.secondary {
    paragraph, list item or table cell), the disclosure summaries and the selects; buttons and inputs already have
    it above. `:only-child` ignores text nodes, so a link inside a sentence that is its paragraph's only
    element says so with `in-text` and flows and wraps like the words around it; `in-text-links.test.ts`
-   finds a link that forgets to (plan G-HO-020-6). */
+   finds a link that forgets to (plan G-HO-020-6). Links side by side at the foot of a page or in a row
+   of actions are stand-alone too. */
 header.shell a,
 p > a:only-child:where(:not(.in-text)),
 li > a:only-child:where(:not(.in-text)),
 th > a:only-child:where(:not(.in-text)),
-td > a:only-child:where(:not(.in-text)) {
+td > a:only-child:where(:not(.in-text)),
+dd > a:only-child:where(:not(.in-text)),
+.foot-links > a,
+.actions > a:where(:not(.button, .in-text)) {
   display: inline-flex;
   align-items: center;
   min-height: 44px;

@@ -22,11 +22,7 @@ import {
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import type {
-  ApprovedScopeView,
-  CommerceApplication,
-  PaymentCommandData,
-} from '../../contracts/application.js';
+import type { ApprovedScopeView, PaymentCommandData } from '../../contracts/application.js';
 import type { PaymentParties } from '../ports/ports.js';
 import {
   appRejection,
@@ -46,6 +42,7 @@ import {
   seedJob,
   seedProfile,
   usd,
+  type TestApplication as CommerceApplication,
 } from './application.test-support.js';
 import { COMMERCE_AGGREGATE_OPERATION_RETENTION, RETENTION_EXPIRY_ACTOR_ID } from './retention.js';
 
@@ -593,7 +590,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
       expect(view.reconciliation_items).toHaveLength(1);
     });
 
-    test('a staff READ still sends it again, as the next attempt, and the raise is applied', async () => {
+    test('a staff SEND_AGAIN still sends it again, as the next attempt, and the raise is applied', async () => {
       const job = seedJob(world);
       const { paymentId, followUp } = await raisedUnavailable(job);
       fake.scripts.adjustAuthorization.script(answer('SUCCEEDED', 'pi_1', 15_000n));
@@ -603,7 +600,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
           actor: person(STAFF),
           paymentId,
           operationId: followUp.operationId,
-          action: 'READ',
+          action: 'SEND_AGAIN',
           reason: 'the provider did not take the raise',
           expectedVersion: version,
         }),

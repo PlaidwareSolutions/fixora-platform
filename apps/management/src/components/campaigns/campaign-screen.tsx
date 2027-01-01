@@ -1,7 +1,7 @@
 'use client';
 
 import type { GrowthAudience, GrowthCampaignRunStatusResponse } from '@fixora/api-client';
-import { StateView } from '@fixora/staff-shell';
+import { StateView, When } from '@fixora/staff-shell';
 import { useCallback, useEffect, useState } from 'react';
 
 import { holds } from '../../lib/access';
@@ -37,7 +37,6 @@ import {
   RunForm,
   ValidateForm,
   VersionForm,
-  at,
 } from './campaign-forms';
 
 /**
@@ -83,15 +82,21 @@ function Runs({ runs }: { readonly runs: readonly GrowthCampaignRunStatusRespons
             <dl className="pairs">
               <div>
                 <dt>Scheduled for</dt>
-                <dd>{at(run.scheduled_for)}</dd>
+                <dd>
+                  <When iso={run.scheduled_for} none="not yet" />
+                </dd>
               </div>
               <div>
                 <dt>Started</dt>
-                <dd>{at(run.started_at)}</dd>
+                <dd>
+                  <When iso={run.started_at} none="not yet" />
+                </dd>
               </div>
               <div>
                 <dt>Ended</dt>
-                <dd>{at(run.ended_at)}</dd>
+                <dd>
+                  <When iso={run.ended_at} none="not yet" />
+                </dd>
               </div>
             </dl>
             <TableWrap label="Recipients of this run by state">
@@ -193,13 +198,19 @@ export function CampaignScreen({ campaignId }: { readonly campaignId: string }) 
         back={{ href: ROUTE, label: 'All campaigns' }}
         kind={campaign === undefined ? undefined : 'Campaign'}
         title={campaign === undefined ? 'Campaign' : campaign.display_name}
+        tab="Campaign"
         lead="Where it stands, its next step, its versions and its runs."
         again={{ what: 'the campaign', onClick: refresh, disabled: reading }}
       />
       <p className="notice" data-testid="marketing-off">
         {MARKETING_OFF_TEXT}
       </p>
-      {outcome === undefined ? null : <CampaignOutcomeView outcome={outcome} />}
+      {outcome === undefined ? null : (
+        <CampaignOutcomeView
+          outcome={outcome}
+          reads={{ failed: readRefusal !== undefined, running: reading }}
+        />
+      )}
       {state.phase === 'loading' ? <Reading>Reading the campaign.</Reading> : null}
       {state.phase === 'failed' ? (
         <RefusalNotice
@@ -226,7 +237,8 @@ export function CampaignScreen({ campaignId }: { readonly campaignId: string }) 
               <div>
                 <dt>State</dt>
                 <dd data-testid="state" data-state={campaign.state}>
-                  {stateWords(campaign.state)}, since {at(campaign.state_changed_at)}
+                  {stateWords(campaign.state)}, since{' '}
+                  <When iso={campaign.state_changed_at} none="not yet" />
                 </dd>
               </div>
               <div>
@@ -236,7 +248,8 @@ export function CampaignScreen({ campaignId }: { readonly campaignId: string }) 
               <div>
                 <dt>Created</dt>
                 <dd data-testid="created-by">
-                  {at(campaign.created_at)} by {who(campaign.created_by_user_id, me)}
+                  <When iso={campaign.created_at} none="not yet" /> by{' '}
+                  {who(campaign.created_by_user_id, me)}
                 </dd>
               </div>
               <div>
@@ -246,7 +259,8 @@ export function CampaignScreen({ campaignId }: { readonly campaignId: string }) 
                     'not yet'
                   ) : (
                     <>
-                      {at(campaign.validated_at)} by {who(campaign.validated_by_user_id, me)}
+                      <When iso={campaign.validated_at} none="not yet" /> by{' '}
+                      {who(campaign.validated_by_user_id, me)}
                     </>
                   )}
                 </dd>
@@ -258,7 +272,8 @@ export function CampaignScreen({ campaignId }: { readonly campaignId: string }) 
                     'not yet'
                   ) : (
                     <>
-                      {at(campaign.approved_at)} by {who(campaign.approved_by_user_id, me)}
+                      <When iso={campaign.approved_at} none="not yet" /> by{' '}
+                      {who(campaign.approved_by_user_id, me)}
                     </>
                   )}
                 </dd>
@@ -365,7 +380,9 @@ export function CampaignScreen({ campaignId }: { readonly campaignId: string }) 
                               ? 'Not among the audiences read'
                               : audience.segments.map(segmentText).join('; ')}
                           </td>
-                          <td data-label="Created">{at(version.created_at)}</td>
+                          <td data-label="Created">
+                            <When iso={version.created_at} none="not yet" />
+                          </td>
                           <td data-label="Standing">
                             <span className="chip">
                               {version.id === campaign.approved_version_id

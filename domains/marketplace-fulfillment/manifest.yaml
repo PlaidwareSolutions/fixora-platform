@@ -46,6 +46,12 @@ operations:
     - TakeOverServiceRequest
     # Amendment 2026-12-28 (G-FUL-002-1 step 1)
     - EndVisitUnderWay
+    # Amendment 2026-12-28 (G-FUL-002-1, Q7a)
+    - RecordHomeownerContact
+    - CloseServiceRequestBeforeWork
+    # Amendment 2026-12-29 (G-ID-009-4, step 1)
+    - AskHomeowner
+    - AnswerHomeownerQuestion
   # Section 8
   queries:
     - GetServiceRequest
@@ -64,6 +70,10 @@ operations:
     - GetDispatchRequest
     # Amendment 2026-12-28 (G-FUL-002-1 step 1)
     - ListVisitsForStaff
+    # Amendment 2026-12-28 (FIX-COM-005 box 4): the visits of an assignment on which somebody arrived, read by Commerce
+    - GetArrivedVisits
+    # Amendment 2026-12-29: the technicians staff can choose from for a request in manual dispatch
+    - ListTechniciansForRequest
   # Section 16
   jobs:
     - MatchServiceRequest
@@ -88,6 +98,10 @@ publishes:
   - TECHNICIAN_EN_ROUTE
   - TECHNICIAN_ARRIVED
   - MANUAL_DISPATCH_REQUIRED
+  # Amendment 2026-12-28 (G-FUL-002-1, Q7a)
+  - REQUEST_CLOSED_BEFORE_WORK
+  # Amendment 2026-12-30 (G-ID-009-4, part 2)
+  - HOMEOWNER_QUESTION_ASKED
 # Section 10
 consumes:
   - DIAGNOSTIC_RESULT_READY
@@ -182,6 +196,17 @@ ports:
   - port: JobPartyCompanies
     provider: customer-identity
     operation: GetOrganizationMemberships
+    kind: query
+  # the technicians of a trade and area with the name of their company, composed by fixora-api only
+  - port: AreaTechnicians
+    provider: marketplace-supply
+    operation: ListEligibleTechnicians
+    kind: query
+  # OD-W4-09: the address of a job for its assigned technician, composed by fixora-api only where the
+  # switch is on (never in Production)
+  - port: ServiceAddress
+    provider: home-intelligence
+    operation: GetServiceAddressForTechnician
     kind: query
 # Repository & Workspace Specification section 6 and Architecture Constitution section 14; the same
 # for every domain. Per-domain narrowing is not defined by the specifications.
