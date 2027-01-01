@@ -59,6 +59,7 @@ import { whenHere } from '../lib/time';
 import { isExpiredAnswer } from '../lib/use-load';
 import { type Confirming, confirmedBody, reviewDraft, stillNamed } from '../lib/confirm-state';
 import { NotForRelease, PriceFields, PriceLines, VersionPrice } from './price-fields';
+import { keptSend } from '../lib/kept-sends';
 import { stillStored, storedOutcome } from '../lib/shown-send';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
@@ -1312,10 +1313,13 @@ export function ScopeChangeScreen({ requestId }: { readonly requestId: string })
           intent.ownerId,
           createCorrelation().correlationId,
           refusal,
-          {
-            still: () => stillStored(held(), intent.idempotencyKey) !== undefined,
-            gone: showStored,
-          },
+          keptSend(
+            () =>
+              ownerRef.current === intent.ownerId
+                ? store.standing(intent.ownerId, intent.idempotencyKey)
+                : 'gone',
+            showStored,
+          ),
         );
         if (gate === undefined) return;
         const outcomeOf = await sendScopeChangeIntent(api, gate.session, intent);
@@ -1325,7 +1329,8 @@ export function ScopeChangeScreen({ requestId }: { readonly requestId: string })
         if (heard !== undefined) refused(heard);
         const settled: ScopeChangeSettled =
           intent.action === 'path' ? settlePath(outcomeOf) : settleRequest(outcomeOf);
-        if (resolvesChange(settled)) store.resolve(requestId, intent.idempotencyKey);
+        if (resolvesChange(settled))
+          store.resolve(requestId, intent.idempotencyKey, intent.ownerId);
         if (!resolvesChange(settled)) {
           announce({
             kind: 'pending',
@@ -1373,7 +1378,6 @@ export function ScopeChangeScreen({ requestId }: { readonly requestId: string })
       requestId,
       store,
       announce,
-      held,
       refused,
       reread,
       showStored,
@@ -1528,6 +1532,10 @@ export function ScopeChangeScreen({ requestId }: { readonly requestId: string })
     const owner = ownerRef.current;
     if (current === undefined || owner === undefined) return;
     const begun = store.begin(requestId, owner, current.scope.workOrderId, action, body);
+    if (begun.kind === 'unreadable') {
+      say('unchecked');
+      return;
+    }
     if (begun.kind === 'blocked') {
       const other = held();
       if (other !== undefined) announce({ kind: 'pending', intent: other });
@@ -1642,9 +1650,9 @@ export function ScopeChangeScreen({ requestId }: { readonly requestId: string })
         showStored();
         return;
       }
-      if (!store.forget(requestId, mine.idempotencyKey)) {
-        // the device refused the removal: the send is still kept, and the page says so
-        showStored('kept');
+      if (!store.forget(requestId, mine.idempotencyKey, mine.ownerId)) {
+        // the device refused the removal, or cannot say: the send is still kept, and the page says so
+        showStored(store.canRead() ? 'kept' : 'unchecked');
         return;
       }
       if (mine.action === 'request' && draft.text.trim() === '') {

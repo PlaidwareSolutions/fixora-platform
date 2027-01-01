@@ -7,7 +7,8 @@ import type { SessionController } from '@fixora/auth-client';
  *   another one by then (forgotten elsewhere, then something else was sent), and it is never sent or
  *   removed in its place;
  * - a send the device kept and no longer holds was answered or forgotten elsewhere. The copy in this
- *   tab's memory does not bring it back. A send the device never kept lives in memory only.
+ *   tab's memory does not bring it back. A send the device never kept lives in memory only. How a send
+ *   is kept, and what stands of it when the device cannot be read, is in `kept-sends.ts`.
  * And one rule when two people use the same browser: a button or a send never touches what another
  * person's send left on the device. Only a screen being loaded, right after the server named the
  * person, removes it, and only what was there before this page was opened or last signed in to, or what
@@ -18,12 +19,42 @@ interface Send {
   readonly idempotencyKey: string;
 }
 
+/** This page's copies of the sends of one store, by owner and key, and the ones it heard the answer of. */
+export interface StoreMemory<T> {
+  /** `stored`: the device took it, so the device says whether it still counts. */
+  readonly copies: Map<string, { readonly send: T; readonly stored: boolean }>;
+  /** Answered (or never sent and withdrawn): never shown or sent again by this page. */
+  readonly settled: Set<string>;
+}
+
+/** What one page remembers of the sends it read or made, whichever screen asked (memory only). */
+export interface PageSends {
+  /** Whether the device has ever let this page read or write. */
+  worked: boolean;
+  of<T>(storageKey: string): StoreMemory<T>;
+}
+
+export function createPageSends(): PageSends {
+  const stores = new Map<string, StoreMemory<unknown>>();
+  return {
+    worked: false,
+    of<T>(storageKey: string): StoreMemory<T> {
+      const made = stores.get(storageKey) ?? { copies: new Map(), settled: new Set<string>() };
+      stores.set(storageKey, made);
+      // one store name is one kind of send
+      return made as StoreMemory<T>;
+    },
+  };
+}
+
 /** What the stores of this device know about the page they are on, whichever screen made them. */
 export interface PageFacts {
   /** When the page was opened or, if later, last signed in to (epoch milliseconds, device clock). */
   readonly openedAt: number;
   /** The keys of the sends the page itself made or showed. */
   readonly sends: Set<string>;
+  /** The sends themselves, so a screen opened later knows what an earlier one was told. */
+  readonly kept: PageSends;
 }
 
 let openedAt = typeof performance === 'undefined' ? Date.now() : performance.timeOrigin;
@@ -32,6 +63,7 @@ const page: PageFacts = Object.freeze({
     return openedAt;
   },
   sends: new Set<string>(),
+  kept: createPageSends(),
 });
 export const thisPage = (): PageFacts => page;
 
@@ -65,85 +97,6 @@ export function stillStored<T extends Send>(
   shownKey: string | undefined,
 ): T | undefined {
   return stored !== undefined && stored.idempotencyKey === shownKey ? stored : undefined;
-}
-
-/** Whether the device's storage holds a send; undefined when it cannot be read, so nothing is known. */
-export function storageHolds(
-  storage: { getItem(key: string): string | null } | undefined,
-  storageKey: string,
-  sendKey: string,
-): boolean | undefined {
-  if (storage === undefined) return false;
-  try {
-    return storage.getItem(storageKey)?.includes(sendKey) ?? false;
-  } catch {
-    return undefined;
-  }
-}
-
-/** This tab's copies of the sends it began, one per subject. */
-export interface SendMemory<T extends Send> {
-  /** Keeps a send just begun, after the device was asked to store it: whether it accepted the write. */
-  keep(subject: string, send: T, written: boolean): void;
-  /** A send just read from the device: remembered, should the device refuse the next read. */
-  note(subject: string, send: T): void;
-  /** The copy, unless the device kept that send and no longer holds it. */
-  get(subject: string): T | undefined;
-  delete(subject: string): void;
-  /**
-   * Whether the device kept this very send and cannot say now whether it still does. It cannot be
-   * forgotten then: the copy here is all that shows it.
-   */
-  unsure(subject: string, sendKey: string): boolean;
-  /** Whether this page itself made or showed that send. */
-  knows(sendKey: string): boolean;
-  /** Deletes every copy that is not wanted. */
-  deleteWhere(unwanted: (send: T) => boolean): void;
-}
-
-export function createSendMemory<T extends Send>(
-  holds: (sendKey: string) => boolean | undefined,
-  sends: Set<string> = new Set<string>(),
-): SendMemory<T> {
-  const copies = new Map<string, { readonly send: T; readonly stored: boolean }>();
-  return Object.freeze({
-    keep(subject: string, send: T, written: boolean) {
-      sends.add(send.idempotencyKey);
-      // accepted, and then not readable for a moment: it is on the device all the same
-      copies.set(subject, { send, stored: holds(send.idempotencyKey) ?? written });
-    },
-    note(subject: string, send: T) {
-      sends.add(send.idempotencyKey);
-      // a send the device never kept lives only here: it is not replaced
-      if (copies.get(subject)?.stored !== false) copies.set(subject, { send, stored: true });
-    },
-    get(subject: string) {
-      const copy = copies.get(subject);
-      if (copy === undefined) return undefined;
-      if (copy.stored && holds(copy.send.idempotencyKey) === false) {
-        copies.delete(subject);
-        return undefined;
-      }
-      return copy.send;
-    },
-    unsure(subject: string, sendKey: string) {
-      const copy = copies.get(subject);
-      return (
-        copy?.stored === true &&
-        copy.send.idempotencyKey === sendKey &&
-        holds(sendKey) === undefined
-      );
-    },
-    delete(subject: string) {
-      copies.delete(subject);
-    },
-    knows(sendKey: string) {
-      return sends.has(sendKey);
-    },
-    deleteWhere(unwanted: (send: T) => boolean) {
-      for (const [subject, copy] of copies) if (unwanted(copy.send)) copies.delete(subject);
-    },
-  });
 }
 
 /**

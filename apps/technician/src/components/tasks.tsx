@@ -35,6 +35,7 @@ import {
   sendTask,
   settleTask,
 } from '../lib/tasks';
+import { keptSend } from '../lib/kept-sends';
 import { stillStored, storedOutcome } from '../lib/shown-send';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
@@ -679,10 +680,13 @@ export function TasksScreen({ requestId }: { readonly requestId: string }) {
           intent.ownerId,
           createCorrelation().correlationId,
           refusal,
-          {
-            still: () => stillStored(held(), intent.idempotencyKey) !== undefined,
-            gone: showStored,
-          },
+          keptSend(
+            () =>
+              ownerRef.current === intent.ownerId
+                ? store.standing(intent.ownerId, intent.idempotencyKey)
+                : 'gone',
+            showStored,
+          ),
         );
         if (allowed === undefined) return;
         const outcomeOf = await sendTask(api, allowed.session, intent);
@@ -691,7 +695,7 @@ export function TasksScreen({ requestId }: { readonly requestId: string }) {
         if (allowed.stopped()) return;
         const heard = accountRefusalOf(outcomeOf);
         if (heard !== undefined) refused(heard);
-        if (resolvesTask(settled)) store.resolve(requestId, intent.idempotencyKey);
+        if (resolvesTask(settled)) store.resolve(requestId, intent.idempotencyKey, intent.ownerId);
         if (!resolvesTask(settled)) {
           announce({
             kind: 'pending',
@@ -715,19 +719,7 @@ export function TasksScreen({ requestId }: { readonly requestId: string }) {
         sendingRef.current = false;
       }
     },
-    [
-      api,
-      bound,
-      reporter,
-      requestId,
-      store,
-      announce,
-      held,
-      refused,
-      reread,
-      showStored,
-      clearNotice,
-    ],
+    [api, bound, reporter, requestId, store, announce, refused, reread, showStored, clearNotice],
   );
 
   useEffect(() => {
@@ -850,6 +842,10 @@ export function TasksScreen({ requestId }: { readonly requestId: string }) {
         completed_at: new Date().toISOString(),
       };
       const begun = store.begin(requestId, owner, view.workOrderId, 'record', body);
+      if (begun.kind === 'unreadable') {
+        say('unchecked');
+        return;
+      }
       if (begun.kind === 'blocked') {
         // another send of this job is unresolved on this device: show it, send nothing new
         const other = held();
@@ -872,9 +868,9 @@ export function TasksScreen({ requestId }: { readonly requestId: string }) {
         showStored();
         return;
       }
-      if (!store.forget(requestId, mine.idempotencyKey)) {
-        // the device refused the removal: the send is still kept, and the page says so
-        showStored('kept');
+      if (!store.forget(requestId, mine.idempotencyKey, mine.ownerId)) {
+        // the device refused the removal, or cannot say: the send is still kept, and the page says so
+        showStored(store.canRead() ? 'kept' : 'unchecked');
         return;
       }
       if (isEmptyDraft(draft)) setDraft(mine.body.description);

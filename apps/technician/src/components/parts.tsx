@@ -51,6 +51,7 @@ import { ROUTES, scopeChangePath, scopePath } from '../lib/routes';
 import { type TextProblem, textProblem } from '../lib/text-bound';
 import { whenHere } from '../lib/time';
 import { isExpiredAnswer } from '../lib/use-load';
+import { keptSend } from '../lib/kept-sends';
 import { stillStored, storedOutcome } from '../lib/shown-send';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
@@ -1294,10 +1295,13 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
           intent.ownerId,
           createCorrelation().correlationId,
           refusal,
-          {
-            still: () => stillStored(held(), intent.idempotencyKey) !== undefined,
-            gone: showStored,
-          },
+          keptSend(
+            () =>
+              ownerRef.current === intent.ownerId
+                ? store.standing(intent.ownerId, intent.idempotencyKey)
+                : 'gone',
+            showStored,
+          ),
         );
         if (gate === undefined) return;
         const outcomeOf = await sendPart(api, gate.session, intent);
@@ -1306,7 +1310,7 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
         const settled = settlePart(outcomeOf);
         const heard = accountRefusalOf(outcomeOf);
         if (heard !== undefined) refused(heard);
-        if (resolvesPart(settled)) store.resolve(requestId, intent.idempotencyKey);
+        if (resolvesPart(settled)) store.resolve(requestId, intent.idempotencyKey, intent.ownerId);
         if (!resolvesPart(settled)) {
           announce({
             kind: 'pending',
@@ -1333,19 +1337,7 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
         sendingRef.current = false;
       }
     },
-    [
-      api,
-      bound,
-      reporter,
-      requestId,
-      store,
-      announce,
-      held,
-      refused,
-      reread,
-      showStored,
-      clearNotice,
-    ],
+    [api, bound, reporter, requestId, store, announce, refused, reread, showStored, clearNotice],
   );
 
   useEffect(() => {
@@ -1532,6 +1524,10 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
         equipment_id: fitted === null ? null : fitted.id,
       };
       const begun = store.begin(requestId, owner, view.workOrderId, 'record', body);
+      if (begun.kind === 'unreadable') {
+        say('unchecked');
+        return;
+      }
       if (begun.kind === 'blocked') {
         // another send of this job is unresolved on this device: show it, send nothing new
         const other = held();
@@ -1555,9 +1551,9 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
         showStored();
         return;
       }
-      if (!store.forget(requestId, mine.idempotencyKey)) {
-        // the device refused the removal: the send is still kept, and the page says so
-        showStored('kept');
+      if (!store.forget(requestId, mine.idempotencyKey, mine.ownerId)) {
+        // the device refused the removal, or cannot say: the send is still kept, and the page says so
+        showStored(store.canRead() ? 'kept' : 'unchecked');
         return;
       }
       if (isEmptyDraft(draft)) {

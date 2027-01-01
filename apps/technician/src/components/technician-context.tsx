@@ -16,7 +16,7 @@ import { ONBOARDING_PATH, copyFor, pathIndex } from '../lib/status-copy';
 import { useLoad } from '../lib/use-load';
 import { CredentialPanels } from './credentials';
 import { ProfileOnboarding } from './profile-onboarding';
-import { useSendNotice } from './send-notice';
+import { type SendNoticeKind, useSendNotice } from './send-notice';
 import { StateView } from './state-view';
 import { Tile } from './tile';
 
@@ -255,7 +255,7 @@ export function ContextView({
   /** Review MINOR-1: the server names another person at a send: the context is read again. */
   readonly onOwnerChanged?: () => void;
   /** Another tab answered or forgot a step this tab was about to send. */
-  readonly onSentElsewhere?: () => void;
+  readonly onSentElsewhere?: (why: SendNoticeKind) => void;
   /** A step heard that the account is refused: no company of the person is shown any more. */
   readonly onAccountRefused?: (refusal: AccountRefusal) => void;
 }) {
@@ -326,9 +326,6 @@ export function TechnicianContextScreen() {
     setRefused(undefined);
     clearNotice();
   }, [clearNotice]);
-  const onSentElsewhere = useCallback(() => {
-    say('elsewhere');
-  }, [say]);
   const viewed = result.phase === 'success';
   // a step whose answer was lost and that Fixora now shows as done leaves nothing to check
   const fresh = result.phase === 'success' ? result.data : undefined;
@@ -417,7 +414,7 @@ export function TechnicianContextScreen() {
             onRefused={onRefused}
             onSend={onSend}
             onOwnerChanged={retry}
-            onSentElsewhere={onSentElsewhere}
+            onSentElsewhere={say}
             onAccountRefused={setAccountRefused}
           />
         </div>

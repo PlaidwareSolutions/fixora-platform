@@ -29,6 +29,7 @@ import {
   lastTryWords,
   reviewOf,
   toReview,
+  listsAreWhole,
   unconfirmedOf,
   waitingOf,
 } from '../lib/sync-center';
@@ -64,6 +65,8 @@ export interface SyncSnapshot {
   readonly waiting: WaitingList;
   readonly unconfirmed: UnconfirmedList;
   readonly answers: readonly LoggedAnswer[];
+  /** The device cannot say now what it keeps: the lists may not be all there is. */
+  readonly unread?: boolean;
 }
 
 /**
@@ -79,9 +82,10 @@ export type SendState =
   | 'no_answer'
   | 'nothing_left'
   | 'not_sent'
+  | 'unchecked'
   | 'removed'
   | 'forgotten'
-  /** The device refused the removal (or cannot be read): the send is still kept. */
+  /** The device refused the removal: the send is still kept. */
   | 'not_forgotten'
   | undefined;
 
@@ -484,6 +488,7 @@ export function SyncCenterView(props: SyncViewProps) {
   const hidden = snapshot.waiting.hidden || snapshot.unconfirmed.hidden;
   const others = !hidden && (snapshot.waiting.others || snapshot.unconfirmed.others);
   const empty =
+    snapshot.unread !== true &&
     !hidden &&
     !others &&
     snapshot.waiting.operations.length === 0 &&
@@ -495,6 +500,13 @@ export function SyncCenterView(props: SyncViewProps) {
         <p className="notice" data-testid="sync-owner-memory">
           Fixora could not be reached, so this is what this device holds now. Nothing was sent.
           Reference: <code>{owner.reference}</code>
+        </p>
+      ) : null}
+      {snapshot.unread === true ? (
+        <p className="notice" data-testid="sync-unread">
+          This device cannot read what it keeps right now, so this page may not show everything that
+          is waiting. Nothing was sent or removed. Use Check again in a moment. If this goes on,
+          close the app and open it again.
         </p>
       ) : null}
       {hidden ? (
@@ -587,7 +599,8 @@ export function toldText(told: SendState): string {
     told === 'not_sent' ||
     told === 'no_answer' ||
     told === 'nothing_left' ||
-    told === 'some_done'
+    told === 'some_done' ||
+    told === 'unchecked'
   )
     return resultText(told);
   if (told === 'offline') return 'This device is offline, so nothing was sent.';
@@ -607,6 +620,8 @@ export function resultText(told: SendState): string {
     return 'Nothing was waiting any more, so nothing was sent. It may have been sent from another tab; any answer it got is shown on this page.';
   if (told === 'not_sent')
     return 'Nothing was sent. The app could not check with Fixora who is signed in. Use Check again when you are connected.';
+  if (told === 'unchecked')
+    return 'This device cannot read what it keeps right now, so nothing was sent or removed. Anything already kept stays kept. Try again in a moment.';
   if (told === 'removed') return 'Removed from this list.';
   if (told === 'forgotten')
     return 'Forgotten on this device. If Fixora already took it, it stays done.';
@@ -658,15 +673,17 @@ export async function openSync(deps: OpenSyncDeps): Promise<OwnerState> {
 /** The snapshot of the device and this tab's answers, for an owner (or none). */
 export function snapshotOf(
   stores: SyncStores,
-  queue: Parameters<typeof waitingOf>[0],
+  queue: Parameters<typeof waitingOf>[0] & Parameters<typeof listsAreWhole>[1],
   answers: readonly LoggedAnswer[],
   ownerId: string | undefined,
 ): SyncSnapshot {
+  const whole = listsAreWhole(stores, queue);
   return {
     waiting: waitingOf(queue, ownerId),
     unconfirmed: unconfirmedOf(stores, ownerId),
     // the log is this session's (cleared at every sign-out); filtered to the owner when known
     answers: ownerId === undefined ? answers : answers.filter((a) => a.ownerId === ownerId),
+    unread: !whole || !listsAreWhole(stores, queue),
   };
 }
 
@@ -831,10 +848,14 @@ export function SyncCenterScreen() {
       reporter.report({ kind: 'funnel', name: 'sync_send_now', route: ROUTE });
       setTold('sending');
       // final review MINOR-1 (c): what still waits is counted for the person the round was sent for
+      // the tap is for the findings listed on the page, never for one kept since (section 10)
+      const listed = snapshot.waiting.operations.map((op) => op.operation_id);
       void roundOfSendNow({
         ownerNow: () => ownerRef.current,
-        run: () => offline.replayer.replay(),
-        waitingFor: (ownerId) => offline.queue.list(ownerId).length,
+        run: () => offline.replayer.replay(listed),
+        waitingFor: (ownerId) =>
+          offline.queue.list(ownerId).filter((op) => listed.includes(op.operation_id)).length,
+        canRead: () => offline.queue.canRead(),
       }).then((outcome) => {
         if (!mounted.current) return;
         setTold(outcome);
@@ -868,7 +889,7 @@ export function SyncCenterScreen() {
       if (now === 'forgotten')
         reporter.report({ kind: 'funnel', name: 'sync_unconfirmed_forgotten', route: ROUTE });
       // `gone`: another tab had already got its answer; either way this device keeps it no more
-      setTold(now === 'kept' ? 'not_forgotten' : 'forgotten');
+      setTold(now === 'kept' ? 'not_forgotten' : now === 'unchecked' ? 'unchecked' : 'forgotten');
       setActed((n) => n + 1);
       refresh();
     },

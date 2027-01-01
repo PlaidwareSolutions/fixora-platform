@@ -2,17 +2,14 @@ import type { ApiFailure, ApiResult } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
 import type { FindingSettled } from './findings';
-import {
-  OFFLINE_QUEUE_STORAGE_KEY,
-  type RecordFindingPayload,
-  createOfflineQueue,
-} from './offline-queue';
+import { type RecordFindingPayload, createOfflineQueue } from './offline-queue';
 import {
   type ReplayResult,
   classifyReplay,
   createReplayer,
   startReplayTriggers,
 } from './offline-replay';
+import { testDevice } from './device.test-support';
 
 const REQUEST = '99999999-9999-4999-8999-999999999999';
 const OTHER_REQUEST = '88888888-8888-4888-8888-888888888888';
@@ -21,18 +18,7 @@ const A = '44444444-4444-4444-8444-444444444444';
 const B = '45555555-4444-4444-8444-444444444444';
 const T0 = Date.parse('2030-01-05T15:00:00.000Z');
 
-const memoryStorage = () => {
-  let value: string | null = null;
-  return {
-    getItem: (key: string) => (key === OFFLINE_QUEUE_STORAGE_KEY ? value : null),
-    setItem: (_key: string, next: string) => {
-      value = next;
-    },
-    removeItem: () => {
-      value = null;
-    },
-  };
-};
+const memoryStorage = testDevice;
 const ids = () => {
   let n = 0;
   return () => `aaaaaaaa-aaaa-4aaa-8aaa-${String((n += 1)).padStart(12, '0')}`;

@@ -29,6 +29,7 @@ import { type AccountRefusal, accountRefusalOf, isAccountRefusal } from '../lib/
 import { parseUtcInput, toUtcInput, whenHere } from '../lib/time';
 import { UTC_ZONE } from '../lib/zoned-time';
 import { isExpiredAnswer, useLoad } from '../lib/use-load';
+import { keptSend } from '../lib/kept-sends';
 import { stillStored } from '../lib/shown-send';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
@@ -466,15 +467,14 @@ export function AvailabilityEditor({
           intent.ownerId,
           createCorrelation().correlationId,
           saveRefusal(show, onOwnerChanged),
-          {
-            still: () =>
-              stillStored(store.peek(technicianId, ownerId), intent.idempotencyKey) !== undefined,
-            gone: () => {
+          keptSend(
+            () => store.standing(intent.ownerId, intent.idempotencyKey),
+            (why) => {
               droppedRef.current = rowsOf(intent.payload);
-              say('elsewhere');
+              say(why);
               setAttempt((n) => n + 1);
             },
-          },
+          ),
         );
         if (gate === undefined) return;
         clearNotice();
@@ -620,6 +620,10 @@ export function AvailabilityEditor({
         return;
       }
       const begun = store.begin(technicianId, ownerId, 'availability', built.payload);
+      if (begun.kind === 'unreadable') {
+        say('unchecked');
+        return;
+      }
       if (begun.kind === 'blocked') {
         show({ phase: 'ready', notice: { kind: 'blocked' } });
         return;

@@ -68,10 +68,15 @@ interface StoredSend {
 interface OwnedStore {
   list(ownerId: string): readonly StoredSend[];
   hasAny(): boolean;
-  /** A job's store takes the key alone; the appointment and offer stores the owner, then the key. */
-  resolve(subjectId: string, keyOrOwner: string, key?: string): void;
+  /**
+   * True only when the device says the send is gone. A job's store takes the key, then the owner; the
+   * appointment and offer stores the owner, then the key.
+   */
+  forget(subjectId: string, keyOrOwner: string, ownerOrKey: string): boolean;
   /** Whether the device holds a send, whoever's; undefined when its storage cannot be read. */
   holds(sendKey: string): boolean | undefined;
+  /** False while the device cannot say what it keeps. */
+  canRead(): boolean;
 }
 
 export interface SyncStores {
@@ -184,25 +189,29 @@ const ownedOf = (stores: SyncStores): readonly [StoreKind, OwnedStore][] => [
 ];
 
 /** What became of a send the person asked this device to forget. */
-export type Forgotten = 'forgotten' | 'gone' | 'kept';
+export type Forgotten = 'forgotten' | 'gone' | 'kept' | 'unchecked';
 
 /**
  * Removes one listed send of the owner from this device, whatever its screen still offers, so no
  * stored send can stay for ever. It undoes nothing at Fixora. `gone` when it was already gone (another
- * tab got its answer); `kept` when the device still holds it after this, or cannot say.
+ * tab got its answer); `kept` when the device still holds it after this; `unchecked` when it cannot say.
  */
 export function forgetUnconfirmed(stores: SyncStores, ownerId: string, key: string): Forgotten {
   for (const [store, kept] of ownedOf(stores)) {
     if (!key.startsWith(`${store}:`)) continue;
     const sendKey = key.slice(store.length + 1);
     const entry = kept.list(ownerId).find((intent) => intent.idempotencyKey === sendKey);
-    if (entry !== undefined) {
-      if (store === 'action' || store === 'offer') kept.resolve(subjectOf(entry), ownerId, sendKey);
-      else kept.resolve(subjectOf(entry), sendKey);
+    if (entry === undefined) {
+      // not the caller's to forget: what stays, or cannot be checked, is not said to be gone
+      const holds = kept.holds(sendKey);
+      return holds === undefined ? 'unchecked' : holds ? 'kept' : 'gone';
     }
-    // the device may refuse the write: only its own word that the send is gone is passed on
-    if (kept.holds(sendKey) !== false) return 'kept';
-    return entry === undefined ? 'gone' : 'forgotten';
+    const gone =
+      store === 'action' || store === 'offer'
+        ? kept.forget(subjectOf(entry), ownerId, sendKey)
+        : kept.forget(subjectOf(entry), sendKey, ownerId);
+    if (gone) return 'forgotten';
+    return kept.canRead() ? 'kept' : 'unchecked';
   }
   return 'gone';
 }
@@ -261,6 +270,11 @@ export function waitingOf(
   if (ownerId === undefined) return { operations: [], hidden: queue.hasReadable(), others: false };
   const operations = queue.list(ownerId);
   return { operations, hidden: false, others: operations.length === 0 && queue.hasReadable() };
+}
+
+/** Whether the lists are all there is: false while the device cannot say what it keeps. */
+export function listsAreWhole(stores: SyncStores, queue: Pick<OfflineQueue, 'canRead'>): boolean {
+  return queue.canRead() && ownedOf(stores).every(([, kept]) => kept.canRead());
 }
 
 /** Fixora's record of the job now, read fresh for a conflict or a refusal (S-7). */
@@ -429,7 +443,14 @@ export function createReturnGate(): { away(): void; back(): boolean } {
 export const SUPPORT_PATH = 'Ask your company or Fixora support';
 
 /** What a Send now round reports (review MINOR-3, second review MINOR-4). */
-export type SyncSendOutcome = 'done' | 'some_done' | 'no_answer' | 'nothing_left' | 'not_sent';
+export type SyncSendOutcome =
+  | 'done'
+  | 'some_done'
+  | 'no_answer'
+  | 'nothing_left'
+  | 'not_sent'
+  /** The device cannot say what it keeps now: nothing of it was sent. */
+  | 'unchecked';
 
 /**
  * Send now's result from the round's answers and what still waits: nothing answered while something
@@ -456,9 +477,11 @@ export async function roundOfSendNow(args: {
   readonly ownerNow: () => string | undefined | null;
   readonly run: () => Promise<readonly Pick<ReplayResult, 'replay'>[]>;
   readonly waitingFor: (ownerId: string) => number;
+  readonly canRead: () => boolean;
 }): Promise<SyncSendOutcome> {
   const roundOwner = args.ownerNow();
   const results = await args.run();
+  if (results.length === 0 && !args.canRead()) return 'unchecked';
   return sentOutcome(results, typeof roundOwner === 'string' ? args.waitingFor(roundOwner) : 0);
 }
 

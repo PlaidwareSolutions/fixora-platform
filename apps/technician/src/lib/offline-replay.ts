@@ -3,6 +3,7 @@ import type { BoundSession, SessionController } from '@fixora/auth-client';
 
 import type { FindingIntent } from './finding-intents';
 import { type FindingSettled, sendFinding, settleFinding } from './findings';
+import { type Standing, maySend } from './kept-sends';
 import type { OfflineOperation, OfflineQueue } from './offline-queue';
 import { type AccountRefusal, accountRefusalOf } from './refusal';
 import type { ClientReporter } from './reporting';
@@ -85,8 +86,12 @@ export interface LoggedAnswer {
 }
 
 export interface Replayer {
-  /** Sends the owner's queued operations now (single flight: a second call joins the running one). */
-  replay(): Promise<readonly ReplayResult[]>;
+  /**
+   * Sends the owner's queued operations now (one round at a time: a call for what the running round
+   * already sends joins it). `only`: the ones a person's tap shows. Whatever was kept in their place
+   * since is not theirs to send: it goes at the next trigger, or when it is itself shown and tapped.
+   */
+  replay(only?: readonly string[]): Promise<readonly ReplayResult[]>;
   /** Called with each answered operation. */
   onResult(listener: (result: ReplayResult) => void): () => void;
   /**
@@ -168,7 +173,14 @@ export function createReplayer(options: ReplayerOptions): Replayer {
   const tries = new Map<string, FindingSettled>();
   let seq = 0;
   let remembered: { readonly id: string; readonly epoch: number } | undefined;
-  let running: Promise<readonly ReplayResult[]> | undefined;
+  let running:
+    | {
+        readonly only: readonly string[] | undefined;
+        readonly round: Promise<readonly ReplayResult[]>;
+      }
+    | undefined;
+  /** The operations the running round came to; a tap on any other is still to be sent. */
+  let reached = new Set<string>();
 
   const changed = (): void => {
     for (const listener of [...changes]) listener();
@@ -227,7 +239,8 @@ export function createReplayer(options: ReplayerOptions): Replayer {
     return typeof id === 'string' && id !== '' ? id : undefined;
   }
 
-  async function run(): Promise<readonly ReplayResult[]> {
+  async function run(only?: readonly string[]): Promise<readonly ReplayResult[]> {
+    reached = new Set<string>();
     const start = session.getState();
     // final-tip review MINOR-1: no round (not even the owner read) for entries this build cannot send
     if (start.status !== 'signed_in' || !queue.hasReadable()) return [];
@@ -255,10 +268,14 @@ export function createReplayer(options: ReplayerOptions): Replayer {
     if (ownerId === undefined || !same()) return [];
     remember(ownerId);
     const results: ReplayResult[] = [];
-    for (const listed of queue.list(ownerId)) {
-      // read again: another tab may have sent or forgotten it meanwhile
-      const operation = queue.get(listed.subject_id, ownerId);
-      if (operation?.operation_id !== listed.operation_id) continue;
+    for (const operation of queue.list(ownerId)) {
+      const id = operation.operation_id;
+      // the tap was for what it showed, whatever was kept since then
+      if (only !== undefined && !only.includes(id)) continue;
+      reached.add(id);
+      // asked again: another tab may have sent or forgotten it meanwhile, and a device that cannot be
+      // read does not say that it is still wanted (it stays kept for the next round)
+      if (!maySend(queue.standing(ownerId, id))) continue;
       // only an allowlisted type is ever read back from the queue (offline-queue.ts); the allowlist
       // holds one type today (`service.record_finding`), so there is one sender; a new type adds its own
       if (!same()) break;
@@ -266,12 +283,13 @@ export function createReplayer(options: ReplayerOptions): Replayer {
       if (options.mayContinue?.() === false) break;
       // asked before every attempt, retries and the one after a renewal included: another tab may have
       // sent or forgotten it since, and it never goes out then
-      const sent = { elsewhere: false };
+      const sent: { stopped: Standing | undefined } = { stopped: undefined };
       const kept: Caller = {
         call: ((name: string, input: { readonly correlationId?: string }) => {
-          if (queue.get(operation.subject_id, ownerId)?.operation_id === operation.operation_id)
+          const stands = queue.standing(ownerId, id);
+          if (maySend(stands))
             return (guarded.call as (o: string, i: unknown) => Promise<unknown>)(name, input);
-          sent.elsewhere = true;
+          sent.stopped = stands;
           return Promise.resolve({
             ok: false,
             failure: { kind: 'aborted', correlationId: input.correlationId ?? '' },
@@ -281,9 +299,10 @@ export function createReplayer(options: ReplayerOptions): Replayer {
       const outcome = await sendFinding(kept, round, findingIntentOf(operation), options.command);
       // the session changed during the send: nothing of the answer is applied or kept
       if (!same()) break;
-      if (sent.elsewhere) {
-        // not this tab's to tell: whoever sent or forgot it was told
-        if (tries.delete(operation.operation_id)) changed();
+      if (sent.stopped !== undefined) {
+        // not this tab's to tell: whoever sent or forgot it was told. One that cannot be asked about
+        // now is still kept, with what was heard of it
+        if (sent.stopped === 'gone' && tries.delete(id)) changed();
         continue;
       }
       const settled = settleFinding(outcome);
@@ -333,15 +352,24 @@ export function createReplayer(options: ReplayerOptions): Replayer {
     return results;
   }
 
+  function replay(only?: readonly string[]): Promise<readonly ReplayResult[]> {
+    if (running !== undefined) {
+      const { round, only: its } = running;
+      const covered = (): boolean =>
+        only === undefined ? its === undefined : only.every((id) => reached.has(id));
+      // a round for everything, asked for while only some are sent, or a tap on one that the running
+      // round does not come to, has its own round afterwards
+      return round.then((results) => (covered() ? results : replay(only)));
+    }
+    const round = run(only).finally(() => {
+      running = undefined;
+    });
+    running = { only, round };
+    return round;
+  }
+
   return Object.freeze({
-    replay() {
-      if (running !== undefined) return running;
-      const current = run().finally(() => {
-        running = undefined;
-      });
-      running = current;
-      return current;
-    },
+    replay,
     onResult(listener: (result: ReplayResult) => void) {
       listeners.add(listener);
       return () => {

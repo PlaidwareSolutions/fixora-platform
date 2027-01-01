@@ -1,21 +1,18 @@
 import type { ApiFailure, ApiResult } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
-import {
-  type ActionIntent,
-  ACTION_INTENTS_STORAGE_KEY,
-  createActionIntentStore,
-} from './action-intents';
+import { type ActionIntent, createActionIntentStore } from './action-intents';
 import {
   PROFILE_ACTION_OPERATIONS,
   awaitsSubmit,
-  beginStep,
+  beginStep as beginOrSay,
   dropFinishedSteps,
   resolvesStep,
   sendStep,
   settleStep,
   subjectOf,
 } from './profile-onboarding';
+import { testDevice } from './device.test-support';
 
 const failure = (status: number, code: string): ApiResult<never> => ({
   ok: false,
@@ -80,16 +77,15 @@ const stored = (
   createdAt: 1,
 });
 
+/** The step a readable device gives. */
+const beginStep = (...args: Parameters<typeof beginOrSay>) => {
+  const begun = beginOrSay(...args);
+  if (begun === 'unreadable') throw new Error('the device can be read here');
+  return begun;
+};
+
 /** A storage double: what the device store would hold. */
-function memoryStorage() {
-  const data = new Map<string, string>();
-  return {
-    getItem: (key: string) => data.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      data.set(key, value);
-    },
-  };
-}
+const memoryStorage = testDevice;
 
 describe('the profile steps (FIX-VS-003 section 7.5)', () => {
   it('names exactly the two writes', () => {
@@ -232,7 +228,7 @@ describe('the stored intent of a step', () => {
     expect(theirs?.idempotencyKey).toBeDefined();
     expect(theirs?.idempotencyKey).not.toBe(mine?.idempotencyKey);
     expect(theirs?.ownerId).toBe(B);
-    expect(storage.getItem(ACTION_INTENTS_STORAGE_KEY)).not.toContain(mine?.idempotencyKey ?? 'x');
+    expect(storage.text()).not.toContain(mine?.idempotencyKey ?? 'x');
     expect(beginStep(createActionIntentStore(storage), undefined, 'profile_start', 't1', 1)).toBe(
       undefined,
     );

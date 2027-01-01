@@ -6,6 +6,7 @@ import { createReplayer } from '../offline-replay';
 import { createAppReplayGate, createReplayGate } from './replay-gate';
 import { connectPendingHold } from './start';
 import { createUpdateController, updateNoticeFor } from './update-controller';
+import { testDevice } from '../device.test-support';
 
 /**
  * FIX-TECH-015 D6 `pending` (review M1, M6, m3): what holds a waiting build, composed as the app
@@ -16,18 +17,7 @@ const REQUEST = '99999999-9999-4999-8999-999999999999';
 const WORK_ORDER = '66666666-6666-4666-8666-666666666666';
 const A = '44444444-4444-4444-8444-444444444444';
 
-const memoryStorage = () => {
-  let value: string | null = null;
-  return {
-    getItem: (key: string) => (key === OFFLINE_QUEUE_STORAGE_KEY ? value : null),
-    setItem: (_key: string, next: string) => {
-      value = next;
-    },
-    removeItem: () => {
-      value = null;
-    },
-  };
-};
+const memoryStorage = testDevice;
 const conflict: ApiResult<never> = {
   ok: false,
   failure: {
@@ -257,16 +247,7 @@ describe('the pending hold', () => {
 
   it('the hold covers ANY queued entry by construction, a kind this build cannot read included (T-PH-8, lead ruling)', () => {
     // a newer build (FIX-TECH-016 Part 3) stores an evidence-metadata envelope in the same queue
-    let stored: string | null = null;
-    const storage = {
-      getItem: () => stored,
-      setItem: (_key: string, value: string) => {
-        stored = value;
-      },
-      removeItem: () => {
-        stored = null;
-      },
-    };
+    const storage = testDevice();
     const queue = createOfflineQueue(storage);
     const updates = createUpdateController({ report: () => undefined });
     const gate = createReplayGate({
@@ -276,10 +257,13 @@ describe('the pending hold', () => {
     });
     connectPendingHold(updates, queue, gate);
     expect(updates.getSnapshot().pending).toBe(false);
-    stored = JSON.stringify({
-      version: 1,
-      operations: [{ operation_type: 'service.add_completion_evidence_metadata', owner_id: A }],
-    });
+    storage.only(
+      OFFLINE_QUEUE_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        operations: [{ operation_type: 'service.add_completion_evidence_metadata', owner_id: A }],
+      }),
+    );
     // this build cannot read it (never listed, never sent), but it is pending work on the device
     expect(queue.list(A)).toEqual([]);
     expect(queue.hasAny()).toBe(true);
@@ -288,9 +272,9 @@ describe('the pending hold', () => {
     expect(updateNoticeFor({ ...updates.getSnapshot(), status: 'ready' })).toBe('ready_pending');
     expect(updates.apply()).toBe(false);
     // an unparsable record counts too; an empty queue does not
-    stored = '{not json';
+    storage.only(OFFLINE_QUEUE_STORAGE_KEY, '{not json');
     expect(queue.hasAny()).toBe(true);
-    stored = JSON.stringify({ version: 1, operations: [] });
+    storage.only(OFFLINE_QUEUE_STORAGE_KEY, JSON.stringify({ version: 1, operations: [] }));
     expect(queue.hasAny()).toBe(false);
   });
 

@@ -11,6 +11,7 @@ import { connectPendingHold } from '../../lib/pwa/start';
 import { createReplayGate } from '../../lib/pwa/replay-gate';
 import { createUpdateController } from '../../lib/pwa/update-controller';
 import { SyncCenterView, snapshotOf } from '../sync-center';
+import { testDevice } from '../../lib/device.test-support';
 
 /**
  * Final-tip review of FIX-TECH-015 (MINOR-1, MINOR-2): an entry this build cannot read holds the
@@ -44,23 +45,23 @@ const readable = (n: number) => ({
   status: 'QUEUED',
 });
 
-function storageOf(initial: string | null, options: { refuseSet?: boolean } = {}) {
-  let value = initial;
+function storageOf(initial: string, options: { refuseSet?: boolean } = {}) {
+  const device = testDevice({ [OFFLINE_QUEUE_STORAGE_KEY]: initial });
   const calls: string[] = [];
-  return {
+  const under = device.tab();
+  return Object.assign(device, {
     calls,
-    value: () => value,
-    getItem: (key: string) => (key === OFFLINE_QUEUE_STORAGE_KEY ? value : null),
-    setItem: (_key: string, next: string) => {
+    value: () => device.raw(OFFLINE_QUEUE_STORAGE_KEY, 'operations'),
+    setItem: (key: string, next: string) => {
       calls.push('set');
       if (options.refuseSet === true) throw new Error('QuotaExceededError');
-      value = next;
+      under.setItem(key, next);
     },
-    removeItem: () => {
+    removeItem: (key: string) => {
       calls.push('remove');
-      value = null;
+      under.removeItem(key);
     },
-  };
+  });
 }
 
 describe('an entry this build cannot read (final-tip review MINOR-1)', () => {
@@ -71,8 +72,9 @@ describe('an entry this build cannot read (final-tip review MINOR-1)', () => {
     const none = {
       list: () => [],
       hasAny: () => false,
-      resolve: () => undefined,
+      forget: () => true,
       holds: () => false,
+      canRead: () => true,
     };
     const stores = {
       finding: none,

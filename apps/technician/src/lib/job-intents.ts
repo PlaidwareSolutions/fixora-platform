@@ -2,7 +2,15 @@ import { type IdGenerator, createIntent, isUuid, randomId } from '@fixora/api-cl
 import type { SessionController } from '@fixora/auth-client';
 
 import { canonical } from './action-intents';
-import { createSendMemory, madeSince, storageHolds } from './shown-send';
+import {
+  type Held,
+  type KeptSends,
+  type Standing,
+  type StorageLike,
+  clearKeptSends,
+  createKeptSends,
+} from './kept-sends';
+import { type PageSends, thisPage } from './shown-send';
 
 /**
  * The persisted, owner-bound store of a job's ONE unresolved send (FIX-TECH-007 D-6, generalised by
@@ -23,7 +31,8 @@ import { createSendMemory, madeSince, storageHolds } from './shown-send';
  *   The device retention window itself stays the founder's (OD-W5-12, FD-14 F-4).
  * It is never a queue (OD-W5-12): a stored send is never resent by itself, only by the person's tap.
  * One entry per job (subject: the request id of the screen). Storage may be unavailable; every access
- * is guarded.
+ * is guarded. How a send is kept, and what may be done while the device cannot be read, is one
+ * implementation for every store: `kept-sends.ts`.
  */
 
 /** The server's idempotency-key lifetime (FD-14 statement 8): an engineering upper bound, see above. */
@@ -51,16 +60,14 @@ export interface JobIntentKind<Body> {
   readonly parseBody: (value: unknown, action: unknown) => Body | undefined;
 }
 
-export interface StorageLike {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-  removeItem?(key: string): void;
-}
+export type { StorageLike };
 
 export type JobBegun<Action extends string, Body> =
   | { readonly kind: 'intent'; readonly intent: JobIntent<Action, Body> }
   /** A DIFFERENT send for this job is still unresolved: nothing is started. */
-  | { readonly kind: 'blocked' };
+  | { readonly kind: 'blocked' }
+  /** The device cannot say now whether one is unresolved: nothing is started. */
+  | { readonly kind: 'unreadable' };
 
 export interface JobIntentStore<Action extends string, Body> {
   /**
@@ -73,6 +80,8 @@ export interface JobIntentStore<Action extends string, Body> {
    * one, and somebody else signed in in another tab by now.
    */
   peek(subjectId: string, ownerId: string): JobIntent<Action, Body> | undefined;
+  /** `peek`, saying too when the device cannot tell (`unreadable`): then there may be one. */
+  held(subjectId: string, ownerId: string): Held<JobIntent<Action, Body>>;
   /** The stored intent when it is the same work order, action and body; a new one (persisted at once) when none; else blocked. */
   begin(
     subjectId: string,
@@ -81,13 +90,16 @@ export interface JobIntentStore<Action extends string, Body> {
     action: Action,
     body: Body,
   ): JobBegun<Action, Body>;
-  /** Removes the job's intent only if its key is `idempotencyKey` (the one answered or forgotten). */
-  resolve(subjectId: string, idempotencyKey: string): void;
+  /**
+   * Removes the job's intent only if its key is `idempotencyKey` (the one answered). With its owner,
+   * only theirs.
+   */
+  resolve(subjectId: string, idempotencyKey: string, ownerId?: string): void;
   /**
    * The person forgets the send. False when the device refused the removal, or cannot say whether it
    * still holds it: it is still kept then, and still shown.
    */
-  forget(subjectId: string, idempotencyKey: string): boolean;
+  forget(subjectId: string, idempotencyKey: string, ownerId?: string): boolean;
   /**
    * FIX-TECH-017 S-4: every stored unresolved send of the owner, oldest first. Read only (second
    * review MINOR-1): unlike `get`, it writes nothing, so another person's entry is not returned and is
@@ -98,8 +110,15 @@ export interface JobIntentStore<Action extends string, Body> {
   /** FIX-TECH-017 S-5: whether the storage holds any well-formed entry, whoever's (nothing returned). */
   hasAny(): boolean;
   /**
+   * Whether this send may go out, and what the screen says when it may not (`Standing`). Asked right
+   * before every attempt.
+   */
+  standing(ownerId: string, sendKey: string): Standing;
+  /** False while the device cannot say what it keeps: an empty answer then means nothing. */
+  canRead(): boolean;
+  /**
    * Whether this device still holds the send with this key, whoever's; undefined when its storage
-   * cannot be read. A forgotten send is said to be gone only when this says false.
+   * cannot be read.
    */
   holds(sendKey: string): boolean | undefined;
 }
@@ -107,146 +126,90 @@ export interface JobIntentStore<Action extends string, Body> {
 const isPlain = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** Every well-formed, unexpired entry as stored (any owner); the owner filter is the caller's. */
-function readAll<Action extends string, Body>(
+/** One stored entry as read back (any owner), or undefined when it is not well formed. */
+function intentOf<Action extends string, Body>(
   kind: JobIntentKind<Body>,
-  storage: StorageLike | undefined,
-  nowMs: number,
-): JobIntent<Action, Body>[] {
-  if (storage === undefined) return [];
-  let parsed: unknown;
-  try {
-    const raw = storage.getItem(kind.storageKey);
-    if (raw === null) return [];
-    parsed = JSON.parse(raw);
-  } catch {
-    return [];
+  item: unknown,
+): JobIntent<Action, Body> | undefined {
+  if (!isPlain(item)) return undefined;
+  const body = kind.parseBody(item.body, item.action);
+  if (
+    body === undefined ||
+    !isUuid(item.subjectId) ||
+    typeof item.ownerId !== 'string' ||
+    item.ownerId === '' ||
+    !isUuid(item.workOrderId) ||
+    !isUuid(item.idempotencyKey) ||
+    !isUuid(item.correlationId) ||
+    typeof item.createdAt !== 'number'
+  ) {
+    return undefined;
   }
-  if (!isPlain(parsed) || parsed.version !== 1 || !Array.isArray(parsed.intents)) return [];
-  const kept: JobIntent<Action, Body>[] = [];
-  for (const item of parsed.intents as unknown[]) {
-    if (!isPlain(item)) continue;
-    const body = kind.parseBody(item.body, item.action);
-    if (
-      body !== undefined &&
-      isUuid(item.subjectId) &&
-      typeof item.ownerId === 'string' &&
-      item.ownerId !== '' &&
-      isUuid(item.workOrderId) &&
-      isUuid(item.idempotencyKey) &&
-      isUuid(item.correlationId) &&
-      typeof item.createdAt === 'number' &&
-      nowMs - item.createdAt <= JOB_INTENT_MAX_AGE_MS &&
-      !kept.some((k) => k.subjectId === item.subjectId && k.ownerId === item.ownerId)
-    ) {
-      kept.push(
-        Object.freeze({
-          subjectId: item.subjectId,
-          ownerId: item.ownerId,
-          workOrderId: item.workOrderId,
-          action: item.action as Action,
-          idempotencyKey: item.idempotencyKey,
-          correlationId: item.correlationId,
-          body,
-          createdAt: item.createdAt,
-        }),
-      );
-    }
-  }
-  return kept;
+  return Object.freeze({
+    subjectId: item.subjectId,
+    ownerId: item.ownerId,
+    workOrderId: item.workOrderId,
+    action: item.action as Action,
+    idempotencyKey: item.idempotencyKey,
+    correlationId: item.correlationId,
+    body,
+    createdAt: item.createdAt,
+  });
 }
 
-/** Whether the write was accepted by the device. */
-function writeAll<Action extends string, Body>(
-  kind: JobIntentKind<Body>,
-  storage: StorageLike | undefined,
-  intents: readonly JobIntent<Action, Body>[],
-): boolean {
-  if (storage === undefined) return false;
-  try {
-    storage.setItem(kind.storageKey, JSON.stringify({ version: 1, intents }));
-    return true;
-  } catch {
-    // storage full or blocked: the intent lives in memory only
-    return false;
-  }
+/** What every store of unresolved sends takes, whichever kind it is. */
+export interface IntentStoreOptions {
+  readonly now?: () => number;
+  readonly generateId?: IdGenerator;
+  /** When the page was opened or last signed in to; unset, everything of another person is removed on a load. */
+  readonly openedAt?: number;
+  /** The keys of the sends the page itself made or showed, shared by its stores. */
+  readonly sends?: Set<string>;
+  /** What the page keeps in memory of its sends, shared by its stores. */
+  readonly kept?: PageSends;
 }
 
 export function createJobIntentStore<Action extends string, Body>(
   kind: JobIntentKind<Body>,
   storage: StorageLike | undefined,
-  options: {
-    readonly now?: () => number;
-    readonly generateId?: IdGenerator;
-    /** When the page was opened or last signed in to; unset, everything of another person is removed on a load. */
-    readonly openedAt?: number;
-    /** The keys of the sends the page itself made or showed, shared by its stores. */
-    readonly sends?: Set<string>;
-  } = {},
+  options: IntentStoreOptions = {},
 ): JobIntentStore<Action, Body> {
   type Intent = JobIntent<Action, Body>;
   const now = options.now ?? (() => Date.now());
   const generateId = options.generateId ?? randomId;
-  const holds = (sendKey: string): boolean | undefined =>
-    storageHolds(storage, kind.storageKey, sendKey);
-  const memory = createSendMemory<Intent>(holds, options.sends);
-  /**
-   * For a screen being loaded, right after the server named the person. Of what is not theirs, deleted
-   * is: what was on the device before this page was opened or signed in to (another person, no owner,
-   * malformed), and what this page itself made or showed for the person before. What somebody else sent since, in
-   * another tab, stays: it is still needed there. Never for a button or a send.
-   */
-  const claim = (ownerId: string): void => {
-    if (storage !== undefined) {
-      const kept = readAll<Action, Body>(kind, storage, now()).filter(
-        (i) =>
-          i.ownerId === ownerId ||
-          (madeSince(options.openedAt, i.createdAt, now()) && !memory.knows(i.idempotencyKey)),
-      );
-      let raw: string | null;
-      try {
-        raw = storage.getItem(kind.storageKey);
-      } catch {
-        raw = null;
-      }
-      // rewrite when anything else was there (another person's text never stays readable here)
-      if (raw !== null && raw !== JSON.stringify({ version: 1, intents: kept }))
-        writeAll(kind, storage, kept);
-    }
-    memory.deleteWhere((held) => held.ownerId !== ownerId);
-  };
+  const kept: KeptSends<Intent> = createKeptSends<Intent>(
+    {
+      storageKey: kind.storageKey,
+      list: 'intents',
+      parse: (item) => intentOf<Action, Body>(kind, item),
+      about: (intent) => ({
+        owner: intent.ownerId,
+        subject: intent.subjectId,
+        key: intent.idempotencyKey,
+        at: intent.createdAt,
+      }),
+      maxAgeMs: JOB_INTENT_MAX_AGE_MS,
+    },
+    storage,
+    options,
+  );
   const find = (subjectId: string, ownerId: string): Intent | undefined => {
-    const stored = readAll<Action, Body>(kind, storage, now()).find(
-      (i) => i.subjectId === subjectId && i.ownerId === ownerId,
-    );
-    if (stored !== undefined) {
-      memory.note(subjectId, stored);
-      return stored;
-    }
-    const kept = memory.get(subjectId);
-    if (kept !== undefined && now() - kept.createdAt > JOB_INTENT_MAX_AGE_MS) {
-      memory.delete(subjectId);
-      return undefined;
-    }
-    return kept?.ownerId === ownerId ? kept : undefined;
+    const held = kept.held(subjectId, ownerId);
+    return held.kind === 'held' ? held.send : undefined;
   };
-  const resolve = (subjectId: string, idempotencyKey: string): void => {
-    if (memory.get(subjectId)?.idempotencyKey === idempotencyKey) memory.delete(subjectId);
-    const all = readAll<Action, Body>(kind, storage, now());
-    if (all.some((i) => i.subjectId === subjectId && i.idempotencyKey === idempotencyKey)) {
-      writeAll(
-        kind,
-        storage,
-        all.filter((i) => !(i.subjectId === subjectId && i.idempotencyKey === idempotencyKey)),
-      );
-    }
-  };
+  /** Whose sends of this job carry the key. */
+  const owners = (subjectId: string, key: string, ownerId?: string): string[] =>
+    kept
+      .withKey(key)
+      .filter((f) => f.subject === subjectId && (ownerId === undefined || f.owner === ownerId))
+      .map((f) => f.owner);
   return Object.freeze({
     get(subjectId: string, ownerId: string) {
-      claim(ownerId);
+      kept.claim(ownerId);
       return find(subjectId, ownerId);
     },
     peek: find,
+    held: kept.held,
     begin(
       subjectId: string,
       ownerId: string,
@@ -254,53 +217,45 @@ export function createJobIntentStore<Action extends string, Body>(
       action: Action,
       body: Body,
     ): JobBegun<Action, Body> {
-      const existing = find(subjectId, ownerId);
-      if (existing !== undefined) {
-        return existing.workOrderId === workOrderId &&
-          existing.action === action &&
-          canonical(existing.body) === canonical(body)
-          ? { kind: 'intent', intent: existing }
-          : { kind: 'blocked' };
-      }
-      const made = createIntent(generateId);
-      const intent: Intent = Object.freeze({
-        subjectId,
-        ownerId,
-        workOrderId,
-        action,
-        idempotencyKey: made.idempotencyKey,
-        correlationId: made.correlationId,
-        body: Object.freeze({ ...body }),
-        createdAt: now(),
+      const begun = kept.begin(subjectId, ownerId, () => {
+        const made = createIntent(generateId);
+        return Object.freeze({
+          subjectId,
+          ownerId,
+          workOrderId,
+          action,
+          idempotencyKey: made.idempotencyKey,
+          correlationId: made.correlationId,
+          body: Object.freeze({ ...body }),
+          createdAt: now(),
+        });
       });
-      // read-merge-write against what the store holds NOW, so another tab's entry for another job, and
-      // another person's, survives
-      const written = writeAll(kind, storage, [
-        ...readAll<Action, Body>(kind, storage, now()).filter(
-          (i) => !(i.subjectId === subjectId && i.ownerId === ownerId),
-        ),
-        intent,
-      ]);
-      memory.keep(subjectId, intent, written);
-      return { kind: 'intent', intent };
+      if (begun.kind === 'unreadable') return begun;
+      const { send } = begun;
+      return begun.kind === 'new' ||
+        (send.workOrderId === workOrderId &&
+          send.action === action &&
+          canonical(send.body) === canonical(body))
+        ? { kind: 'intent', intent: send }
+        : { kind: 'blocked' };
     },
-    resolve,
-    forget(subjectId: string, idempotencyKey: string) {
-      if (memory.unsure(subjectId, idempotencyKey)) return false;
-      resolve(subjectId, idempotencyKey);
-      return holds(idempotencyKey) !== true;
+    resolve(subjectId: string, idempotencyKey: string, ownerId?: string) {
+      for (const owner of owners(subjectId, idempotencyKey, ownerId))
+        kept.settle(owner, idempotencyKey);
+    },
+    forget(subjectId: string, idempotencyKey: string, ownerId?: string) {
+      const theirs = owners(subjectId, idempotencyKey, ownerId);
+      // not known to this page: gone, unless the device cannot say
+      if (theirs.length === 0) return kept.canRead();
+      return theirs.map((owner) => kept.forget(owner, idempotencyKey)).every(Boolean);
     },
     list(ownerId: string) {
-      return Object.freeze(
-        readAll<Action, Body>(kind, storage, now())
-          .filter((i) => i.ownerId === ownerId)
-          .sort((a, b) => a.createdAt - b.createdAt),
-      );
+      return Object.freeze(kept.list(ownerId));
     },
-    hasAny() {
-      return readAll<Action, Body>(kind, storage, now()).length > 0;
-    },
-    holds,
+    hasAny: kept.hasAny,
+    standing: kept.standing,
+    canRead: kept.canRead,
+    holds: kept.holds,
   });
 }
 
@@ -318,13 +273,7 @@ export function deviceStorage(): Storage | undefined {
  * included). It undoes nothing on the server: what Fixora already recorded stays recorded.
  */
 export function clearJobIntents(storageKey: string, storage: StorageLike | undefined): void {
-  if (storage === undefined) return;
-  try {
-    if (storage.removeItem === undefined) storage.setItem(storageKey, '');
-    else storage.removeItem(storageKey);
-  } catch {
-    // storage blocked: nothing could have been written either
-  }
+  clearKeptSends(storageKey, storage, thisPage().kept);
 }
 
 /**

@@ -7,21 +7,14 @@ import {
   clearOfferIntentsOnSignOut,
   createIntentStore,
 } from './pending-intents';
+import { blockedDevice, testDevice } from './device.test-support';
 
 /** Two people as the server names them (`user_id`). */
 const A = 'user-a';
 const B = 'user-b';
 
-const memoryStorage = (initial?: string) => {
-  let value: string | null = initial ?? null;
-  return {
-    getItem: () => value,
-    setItem: (_key: string, next: string) => {
-      value = next;
-    },
-    raw: () => value,
-  };
-};
+const memoryStorage = (initial?: string) =>
+  testDevice(initial === undefined ? {} : { [INTENTS_STORAGE_KEY]: initial });
 const ids = () => {
   let n = 0;
   return () => `aaaaaaaa-aaaa-4aaa-8aaa-${String((n += 1)).padStart(12, '0')}`;
@@ -115,14 +108,7 @@ describe('the in-flight intent store (FIX-TECH-003 D6)', () => {
     const none = createIntentStore(undefined, { generateId: ids() });
     const made = none.begin('o1', A, 'accept');
     expect(none.get('o1', A)).toEqual(made);
-    const throwing = {
-      getItem: () => {
-        throw new Error('blocked');
-      },
-      setItem: () => {
-        throw new Error('blocked');
-      },
-    };
+    const throwing = blockedDevice();
     const store = createIntentStore(throwing, { generateId: ids() });
     expect(store.begin('o1', A, 'accept')).toBeDefined();
     for (const junk of [
@@ -158,7 +144,7 @@ describe('FIX-TECH-OWNER-BIND: an offer response is bound to the person who made
     const storage = device(entry());
     const store = createIntentStore(storage, { now: () => 2 });
     expect(store.get('o1', B)).toBeUndefined();
-    expect(storage.raw()).not.toContain(KEY);
+    expect(storage.text()).not.toContain(KEY);
     expect(storedOwners(storage.raw())).toEqual([]);
     // gone for A too: the device no longer holds it
     expect(createIntentStore(storage, { now: () => 2 }).get('o1', A)).toBeUndefined();
@@ -211,7 +197,7 @@ describe('FIX-TECH-OWNER-BIND: an offer response is bound to the person who made
       const storage = device(entry(bad));
       const store = createIntentStore(storage, { now: () => 2, generateId: ids() });
       expect(store.get('o1', A), JSON.stringify(bad)).toBeUndefined();
-      expect(storage.raw()).not.toContain(KEY);
+      expect(storage.text()).not.toContain(KEY);
       expect(store.begin('o1', A, 'accept')?.idempotencyKey).not.toBe(KEY);
     }
   });
@@ -245,10 +231,10 @@ describe('FIX-TECH-OWNER-BIND: an offer response is bound to the person who made
     expect(removed).toBe(1);
     off();
     expect(cleanups).toEqual([]);
-    // without removeItem the key is emptied, and the store then reads nothing
+    // and the store then reads nothing
     const plain = device(entry());
     clearOfferIntents(plain);
-    expect(plain.raw()).toBe('');
+    expect(plain.raw()).toBeNull();
     expect(createIntentStore(plain, { now: () => 2 }).get('o1', A)).toBeUndefined();
     clearOfferIntents(undefined);
   });

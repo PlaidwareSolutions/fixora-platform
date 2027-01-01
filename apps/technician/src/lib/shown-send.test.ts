@@ -6,6 +6,7 @@ import { createFindingIntentStore } from './finding-intents';
 import { createIntentStore } from './pending-intents';
 import { beginStep } from './profile-onboarding';
 import { followSignIns, stillStored, storedOutcome, thisPage } from './shown-send';
+import { testDevice } from './device.test-support';
 
 const A = 'user-a';
 const REQUEST = '99999999-9999-4999-8999-999999999999';
@@ -19,21 +20,7 @@ const BODY = {
 };
 
 /** One device: what every tab of the browser reads and writes. */
-function device() {
-  const values = new Map<string, string>();
-  const state = { refusesWrites: false, unreadable: false };
-  return {
-    state,
-    getItem: (key: string) => {
-      if (state.unreadable) throw new Error('SecurityError');
-      return values.get(key) ?? null;
-    },
-    setItem: (key: string, value: string) => {
-      if (state.refusesWrites) throw new Error('QuotaExceededError');
-      values.set(key, value);
-    },
-  };
-}
+const device = testDevice;
 let made = 0;
 const options = {
   now: () => 1000,
@@ -198,20 +185,20 @@ describe.each(Object.entries(SHARED))('two people, two tabs of one device: %s', 
     expect(open(storage, now, 250).press(B)).toBe(key);
   });
 
-  it('a send the device took, and could not be read back at once, is on the device all the same', () => {
+  it('a send the device took, and could not be read back at once, does not go out and leaves nothing behind', () => {
     const storage = device();
     clock = 100;
     const tab = open(storage, now, 50);
-    const write = storage.setItem;
-    storage.setItem = (key, value) => {
-      write(key, value);
+    tab.load(A);
+    storage.state.afterWrite = () => {
       storage.state.unreadable = true;
     };
-    const key = tab.begin(A) ?? '';
-    storage.setItem = write;
+    // nobody can say whether another tab began one in that moment: nothing is begun
+    expect(tab.begin(A)).toBeUndefined();
     storage.state.unreadable = false;
-    open(storage, now, 60).forget(A, key);
     expect(tab.press(A)).toBeUndefined();
+    expect(open(storage, now, 60).press(A)).toBeUndefined();
+    expect(tab.begin(A)).toBeDefined();
   });
 });
 
@@ -388,8 +375,8 @@ describe('a button means the send its screen shows', () => {
     expect(beginStep(store, A, 'profile_submit', TECH, 3)).toBeUndefined();
     expect(store.get(`profile_submit:${TECH}`, A)).toEqual(newer);
     // the other way round, the step of an earlier version is over and makes room
-    expect(beginStep(store, A, 'profile_submit', TECH, 5)?.payload).toEqual({
-      expected_version: 5,
+    expect(beginStep(store, A, 'profile_submit', TECH, 5)).toMatchObject({
+      payload: { expected_version: 5 },
     });
   });
 });

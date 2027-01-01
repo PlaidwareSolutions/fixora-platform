@@ -34,6 +34,7 @@ import {
 import { useAhead } from '../lib/use-ahead';
 import { type Zone, UTC_ZONE, clockIn, dayIn, zoneOf } from '../lib/zoned-time';
 import { JobCard, ZonedWindowText } from './my-jobs';
+import { keptSend } from '../lib/kept-sends';
 import { stillStored } from '../lib/shown-send';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
@@ -986,16 +987,14 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
               setAttempt((n) => n + 1);
             },
           },
-          {
-            still: () =>
-              stillStored(store.peek(requestId, intent.ownerId), intent.idempotencyKey) !==
-              undefined,
-            gone: () => {
-              say('elsewhere');
+          keptSend(
+            () => store.standing(intent.ownerId, intent.idempotencyKey),
+            (why) => {
+              say(why);
               show({ phase: 'loading' });
               setAttempt((n) => n + 1);
             },
-          },
+          ),
         );
         if (gate === undefined) return;
         clearNotice();
@@ -1189,6 +1188,10 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
     submit: (payload) => {
       if (jobRef.current === undefined || sendingRef.current) return;
       const begun = store.begin(requestId, ownerRef.current, 'schedule', payload);
+      if (begun.kind === 'unreadable') {
+        say('unchecked');
+        return;
+      }
       if (begun.kind === 'blocked') {
         const form = formRef.current;
         if (form !== undefined) show({ ...form, blocked: true });
@@ -1214,7 +1217,7 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
         else {
           // whatever was said before is over once the device let it go
           if (store.forget(requestId, ownerRef.current, shownKey)) clearNotice();
-          else say('kept');
+          else say(store.canRead() ? 'kept' : 'unchecked');
         }
       }
       show({ phase: 'loading' });

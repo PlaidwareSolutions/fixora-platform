@@ -1,7 +1,8 @@
 import { ACTION_INTENTS_STORAGE_KEY } from '../action-intents';
 import { FINDING_INTENTS_STORAGE_KEY } from '../finding-intents';
 import { deviceStorage } from '../job-intents';
-import { OFFLINE_QUEUE_STORAGE_KEY, checkStoredQueue } from '../offline-queue';
+import { type StorageLike, storeOfEntry } from '../kept-sends';
+import { OFFLINE_QUEUE_STORAGE_KEY, checkQueueEntries, checkStoredQueue } from '../offline-queue';
 import { PART_INTENTS_STORAGE_KEY } from '../part-intents';
 import { TASK_INTENTS_STORAGE_KEY } from '../task-intents';
 import { INTENTS_STORAGE_KEY } from '../pending-intents';
@@ -28,11 +29,14 @@ import { SCOPE_INTENTS_STORAGE_KEY } from '../scope-intents';
  *   this build does not have, such as photos held on the device): removed (`unknown_key`). It is
  *   never read, so nothing of it is ever sent.
  *
+ * - a send kept as an entry of its own (FIX-TECH-017 section 10; `kept-sends.ts`, names outside that
+ *   prefix): kept when this build can read it, otherwise removed and reported in the same way.
+ *
  * The person is told (`LocalStateNotice`): the work was not sent to Fixora and is no longer kept.
  * Nothing names the words, the job or a person: an unknown record may be another person's, and its
- * owner is not known before a server read. Nothing is migrated today because no format has
- * changed; a future format uses a new key with its migration from `.v1` in the same build (plan
- * hand-off H-1).
+ * owner is not known before a server read. The seven records are the earlier builds' form: nothing new
+ * is written into them, and what they hold is read from there until it is answered or forgotten
+ * (FIX-TECH-017 section 10; plan hand-off H-1).
  */
 
 export const DEVICE_KEY_PREFIX = 'fixora.technician.';
@@ -67,13 +71,7 @@ export const NOTHING_REJECTED: LocalStateOutcome = Object.freeze({
   changesRemoved: 0,
 });
 
-export interface EnumerableStorage {
-  readonly length: number;
-  key(index: number): string | null;
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-  removeItem(key: string): void;
-}
+export type EnumerableStorage = StorageLike;
 
 const isPlain = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -99,6 +97,22 @@ function envelopeProblem(
     : 'malformed';
 }
 
+/** Why a send kept as its own entry cannot be read; what it holds is judged by its store. */
+function entryProblem(storage: EnumerableStorage, key: string): LocalStateRejection | undefined {
+  let raw: string | null;
+  try {
+    raw = storage.getItem(key);
+  } catch {
+    return undefined; // not readable now: nothing is known of it
+  }
+  if (raw === null) return undefined;
+  try {
+    return isPlain(JSON.parse(raw)) ? undefined : 'malformed';
+  } catch {
+    return 'malformed';
+  }
+}
+
 function removeQuietly(storage: EnumerableStorage, key: string): void {
   try {
     storage.removeItem(key);
@@ -118,7 +132,8 @@ export function checkLocalState(
     keys = [];
     for (let index = 0; index < storage.length; index += 1) {
       const key = storage.key(index);
-      if (key?.startsWith(DEVICE_KEY_PREFIX) === true) keys.push(key);
+      if (key === null) continue;
+      if (key.startsWith(DEVICE_KEY_PREFIX) || storeOfEntry(key) !== undefined) keys.push(key);
     }
   } catch {
     return NOTHING_REJECTED;
@@ -132,7 +147,26 @@ export function checkLocalState(
       // reporting never breaks the check
     }
   };
+  const entries = checkQueueEntries(storage);
+  if (entries.removed > 0) {
+    changesRemoved += entries.removed;
+    tell('unreadable_operation');
+  }
+  if (entries.refused) tell('storage_refused');
   for (const key of keys) {
+    const store = storeOfEntry(key);
+    if (store === OFFLINE_QUEUE_STORAGE_KEY) continue; // checked above
+    if (store !== undefined) {
+      const reason = Object.hasOwn(KNOWN_DEVICE_KEYS, store)
+        ? entryProblem(storage, key)
+        : 'unknown_key';
+      if (reason !== undefined) {
+        removeQuietly(storage, key);
+        recordsRemoved += 1;
+        tell(reason);
+      }
+      continue;
+    }
     const list = Object.hasOwn(KNOWN_DEVICE_KEYS, key) ? KNOWN_DEVICE_KEYS[key] : undefined;
     if (list === undefined) {
       removeQuietly(storage, key);

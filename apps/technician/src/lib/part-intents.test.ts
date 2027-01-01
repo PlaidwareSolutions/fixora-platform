@@ -10,6 +10,7 @@ import {
   clearPartIntentsOnSignOut,
   createPartIntentStore,
 } from './part-intents';
+import { testDevice } from './device.test-support';
 
 const REQUEST = '99999999-9999-4999-8999-999999999999';
 const OTHER_REQUEST = '88888888-8888-4888-8888-888888888888';
@@ -18,19 +19,7 @@ const P1 = '11111111-1111-4111-8111-111111111111';
 const A = '44444444-4444-4444-8444-444444444444';
 const B = '45555555-4444-4444-8444-444444444444';
 
-const deviceStorage = () => {
-  const values = new Map<string, string>();
-  return {
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, next: string) => {
-      values.set(key, next);
-    },
-    removeItem: (key: string) => {
-      values.delete(key);
-    },
-    raw: (key: string) => values.get(key) ?? null,
-  };
-};
+const deviceStorage = testDevice;
 const ids = () => {
   let n = 0;
   return () => `aaaaaaaa-aaaa-4aaa-8aaa-${String((n += 1)).padStart(12, '0')}`;
@@ -85,7 +74,7 @@ describe('the part intent store (D-6): one persisted key and exact body per job,
       BODY,
     );
     expect(createPartIntentStore(storage).get(REQUEST, B)).toBeUndefined();
-    expect(storage.raw(PART_INTENTS_STORAGE_KEY)).not.toContain('P-trap');
+    expect(storage.text()).not.toContain('P-trap');
   });
 
   it('resolve removes only the send whose key was answered; the 30-day bound drops an old one', () => {

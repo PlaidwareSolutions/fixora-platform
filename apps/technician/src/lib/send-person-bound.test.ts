@@ -43,6 +43,7 @@ import { sendScopeIntent } from './scope';
 import { sendScopeChangeIntent } from './scope-change';
 import { isExpiredAnswer } from './use-load';
 import { sendSchedule } from './visit-time';
+import { testDevice } from './device.test-support';
 
 /** The device keeps the send throughout. */
 const kept = {
@@ -494,20 +495,7 @@ describe('G-CMD-RETRY-PERSON-1: one binding per mounted screen, tap or round', (
 });
 
 /** One device's localStorage, all keys (as `owner-bind.test.ts`). */
-function device() {
-  const data = new Map<string, string>();
-  return {
-    getItem: (key: string) => data.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      data.set(key, value);
-    },
-    removeItem: (key: string) => {
-      data.delete(key);
-    },
-    has: (key: string) => data.has(key),
-    text: () => [...data.values()].join('\n'),
-  };
-}
+const device = testDevice;
 
 /** The app's world: the real controller, the app's cleanup registrations, the stores and the replayer. */
 async function app(

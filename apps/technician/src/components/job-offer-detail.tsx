@@ -36,6 +36,7 @@ import { isReadRefusal } from '../lib/refusal';
 import { ROUTES } from '../lib/routes';
 import { isExpiredAnswer } from '../lib/use-load';
 import { OfferCard, when, windowText } from './job-offers';
+import { keptSend } from '../lib/kept-sends';
 import { stillStored } from '../lib/shown-send';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
@@ -640,16 +641,14 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
               setAttempt((n) => n + 1);
             },
           },
-          {
-            still: () =>
-              stillStored(store.peek(offer.id, intent.ownerId), intent.idempotencyKey) !==
-              undefined,
-            gone: () => {
-              say('elsewhere');
+          keptSend(
+            () => store.standing(intent.ownerId, intent.idempotencyKey),
+            (why) => {
+              say(why);
               show({ phase: 'loading' });
               setAttempt((n) => n + 1);
             },
-          },
+          ),
         );
         if (gate === undefined) return;
         clearNotice();
@@ -757,13 +756,17 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
         });
         return;
       }
+      // only the response that was read: one begun since, in another tab, is not what the server settled
+      const settle = (): void => {
+        if (stored !== undefined) store.resolve(offer.id, owner.data, stored.idempotencyKey);
+      };
       if (step.kind === 'confirm_declined') {
-        store.resolve(offer.id, owner.data, stored?.idempotencyKey);
+        settle();
         show({ phase: 'settled', offer, settled: { kind: 'declined' } });
         return;
       }
       if (step.kind === 'confirm_accepted' || step.kind === 'clear') {
-        store.resolve(offer.id, owner.data, stored?.idempotencyKey);
+        settle();
       }
       if (offer.state === 'OFFERED') {
         show({ phase: 'ready', offer, confirmingDecline: false });
@@ -827,12 +830,20 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
       }
       const intent = store.begin(offer.id, ownerRef.current, action);
       if (intent === undefined) {
-        show({ phase: 'ready', offer, confirmingDecline: false, blocked: true });
+        // the device cannot say whether an answer is kept: nothing is begun, and that is what is said
+        const unchecked = !store.canRead();
+        if (unchecked) say('unchecked');
+        show({
+          phase: 'ready',
+          offer,
+          confirmingDecline: false,
+          ...(unchecked ? {} : { blocked: true }),
+        });
         return;
       }
       void run(offer, action, intent);
     },
-    [run, show, store],
+    [run, say, show, store],
   );
 
   const handlers: DetailHandlers = {

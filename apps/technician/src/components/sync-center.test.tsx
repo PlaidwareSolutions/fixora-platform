@@ -250,12 +250,18 @@ describe('the Sync Center view (FIX-TECH-017)', () => {
   });
 
   it('the snapshot keeps the owner’s answers only when the owner is known', () => {
-    const queue = { list: () => [], hasAny: () => false, hasReadable: () => false };
+    const queue = {
+      list: () => [],
+      hasAny: () => false,
+      hasReadable: () => false,
+      canRead: () => true,
+    };
     const none = {
       list: () => [],
       hasAny: () => false,
-      resolve: () => undefined,
+      forget: () => true,
       holds: () => false,
+      canRead: () => true,
     };
     const stores = {
       finding: none,
@@ -270,6 +276,14 @@ describe('the Sync Center view (FIX-TECH-017)', () => {
     const theirs = answer({ operationId: 'x', ownerId: 'someone-else' });
     expect(snapshotOf(stores, queue, [mine, theirs], A).answers).toEqual([mine]);
     expect(snapshotOf(stores, queue, [mine, theirs], undefined).answers).toHaveLength(2);
+  });
+
+  it('a device that cannot be read is said so, never "Nothing is waiting"', () => {
+    const out = render({ snapshot: { ...EMPTY, unread: true } });
+    expect(out).toContain('data-testid="sync-unread"');
+    expect(out).toContain('cannot read what it keeps right now');
+    expect(out).not.toContain('Nothing on this device is waiting');
+    expect(render({ snapshot: EMPTY })).not.toContain('sync-unread');
   });
 
   it('MINOR-2: another sign-in’s work on the device: a neutral line, never "Nothing is waiting"', () => {

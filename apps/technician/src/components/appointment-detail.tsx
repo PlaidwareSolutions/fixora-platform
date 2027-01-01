@@ -45,6 +45,7 @@ import { dayIn, zoneOf } from '../lib/zoned-time';
 import { useAhead } from '../lib/use-ahead';
 import { isExpiredAnswer } from '../lib/use-load';
 import { StateChip, WindowText } from './appointments';
+import { keptSend } from '../lib/kept-sends';
 import { stillStored } from '../lib/shown-send';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
@@ -549,9 +550,10 @@ export function startTap(
   action: Action,
   payload: Readonly<Record<string, unknown>>,
   online: boolean,
-): 'refused_offline' | 'blocked' | 'send' {
+): 'refused_offline' | 'blocked' | 'unreadable' | 'send' {
   if (routeAppointmentTap(action, online) === 'refuse_offline') return 'refused_offline';
-  return store.begin(subjectId, ownerId, action, payload).kind === 'blocked' ? 'blocked' : 'send';
+  const begun = store.begin(subjectId, ownerId, action, payload);
+  return begun.kind === 'intent' ? 'send' : begun.kind;
 }
 
 /** Whether a state replaced the controls and so should take focus. */
@@ -1230,18 +1232,16 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
               startOver();
             },
           },
-          {
-            still: () =>
-              stillStored(store.peek(appointment.id, intent.ownerId), intent.idempotencyKey) !==
-              undefined,
-            gone: () => {
+          keptSend(
+            () => store.standing(intent.ownerId, intent.idempotencyKey),
+            (why) => {
               // overtaken: the read under way shows what is kept
               if (overtaken()) return;
-              say('elsewhere');
+              say(why);
               show({ phase: 'loading' });
               startOver();
             },
-          },
+          ),
         );
         if (gate === undefined) return;
         // overtaken before anything went out: nothing is sent; the step is still kept, and the next
@@ -1460,6 +1460,11 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
         show({ phase: 'refused_offline', appointment, action, seq: refusalsRef.current });
         return;
       }
+      if (step === 'unreadable') {
+        // the device cannot say whether a step is kept: nothing is begun, and what was entered stays
+        say('unchecked');
+        return;
+      }
       if (step === 'blocked') {
         show({ phase: 'ready', appointment, form: 'none', blocked: true });
         return;
@@ -1467,7 +1472,7 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
       const intent = store.peek(appointment.id, ownerRef.current);
       if (intent !== undefined) void run(appointment, action, intent);
     },
-    [run, show, store],
+    [run, say, show, store],
   );
 
   const handlers: DetailHandlers = {

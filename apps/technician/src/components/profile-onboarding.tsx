@@ -20,9 +20,11 @@ import {
   settleStep,
   subjectOf,
 } from '../lib/profile-onboarding';
+import { keptSend } from '../lib/kept-sends';
 import { stillStored } from '../lib/shown-send';
 import { type AccountRefusal, isAccountRefusal } from '../lib/refusal';
 import { StateView } from './state-view';
+import type { SendNoticeKind } from './send-notice';
 
 /**
  * The technician's own start and submit (FIX-VS-003 section 7.5). Shown on the home screen where the
@@ -295,7 +297,7 @@ export function ProfileOnboarding({
   /** Review MINOR-1: the server now names someone else; the context is read again, nothing is sent. */
   readonly onOwnerChanged?: () => void;
   /** Another tab answered or forgot this step: the screen says so, over the state it reads again. */
-  readonly onSentElsewhere?: () => void;
+  readonly onSentElsewhere?: (why: SendNoticeKind) => void;
   /** The account is refused, by the step or the check before it: no company is shown any more. */
   readonly onAccountRefused?: (refusal: AccountRefusal) => void;
   readonly cardFor: (technician: TechnicianResponse) => ReactNode;
@@ -337,10 +339,11 @@ export function ProfileOnboarding({
         show({ base, sending: false, notice: { kind: 'offline' } });
         return;
       }
-      const sentElsewhere = (): void => {
-        unanswered.current = undefined;
+      const sentElsewhere = (why: SendNoticeKind = 'elsewhere'): void => {
+        // one that cannot be checked now is still the one this page waits for
+        if (why === 'elsewhere') unanswered.current = undefined;
         show({ base, sending: false });
-        onSentElsewhere?.();
+        onSentElsewhere?.(why);
         onOwnerChanged?.();
       };
       // answered or forgotten in another tab since: nothing is sent in its place under a new key
@@ -352,6 +355,11 @@ export function ProfileOnboarding({
         return;
       }
       const intent = beginStep(store, ownerId, action, id, version);
+      if (intent === 'unreadable') {
+        show({ base, sending: false });
+        onSentElsewhere?.('unchecked');
+        return;
+      }
       if (intent === undefined) {
         // no owner known, or a newer screen has already sent a later step: the record is read again
         onOwnerChanged?.();
@@ -367,12 +375,7 @@ export function ProfileOnboarding({
           intent.ownerId,
           createCorrelation().correlationId,
           stepRefusal(base, show, onOwnerChanged),
-          {
-            still: () =>
-              stillStored(store.peek(intent.subjectId, ownerId), intent.idempotencyKey) !==
-              undefined,
-            gone: sentElsewhere,
-          },
+          keptSend(() => store.standing(intent.ownerId, intent.idempotencyKey), sentElsewhere),
         );
         if (gate === undefined) return;
         onSend?.();

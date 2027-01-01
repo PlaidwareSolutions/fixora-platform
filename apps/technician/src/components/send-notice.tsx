@@ -7,12 +7,16 @@ export type SendNoticeKind =
   /** Another tab answered, forgot or replaced it; whether it had gone out before is not known here. */
   | 'elsewhere'
   /** "Forget it" was refused by the device: the send is still kept. */
-  | 'kept';
+  | 'kept'
+  /** The device cannot say now what it keeps: nothing was sent, removed or begun. */
+  | 'unchecked';
 
 const TEXT: Record<SendNoticeKind, string> = {
   elsewhere:
     'This was answered or forgotten in another tab, so the app stopped here. This page now shows what Fixora and this device hold.',
   kept: 'This device did not let the app remove it, so it is still kept here. Try again, or free some space on this device first.',
+  unchecked:
+    'This device cannot read what it keeps right now, so nothing was sent or removed. Anything already kept stays kept. Try again in a moment. If this goes on, close the app and open it again.',
 };
 
 /** The control that was used is usually gone by now: the notice takes the focus when it appears. */

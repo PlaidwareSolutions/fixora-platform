@@ -1,8 +1,16 @@
 import { type IdGenerator, createIntent, isUuid, randomId } from '@fixora/api-client';
 import type { SessionController } from '@fixora/auth-client';
 
-import { type StorageLike, clearJobIntents, deviceStorage, isPlainRecord } from './job-intents';
-import { storageHolds } from './shown-send';
+import { clearJobIntents, deviceStorage, isPlainRecord } from './job-intents';
+import {
+  type Held,
+  type Standing,
+  type StorageLike,
+  concernsStore,
+  createKeptSends,
+  entriesIn,
+} from './kept-sends';
+import { type PageSends, thisPage } from './shown-send';
 
 /**
  * The offline mutation queue (FIX-TECH-016; Client Experience Standard sections 12 to 14; OD-W5-12
@@ -26,7 +34,8 @@ import { storageHolds } from './shown-send';
  * (FD-14 F-4 stays the founder's). Every entry names its OWNER, the signed-in person as the server
  * names them; reading filters to the owner and never deletes another person's entry (those go at
  * sign-out). One entry per job and owner (subject: the request id of the screen). Storage may be
- * unavailable; every access is guarded and the queue then lives in this tab's memory only.
+ * unavailable; every access is guarded and the queue then lives in this tab's memory only. How an entry
+ * is kept, and what may be done while the device cannot be read, is `kept-sends.ts`, as for every store.
  */
 export const OFFLINE_QUEUE_STORAGE_KEY = 'fixora.technician.offline-queue.v1';
 
@@ -85,7 +94,9 @@ export type Enqueued =
   /** This job already holds an unresolved operation of this person (this tab or another): nothing new is kept. */
   | { readonly kind: 'blocked'; readonly operation: OfflineOperation }
   /** Not an allowlisted type, or not a well-formed payload: nothing is kept. */
-  | { readonly kind: 'refused' };
+  | { readonly kind: 'refused' }
+  /** The device cannot say now whether this job already holds one: nothing is kept. */
+  | { readonly kind: 'unreadable' };
 
 export interface EnqueueInput {
   readonly type: string;
@@ -100,14 +111,20 @@ export interface OfflineQueue {
   list(ownerId: string): readonly OfflineOperation[];
   /** The owner's entry for a job, if any. */
   get(subjectId: string, ownerId: string): OfflineOperation | undefined;
+  /** The same, saying too when the device cannot tell (`unreadable`): then there may be one. */
+  held(subjectId: string, ownerId: string): Held<OfflineOperation>;
   enqueue(input: EnqueueInput): Enqueued;
   /** Removes an entry the server answered definitively (never sent again by this tab, whatever the device does). */
   remove(operationId: string): void;
   /**
-   * The person forgets an entry. False when the device did not let the app remove it: then nothing
-   * was changed, it is still kept and would still be sent.
+   * The person forgets an entry. False when the device did not let the app remove it, or cannot say
+   * whether it is gone: it is still kept then, and would still be sent.
    */
   forget(operationId: string): boolean;
+  /** What stands of an entry of the owner: only `stored` and `memory` may be sent. */
+  standing(ownerId: string, operationId: string): Standing;
+  /** False while the device cannot say what it keeps: an empty list then means nothing. */
+  canRead(): boolean;
   /** Whether any entry is stored, whoever's (decides whether the owner must be read at all). */
   hasAny(): boolean;
   /**
@@ -201,78 +218,49 @@ function parseAll(raw: string | null): OfflineOperation[] {
   return kept;
 }
 
-const serialise = (operations: readonly OfflineOperation[]): string =>
-  JSON.stringify({ version: 1, operations });
-
 export function createOfflineQueue(
   storage: StorageLike | undefined,
-  options: { readonly now?: () => number; readonly generateId?: IdGenerator } = {},
-): OfflineQueue & { readonly notify: () => void; readonly forgetMemory: () => void } {
+  options: {
+    readonly now?: () => number;
+    readonly generateId?: IdGenerator;
+    /** What the page keeps in memory of its sends. */
+    readonly kept?: PageSends;
+  } = {},
+): OfflineQueue & { readonly notify: () => void } {
   const now = options.now ?? (() => Date.now());
   const generateId = options.generateId ?? randomId;
   const listeners = new Set<() => void>();
-  /** The queue when storage is missing or refused a write. */
-  let memory: OfflineOperation[] = [];
-  let memoryOnly = storage === undefined;
-  /** The entries this tab saw in the storage: once gone from there, they were sent or forgotten. */
-  const seen = new Set<string>();
-
-  const readRaw = (): string | null => {
-    if (memoryOnly || storage === undefined) return null;
-    try {
-      return storage.getItem(OFFLINE_QUEUE_STORAGE_KEY);
-    } catch {
-      memoryOnly = true;
-      return null;
-    }
-  };
-  const load = (): OfflineOperation[] => {
-    const stored = memoryOnly ? undefined : parseAll(readRaw());
-    // asked again: a storage that refused the read just now leaves only the memory
-    if (stored !== undefined && !memoryOnly) {
-      for (const op of stored) seen.add(op.operation_id);
-      return stored;
-    }
-    return memory.filter(
-      (op) =>
-        operationOf(op) !== undefined &&
-        // another tab sent or forgot it: this tab's memory does not bring it back
-        !(
-          seen.has(op.operation_id) &&
-          storageHolds(storage, OFFLINE_QUEUE_STORAGE_KEY, op.operation_id) === false
-        ),
-    );
-  };
-  const save = (operations: readonly OfflineOperation[]): void => {
-    memory = [...operations];
-    if (!memoryOnly && storage !== undefined) {
-      try {
-        storage.setItem(OFFLINE_QUEUE_STORAGE_KEY, serialise(operations));
-        for (const op of operations) seen.add(op.operation_id);
-      } catch {
-        // storage full or blocked: the queue lives in this tab's memory from now on
-        memoryOnly = true;
-      }
-    }
-  };
+  const kept = createKeptSends<OfflineOperation>(
+    {
+      storageKey: OFFLINE_QUEUE_STORAGE_KEY,
+      list: 'operations',
+      parse: operationOf,
+      about: (op) => ({
+        owner: op.owner_id,
+        subject: op.subject_id,
+        key: op.operation_id,
+        at: Date.parse(op.created_at),
+      }),
+    },
+    storage,
+    { now, kept: options.kept },
+  );
   const notify = (): void => {
     for (const listener of [...listeners]) listener();
   };
-  /** The owner's entries (review MINOR-4: a filter on read; nothing of anyone else is deleted here). */
-  const own = (ownerId: string): OfflineOperation[] =>
-    load().filter((op) => op.owner_id === ownerId);
 
   return Object.freeze({
     list(ownerId: string) {
-      return Object.freeze(
-        own(ownerId).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)),
-      );
+      return Object.freeze(kept.list(ownerId));
     },
     get(subjectId: string, ownerId: string) {
-      return own(ownerId).find((op) => op.subject_id === subjectId);
+      const held = kept.held(subjectId, ownerId);
+      return held.kind === 'held' ? held.send : undefined;
     },
+    held: kept.held,
     enqueue(input: EnqueueInput): Enqueued {
       if (!isQueueable(input.type)) return { kind: 'refused' };
+      const type = input.type;
       const payload = parseFindingPayload(input.payload);
       if (
         payload === undefined ||
@@ -283,65 +271,61 @@ export function createOfflineQueue(
         return { kind: 'refused' };
       }
       // checked against what is stored NOW (review MINOR-4): another tab's entry for this job blocks
-      const all = load();
-      const existing = all.find(
-        (op) => op.subject_id === input.subjectId && op.owner_id === input.ownerId,
-      );
-      if (existing !== undefined) return { kind: 'blocked', operation: existing };
-      const rule = OFFLINE_OPERATION_TYPES[input.type];
-      const made = createIntent(generateId);
-      const operation: OfflineOperation = Object.freeze({
-        operation_id: made.idempotencyKey,
-        operation_type: input.type,
-        operation_version: rule.operationVersion,
-        entity_type: rule.entityType,
-        entity_id: input.entityId,
-        expected_entity_version: payload.expected_version,
-        created_at: new Date(now()).toISOString(),
-        payload,
-        subject_id: input.subjectId,
-        owner_id: input.ownerId,
-        correlation_id: made.correlationId,
-        status: 'QUEUED',
+      const begun = kept.begin(input.subjectId, input.ownerId, (): OfflineOperation => {
+        const rule = OFFLINE_OPERATION_TYPES[type];
+        const made = createIntent(generateId);
+        return Object.freeze({
+          operation_id: made.idempotencyKey,
+          operation_type: type,
+          operation_version: rule.operationVersion,
+          entity_type: rule.entityType,
+          entity_id: input.entityId,
+          expected_entity_version: payload.expected_version,
+          created_at: new Date(now()).toISOString(),
+          payload,
+          subject_id: input.subjectId,
+          owner_id: input.ownerId,
+          correlation_id: made.correlationId,
+          status: 'QUEUED',
+        });
       });
-      // read-merge-write against what is stored NOW, so every other entry survives
-      save([...all, operation]);
+      if (begun.kind === 'unreadable') return begun;
+      if (begun.kind === 'held') return { kind: 'blocked', operation: begun.send };
       notify();
-      return { kind: 'queued', operation };
+      return { kind: 'queued', operation: begun.send };
     },
     remove(operationId: string) {
-      const all = load();
-      if (!all.some((op) => op.operation_id === operationId)) return;
-      save(all.filter((op) => op.operation_id !== operationId));
+      const known = kept.withKey(operationId);
+      if (known.length === 0) return;
+      for (const { owner } of known) kept.settle(owner, operationId);
       notify();
     },
     forget(operationId: string) {
-      const keeps = (): boolean | undefined =>
-        storageHolds(storage, OFFLINE_QUEUE_STORAGE_KEY, operationId);
-      if (storage !== undefined && keeps() !== false) {
-        try {
-          const rest = parseAll(storage.getItem(OFFLINE_QUEUE_STORAGE_KEY)).filter(
-            (op) => op.operation_id !== operationId,
-          );
-          storage.setItem(OFFLINE_QUEUE_STORAGE_KEY, serialise(rest));
-        } catch {
-          // refused: asked below whether it is still there
-        }
-        const still = keeps();
-        // a storage that cannot be read may still hold what this tab once saw there
-        if (still === true || (still === undefined && seen.has(operationId))) return false;
-      }
-      memory = memory.filter((op) => op.operation_id !== operationId);
-      notify();
-      return true;
+      const known = kept.withKey(operationId);
+      // not known to this page: gone, unless the device cannot say
+      const gone =
+        known.length === 0
+          ? kept.canRead()
+          : known.map(({ owner }) => kept.forget(owner, operationId)).every(Boolean);
+      if (gone) notify();
+      return gone;
     },
+    standing: kept.standing,
+    canRead: kept.canRead,
     hasAny() {
       // FIX-TECH-015 lead ruling (session A): kind-agnostic by construction. ANY stored entry counts,
       // also one of an operation type this build does not read (a later part of FIX-TECH-016 written
       // by a newer build in another tab), and a record that does not parse: the update hold must not
       // miss pending work because this build's parser cannot read it. Nothing here sends or reads it
-      if (memoryOnly) return load().length > 0;
-      const raw = readRaw();
+      if (kept.hasAny()) return true;
+      if (storage === undefined) return false;
+      let raw: string | null;
+      try {
+        if (entriesIn(storage, OFFLINE_QUEUE_STORAGE_KEY).length > 0) return true;
+        raw = storage.getItem(OFFLINE_QUEUE_STORAGE_KEY);
+      } catch {
+        return false; // what this page knows of was counted above
+      }
       if (raw === null || raw === '') return false;
       try {
         const parsed: unknown = JSON.parse(raw);
@@ -353,9 +337,7 @@ export function createOfflineQueue(
       }
       return true;
     },
-    hasReadable() {
-      return load().length > 0;
-    },
+    hasReadable: kept.hasAny,
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => {
@@ -363,10 +345,6 @@ export function createOfflineQueue(
       };
     },
     notify,
-    /** Sign-out: the memory copy goes too (the storage is cleared by the caller). */
-    forgetMemory() {
-      memory = [];
-    },
   });
 }
 
@@ -379,11 +357,11 @@ let device: ReturnType<typeof createOfflineQueue> | undefined;
  */
 export function deviceOfflineQueue(): OfflineQueue {
   if (device !== undefined) return device;
-  const queue = createOfflineQueue(deviceStorage());
+  const queue = createOfflineQueue(deviceStorage(), { kept: thisPage().kept });
   device = queue;
   if (typeof window !== 'undefined') {
     window.addEventListener('storage', (event) => {
-      if (event.key === OFFLINE_QUEUE_STORAGE_KEY || event.key === null) queue.notify();
+      if (concernsStore(event.key, OFFLINE_QUEUE_STORAGE_KEY)) queue.notify();
     });
   }
   return queue;
@@ -395,7 +373,6 @@ export function deviceOfflineQueue(): OfflineQueue {
  */
 export function clearOfflineQueue(storage: StorageLike | undefined = deviceStorage()): void {
   clearJobIntents(OFFLINE_QUEUE_STORAGE_KEY, storage);
-  device?.forgetMemory();
   device?.notify();
 }
 
@@ -432,8 +409,18 @@ export type StoredQueueCheck =
  * is removed. Never sends anything; an entry of a type outside the allowlist (a later part of
  * FIX-TECH-016, or another build) is never read as one of ours.
  */
-export function checkStoredQueue(storage: StorageLike | undefined): StoredQueueCheck {
+export function checkStoredQueue(
+  storage: Pick<StorageLike, 'getItem' | 'setItem' | 'removeItem'> | undefined,
+): StoredQueueCheck {
   if (storage === undefined) return { kind: 'compatible' };
+  /** That record alone: the entries kept one by one are not part of what could not be read. */
+  const removeRecord = (): void => {
+    try {
+      storage.removeItem(OFFLINE_QUEUE_STORAGE_KEY);
+    } catch {
+      // refused: it is still never read or sent
+    }
+  };
   let raw: string | null;
   try {
     raw = storage.getItem(OFFLINE_QUEUE_STORAGE_KEY);
@@ -445,11 +432,11 @@ export function checkStoredQueue(storage: StorageLike | undefined): StoredQueueC
   try {
     parsed = JSON.parse(raw);
   } catch {
-    clearJobIntents(OFFLINE_QUEUE_STORAGE_KEY, storage);
+    removeRecord();
     return { kind: 'envelope_rejected', reason: 'malformed' };
   }
   if (!isPlainRecord(parsed) || !Array.isArray(parsed.operations) || parsed.version !== 1) {
-    clearJobIntents(OFFLINE_QUEUE_STORAGE_KEY, storage);
+    removeRecord();
     const version = isPlainRecord(parsed) ? parsed.version : undefined;
     return {
       kind: 'envelope_rejected',
@@ -474,8 +461,35 @@ export function checkStoredQueue(storage: StorageLike | undefined): StoredQueueC
     // final-tip review MINOR-2: the device refused the rewrite (a full storage)
     if (keptRaw.length > 0) return { kind: 'rewrite_refused' };
     // nothing in it can be sent: removing the whole record loses nothing and frees the hold
-    clearJobIntents(OFFLINE_QUEUE_STORAGE_KEY, storage);
+    removeRecord();
   }
   device?.notify();
   return { kind: 'entries_rejected', removed };
+}
+
+/**
+ * The same check for the entries kept one by one (FIX-TECH-017 section 10): every one this build
+ * cannot send is removed and counted, so the caller tells the person. `refused`: the device did not let
+ * one go; it is still never read or sent.
+ */
+export function checkQueueEntries(storage: StorageLike): {
+  readonly removed: number;
+  readonly refused: boolean;
+} {
+  let removed = 0;
+  let refused = false;
+  try {
+    for (const { name, value } of entriesIn(storage, OFFLINE_QUEUE_STORAGE_KEY)) {
+      if (operationOf(value) !== undefined) continue;
+      try {
+        storage.removeItem(name);
+        removed += 1;
+      } catch {
+        refused = true;
+      }
+    }
+  } catch {
+    // it cannot be read now: nothing is removed
+  }
+  return { removed, refused };
 }

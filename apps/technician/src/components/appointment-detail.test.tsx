@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Settled } from '../lib/appointment-actions';
 import type { AppointmentView } from '../lib/appointments';
-import { createActionIntentStore } from '../lib/action-intents';
+import { ACTION_INTENTS_STORAGE_KEY, createActionIntentStore } from '../lib/action-intents';
 import type { NewTime } from '../lib/visit-time';
 import { UTC_ZONE } from '../lib/zoned-time';
 import {
@@ -15,6 +15,7 @@ import {
   startTap,
   takesFocus,
 } from './appointment-detail';
+import { testDevice } from '../lib/device.test-support';
 
 /** The key of the unresolved send a screen shows. */
 const SHOWN_KEY = 'aaaaaaaa-0000-4000-8000-00000000000a';
@@ -372,16 +373,8 @@ describe('en route, arrival and the maps hand-off (FIX-TECH-005)', () => {
   });
 });
 
-const memoryStorage = (initial: string | null = null) => {
-  let value = initial;
-  return {
-    getItem: () => value,
-    setItem: (_key: string, next: string) => {
-      value = next;
-    },
-    raw: () => value,
-  };
-};
+const memoryStorage = (initial: string | null = null) =>
+  testDevice(initial === null ? {} : { [ACTION_INTENTS_STORAGE_KEY]: initial });
 const wave4 = (subjectId: string, extra: readonly Record<string, unknown>[] = []) =>
   JSON.stringify({
     version: 1,
@@ -409,20 +402,13 @@ describe('FIX-TECH-016 Part 2: what the screen does on opening and on a tap (pur
     const store = createActionIntentStore(storage, { now: () => 2 });
     const detail = loadedDetail(appt(), store, A);
     expect(detail).toMatchObject({ phase: 'ready', dropped: { action: 'arrived', removed: true } });
-    expect(storage.raw()).not.toContain('11111111-1111-4111-8111-111111111111');
+    expect(storage.text()).not.toContain('11111111-1111-4111-8111-111111111111');
     expect(loadedDetail(appt(), store, A)).toEqual(ready());
   });
   it('a refused delete is named as not removed, and the tap is still never returned', () => {
-    const value = wave4('a1');
-    const store = createActionIntentStore(
-      {
-        getItem: () => value,
-        setItem: () => {
-          throw new Error('quota');
-        },
-      },
-      { now: () => 2 },
-    );
+    const device = memoryStorage(wave4('a1'));
+    device.state.refusesWrites = true;
+    const store = createActionIntentStore(device, { now: () => 2 });
     expect(loadedDetail(appt(), store, A)).toMatchObject({
       phase: 'ready',
       dropped: { action: 'arrived', removed: false },
@@ -510,7 +496,7 @@ describe('FIX-TECH-OWNER-BIND: the appointment opened by another person shows an
     const detail = loadedDetail(appt(), store, B);
     expect(detail).toEqual(ready());
     expect(html(detail)).not.toContain('Check with Fixora');
-    expect(storage.raw()).not.toContain(KEY);
+    expect(storage.text()).not.toContain(KEY);
     expect(startTap(store, 'a1', B, 'en_route', {}, true)).toBe('send');
     expect(store.get('a1', B)?.idempotencyKey).not.toBe(KEY);
   });
@@ -523,7 +509,7 @@ describe('FIX-TECH-OWNER-BIND: the appointment opened by another person shows an
     expect(loadedDetail(appt(), createActionIntentStore(legacy, { now: () => 2 }), A)).toEqual(
       ready(),
     );
-    expect(legacy.raw()).not.toContain(KEY);
+    expect(legacy.text()).not.toContain(KEY);
   });
 });
 

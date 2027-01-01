@@ -1357,7 +1357,7 @@ describe('FIX-TECH-016 offline queue source scans', () => {
       'service.record_finding',
     ]);
     // the queue branch is taken only on the device's offline word (routeSave, unit-tested in offline-findings)
-    expect(screen).toMatch(/routeSave\(\{ online: isOnline\(\),/);
+    expect(screen).toMatch(/routeSave\(\{\s*online: isOnline\(\),/);
     expect(screen).toMatch(
       /if \(routed\.kind === 'queue'\) \{\s*const queued = offline\.queue\.enqueue\(/,
     );
@@ -1477,7 +1477,7 @@ describe('FIX-TECH-016 Part 2: nothing of the appointment or the offer is queued
 
   it('the action intent store writes no offline or sent flag and returns no queued tap', () => {
     expect(intents).not.toMatch(/markSent|offline:|sent:/);
-    expect(intents).toMatch(/if \(!isPlain\(item\) \|\| isQueuedTap\(item\)\) continue;/);
+    expect(intents).toMatch(/if \(!isPlain\(item\) \|\| isQueuedTap\(item\)\) return undefined;/);
   });
 
   it('accepting an offer is refused on the device offline word BEFORE anything is stored or sent', () => {
@@ -1519,8 +1519,12 @@ describe('FIX-TECH-017 Sync Center source scans', () => {
       expect(text).not.toMatch(/runCommand|\.enqueue\(|\bsend[A-Z][A-Za-z]*\(|method:\s*'POST'/);
     }
     expect(lib).not.toMatch(/\.call\(|\.replay\(/);
-    // the one send: replay(), inside sendNow, after the device's offline word is read at the tap
-    expect(screen.match(/\.replay\(\)/g)).toHaveLength(1);
+    // the one send: replay(listed), inside sendNow, after the device's offline word is read at the tap,
+    // and only for the findings the page lists
+    expect(screen.match(/\.replay\(/g)).toHaveLength(1);
+    expect(screen).toMatch(
+      /const listed = snapshot\.waiting\.operations\.map\(\(op\) => op\.operation_id\);/,
+    );
     // review MINOR-6 (mutation M6): the word itself appears once, so no other path (an indexed
     // `['replay']()`, a destructured name) can replay; opening the page runs openSync alone
     expect(screen.match(/(?<!-)\breplay\b(?!\s*[!=]==)/g)).toHaveLength(1);
@@ -1531,7 +1535,7 @@ describe('FIX-TECH-017 Sync Center source scans', () => {
     expect(open).toMatch(/openSync\(\{ api, session, reporter, replayer, correlationId \}\)/);
     const send = /sendNow: \(\) => \{[\s\S]*?\n {4}\},/.exec(screen)?.[0] ?? '';
     expect(send.indexOf('if (!isOnline())')).toBeGreaterThan(-1);
-    expect(send.indexOf('if (!isOnline())')).toBeLessThan(send.indexOf('.replay()'));
+    expect(send.indexOf('if (!isOnline())')).toBeLessThan(send.indexOf('.replay(listed)'));
   });
 
   it('section 0: no row, count or placeholder for photos, notes or checklist progress (FIX-TECH-016 Parts 3 and 4)', () => {
@@ -1641,7 +1645,7 @@ describe('FIX-TECH-OWNER-BIND: the action and offer intent stores are bound to t
     expect(gated).toHaveLength(10);
     for (const file of gated) {
       expect(code(file), file).toMatch(
-        /still: \(\) =>\s*stillStored\([\s\S]{1,80}?, intent\.idempotencyKey\) !==\s*undefined,\s*gone: /,
+        /keptSend\(\s*\(\) =>\s*(?:ownerRef\.current === intent\.ownerId\s*\? )?store\.standing\(intent\.ownerId, intent\.idempotencyKey\)/,
       );
     }
   });
@@ -1729,7 +1733,7 @@ describe('FIX-TECH-OWNER-BIND: the action and offer intent stores are bound to t
       // one gate per screen, on the stored entry's own owner, with the shared refusal
       expect(text.match(/const gate = await ownerAllows\(/g), name).toHaveLength(1);
       expect(text, name).toMatch(
-        /const gate = await ownerAllows\(\s*api,\s*bound,\s*intent\.ownerId,\s*createCorrelation\(\)\.correlationId,\s*refusal,\s*\{\s*still: \(\) => stillStored\(held\(\), intent\.idempotencyKey\) !== undefined,\s*gone: showStored,\s*\},?\s*\);\s*if \(gate === undefined\) return;/,
+        /const gate = await ownerAllows\(\s*api,\s*bound,\s*intent\.ownerId,\s*createCorrelation\(\)\.correlationId,\s*refusal,\s*keptSend\(\s*\(\) =>\s*ownerRef\.current === intent\.ownerId\s*\? store\.standing\(intent\.ownerId, intent\.idempotencyKey\)\s*: 'gone',\s*showStored,\s*\),?\s*\);\s*if \(gate === undefined\) return;/,
       );
       expect(text, name).toMatch(/const refusal = jobSendRefusal\(\{/);
       const gate = text.search(/const gate = await ownerAllows\(/);
@@ -1930,7 +1934,8 @@ describe('G-CMD-RETRY-PERSON-1: every send is bound to the person of its mounted
 
   it('hole 1: the replayer binds per round and compares the person through the binding only', () => {
     const replay = code(join(SRC, 'lib/offline-replay.ts'));
-    const run = /async function run\(\)[\s\S]*?\n {2}\}\n/.exec(replay)?.[0] ?? '';
+    const run =
+      /async function run\(only\?: readonly string\[\]\)[\s\S]*?\n {2}\}\n/.exec(replay)?.[0] ?? '';
     const bind = run.indexOf('const round = session.bind();');
     expect(bind).toBeGreaterThan(-1);
     expect(run.indexOf('await owner(guarded, round)')).toBeGreaterThan(bind);
@@ -1941,7 +1946,7 @@ describe('G-CMD-RETRY-PERSON-1: every send is bound to the person of its mounted
     // each attempt first asks the queue whether the finding is still kept, then goes through `guarded`
     expect(run).toMatch(/sendFinding\(\s*kept,\s*round,/);
     expect(run).toMatch(
-      /const kept: Caller = \{[\s\S]*?=== operation\.operation_id\)\s*return \(guarded\.call/,
+      /const kept: Caller = \{[\s\S]*?const stands = queue\.standing\(ownerId, id\);\s*if \(maySend\(stands\)\)\s*return \(guarded\.call/,
     );
     expect(replay).toMatch(
       /if \(!round\.current\(\)\) return undefined;\s*const answer = await round\.withRenewal\(/,

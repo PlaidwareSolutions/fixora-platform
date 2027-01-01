@@ -47,6 +47,7 @@ import { ROUTES, briefPath, scopePath } from '../lib/routes';
 import { type TextProblem, textProblem } from '../lib/text-bound';
 import { whenHere } from '../lib/time';
 import { type LoadState, isExpiredAnswer, useLoad } from '../lib/use-load';
+import { keptSend } from '../lib/kept-sends';
 import { stillStored, storedOutcome } from '../lib/shown-send';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
@@ -1059,10 +1060,13 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
           intent.ownerId,
           createCorrelation().correlationId,
           refusal,
-          {
-            still: () => stillStored(held(), intent.idempotencyKey) !== undefined,
-            gone: showStored,
-          },
+          keptSend(
+            () =>
+              ownerRef.current === intent.ownerId
+                ? store.standing(intent.ownerId, intent.idempotencyKey)
+                : 'gone',
+            showStored,
+          ),
         );
         if (gate === undefined) return;
         if (intent.action === 'accept') {
@@ -1073,7 +1077,8 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
           const accepted = settleAccept(acceptance);
           const heard = accountRefusalOf(acceptance);
           if (heard !== undefined) refused(heard);
-          if (resolvesAccept(accepted)) store.resolve(requestId, intent.idempotencyKey);
+          if (resolvesAccept(accepted))
+            store.resolve(requestId, intent.idempotencyKey, intent.ownerId);
           if (!resolvesAccept(accepted)) {
             announce({
               kind: 'pending',
@@ -1096,7 +1101,8 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
         const settled = settleFinding(outcomeOf);
         const heard = accountRefusalOf(outcomeOf);
         if (heard !== undefined) refused(heard);
-        if (resolvesFinding(settled)) store.resolve(requestId, intent.idempotencyKey);
+        if (resolvesFinding(settled))
+          store.resolve(requestId, intent.idempotencyKey, intent.ownerId);
         if (!resolvesFinding(settled)) {
           announce({
             kind: 'pending',
@@ -1125,19 +1131,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
         sendingRef.current = false;
       }
     },
-    [
-      api,
-      bound,
-      reporter,
-      requestId,
-      store,
-      announce,
-      held,
-      refused,
-      reread,
-      showStored,
-      clearNotice,
-    ],
+    [api, bound, reporter, requestId, store, announce, refused, reread, showStored, clearNotice],
   );
 
   useEffect(() => {
@@ -1278,6 +1272,15 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
   const shownKey = outcome?.kind === 'pending' ? outcome.intent.idempotencyKey : undefined;
   const shownQueued = outcome?.kind === 'queued' ? outcome.operation.operation_id : undefined;
 
+  /** "Send now" on a queued finding: that one goes, never one kept in its place since (section 10). */
+  const sendQueued = async ({ operation_id: id, owner_id: owner }: OfflineOperation) => {
+    const answers = await offline.replayer.replay([id]);
+    if (!mounted.current || answers.some((answer) => answer.operationId === id)) return;
+    const stands = offline.queue.standing(owner, id);
+    if (stands === 'gone') showStored();
+    else if (stands === 'unsure') showStored('unchecked');
+  };
+
   const handlers: FindingsHandlers = {
     edit: (next) => {
       setDraft(next);
@@ -1308,13 +1311,24 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
             : null,
       };
       // FIX-TECH-016 D-5, D-6: one unresolved send per job, whether queued or sent without an answer
-      const routed = routeSave({ online: isOnline(), held: held(), queued: queuedOp() });
+      const sentBefore = store.held(requestId, owner);
+      const queuedBefore = offline.queue.held(requestId, owner);
+      const routed = routeSave({
+        online: isOnline(),
+        held: sentBefore.kind === 'held' ? sentBefore.send : undefined,
+        queued: queuedBefore.kind === 'held' ? queuedBefore.send : undefined,
+      });
       if (routed.kind === 'pending') {
         announce({ kind: 'pending', intent: routed.intent });
         return;
       }
       if (routed.kind === 'blocked') {
         announce({ kind: 'queued', operation: routed.operation, blocked: true });
+        return;
+      }
+      if (sentBefore.kind === 'unreadable' || queuedBefore.kind === 'unreadable') {
+        // the device cannot say whether a send of this job is kept: nothing new is, the words stay here
+        say('unchecked');
         return;
       }
       if (routed.kind === 'queue') {
@@ -1327,6 +1341,10 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
           payload: body,
         });
         if (queued.kind === 'refused') return;
+        if (queued.kind === 'unreadable') {
+          say('unchecked');
+          return;
+        }
         clearNotice();
         if (queued.kind === 'queued') {
           reporter.report({
@@ -1344,6 +1362,10 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
         return;
       }
       const begun = store.begin(requestId, owner, view.workOrderId, 'record', body);
+      if (begun.kind === 'unreadable') {
+        say('unchecked');
+        return;
+      }
       if (begun.kind === 'blocked') {
         // another send of this job is unresolved on this device: show it, send nothing new
         const pending = held();
@@ -1364,6 +1386,10 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       }
       const body: AcceptBody = { expected_version: view.version };
       const begun = store.begin(requestId, owner, view.workOrderId, 'accept', body);
+      if (begun.kind === 'unreadable') {
+        say('unchecked');
+        return;
+      }
       if (begun.kind === 'blocked') {
         const other = held();
         if (other !== undefined) announce({ kind: 'pending', intent: other });
@@ -1377,7 +1403,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       const waiting = queuedOp();
       const mine = stillStored(held(), shownKey);
       if (waiting !== undefined && waiting.operation_id === shownQueued) {
-        void offline.replayer.replay();
+        void sendQueued(waiting);
       } else if (mine !== undefined) void run(mine);
       else showStored();
     },
@@ -1388,8 +1414,8 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       const kept = queuedOp();
       if (kept !== undefined && kept.operation_id === shownQueued) {
         if (!offline.queue.forget(kept.operation_id)) {
-          // the device refused the removal: it is still kept and would still be sent
-          showStored('kept');
+          // the device refused the removal, or cannot say: it is still kept and would still be sent
+          showStored(offline.queue.canRead() ? 'kept' : 'unchecked');
           return;
         }
         if (draft.text.trim() === '') setDraft(draftOfQueued(kept));
@@ -1403,9 +1429,9 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
         showStored();
         return;
       }
-      if (!store.forget(requestId, mine.idempotencyKey)) {
-        // the device refused the removal: the send is still kept, and the page says so
-        showStored('kept');
+      if (!store.forget(requestId, mine.idempotencyKey, mine.ownerId)) {
+        // the device refused the removal, or cannot say: the send is still kept, and the page says so
+        showStored(store.canRead() ? 'kept' : 'unchecked');
         return;
       }
       if (mine.action === 'record' && draft.text.trim() === '') {

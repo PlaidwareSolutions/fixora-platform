@@ -47,7 +47,8 @@ export const subjectOf = (action: ProfileAction, technicianId: string): string =
  * intent of the same step for another version is moot, so it is dropped: had it reached the server,
  * the slot would no longer be open (start) or the record no longer started (submit), and the screen
  * would not offer this step at this version. Only the owner's intent is ever taken up or dropped
- * (FIX-TECH-OWNER-BIND); with no owner known nothing is begun.
+ * (FIX-TECH-OWNER-BIND); with no owner known nothing is begun. `unreadable`: the device cannot say
+ * what it keeps, so nothing is begun and nothing is dropped.
  */
 export function beginStep(
   store: ActionIntentStore,
@@ -55,17 +56,20 @@ export function beginStep(
   action: ProfileAction,
   technicianId: string,
   version: number,
-): ActionIntent | undefined {
+): ActionIntent | 'unreadable' | undefined {
   const subject = subjectOf(action, technicianId);
   const payload = { expected_version: version };
   let begun = store.begin(subject, ownerId, action, payload);
   if (begun.kind === 'blocked') {
     const other = store.peek(subject, ownerId);
+    if (other === undefined) return store.canRead() ? undefined : 'unreadable';
     // a send of a LATER version was made on a newer screen: this one is out of date and drops nothing
-    if (Number(other?.payload.expected_version) > version) return undefined;
-    store.resolve(subject, ownerId, other?.idempotencyKey);
+    if (Number(other.payload.expected_version) > version) return undefined;
+    if (store.standing(ownerId, other.idempotencyKey) === 'unsure') return 'unreadable';
+    store.resolve(subject, ownerId, other.idempotencyKey);
     begun = store.begin(subject, ownerId, action, payload);
   }
+  if (begun.kind === 'unreadable') return 'unreadable';
   return begun.kind === 'intent' ? begun.intent : undefined;
 }
 

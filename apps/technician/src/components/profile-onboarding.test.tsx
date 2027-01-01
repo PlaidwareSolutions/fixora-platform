@@ -35,6 +35,9 @@ const offline = {
     forget: () => true,
     hasAny: () => false,
     hasReadable: () => false,
+    held: () => ({ kind: 'none' as const }),
+    standing: () => 'gone' as const,
+    canRead: () => true,
     subscribe: () => () => undefined,
   },
   replayer: {
