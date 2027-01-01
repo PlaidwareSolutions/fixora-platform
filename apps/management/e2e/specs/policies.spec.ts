@@ -453,7 +453,15 @@ test.describe('the policy screens (FIX-MGMT-004)', () => {
     expectConsoleErrors(REFUSED_STATUS);
     const ps = new PoliciesStub();
     await enter(page, ps, '/manage/policies');
-    await page.getByLabel('Decision identifier').fill(DECISION_ID);
+    const field = page.getByLabel('Decision identifier');
+    const why = page.getByText('This is not a full decision identifier.');
+    await expect(why).toHaveCount(0);
+    await field.fill('abc');
+    await expect(why).toBeVisible();
+    await expect(field).toHaveAttribute('aria-invalid', 'true');
+    await expect(field).toHaveAccessibleDescription(/^This is not a full decision identifier\./);
+    await field.fill(DECISION_ID);
+    await expect(why).toHaveCount(0);
     await page.getByRole('button', { name: 'Show the decision' }).click();
     await expect(page.getByTestId('decision-outcome')).toHaveText('Allow');
     await expect(page.getByTestId('decision')).toContainText('VETO_WINDOW_PUBLISHED');
