@@ -61,6 +61,7 @@ export {
 export {
   OUTBOX_DISPATCH_JOB_TYPE,
   readOpenJobFailures,
+  resolveOtherJobFailures,
   recordJobFailure,
   isJobFailureOpenWith,
   resolveJobFailure,

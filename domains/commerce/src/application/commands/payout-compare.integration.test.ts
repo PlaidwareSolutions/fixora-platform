@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
 import { basisPoints } from '@fixora/money';
 import { PROVIDER_UNAVAILABLE } from '@fixora/platform-adapters';
@@ -29,6 +30,7 @@ import {
   payoutRepository,
   providerEventRepository,
 } from '../../infrastructure/repositories/repositories.js';
+import { payoutComparisonRepository } from '../../infrastructure/repositories/payout-comparison-repository.js';
 import {
   OTHER_STAFF,
   SETTLER,
@@ -249,6 +251,7 @@ describe('the provider made a payout that it never reported', () => {
     expect(await compare()).toEqual({
       examined: 1,
       outcomes: { payout_found: 1, payout_list_compared: 1 },
+      recordIds: [],
       interrupted: false,
     });
     const [query] = fake.sentInputs('listPayouts');
@@ -434,6 +437,72 @@ describe('the provider made a payout that it never reported', () => {
     });
     shows(listed(reference, operationId));
     expect((await compare(3 * DAY + 3 * HOUR)).outcomes).toEqual({ payout_list_compared: 1 });
+  });
+
+  test('G-COM-005-55: each company whose list is not read has a record of its own, which names nobody', async () => {
+    const second = await paid();
+    world.now = new Date(world.now.getTime() - 60_000);
+    const first = await paid();
+    world.now = new Date(world.now.getTime() + 60_000);
+    const unread = () => {
+      fake.scripts.listPayouts.reset();
+      for (let n = 0; n < 2; n += 1) {
+        fake.scripts.listPayouts.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'listPayouts'));
+      }
+    };
+    unread();
+    expect((await compare()).recordIds).toEqual([]);
+    unread();
+    const both = await compare(3 * DAY + HOUR);
+    expect(both.outcomes).toMatchObject({ payouts_not_compared: 2 });
+    expect(new Set(both.recordIds).size).toBe(2);
+    // nothing of a company is the id that staff see
+    const known = await rows<{ id: string; payee_organization_id: string }>(
+      'SELECT id, payee_organization_id FROM commerce.payee_provider_references',
+    );
+    expect(known.map(({ payee_organization_id }) => payee_organization_id)).toEqual(
+      expect.arrayContaining([first.payout.payeeOrganizationId, second.payout.payeeOrganizationId]),
+    );
+    const named = known.flatMap(({ id, payee_organization_id }) => [id, payee_organization_id]);
+    expect(named.filter((id) => both.recordIds.includes(id))).toEqual([]);
+
+    // with more than there is room for, the one that was not read for the longest time has the record
+    const [longest] = await inTx((tx) =>
+      payoutComparisonRepository.listNotCompared(tx, {
+        provider: fake.providers.provider,
+        coverMs: HOUR,
+        wholeBefore: at(HOUR),
+        limit: 1,
+      }),
+    );
+
+    // the runbook's own query says which company a record is about
+    const page = readFileSync(
+      new URL('../../../../../docs/runbooks/payment-provider-outage.md', import.meta.url),
+      'utf8',
+    );
+    const query = /```sql\n(SELECT md5[^;]+);/.exec(page)?.[1] ?? '';
+    const listedThere = await rows<{ record_id: string; payee_organization_id: string }>(
+      query.replaceAll('now()', `'${at(3 * DAY + HOUR).toISOString()}'::timestamptz`),
+    );
+    const mine = listedThere.filter((row) => both.recordIds.includes(row.record_id));
+    expect(mine.map((row) => row.payee_organization_id).sort()).toEqual(
+      [first.payout.payeeOrganizationId, second.payout.payeeOrganizationId].sort(),
+    );
+
+    expect(mine.find((row) => row.record_id === longest)?.payee_organization_id).toBe(
+      first.payout.payeeOrganizationId,
+    );
+
+    // one is read again: the other one keeps the record it had
+    fake.scripts.listPayouts.reset();
+    fake.scripts.listPayouts.script(
+      succeed({ complete: true, payouts: [] }),
+      scriptedFailure(PROVIDER_UNAVAILABLE, 'listPayouts'),
+    );
+    const one = await compare(3 * DAY + 3 * HOUR);
+    expect(one.recordIds).toHaveLength(1);
+    expect(both.recordIds).toContain(one.recordIds[0]);
   });
 
   test('a second payout two hours after a whole look, 34 days after the request, is still found; a whole look from 35 days and an hour on ends it', async () => {

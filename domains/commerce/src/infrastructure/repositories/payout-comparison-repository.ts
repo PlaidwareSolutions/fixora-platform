@@ -82,18 +82,26 @@ export const payoutComparisonRepository: PayoutComparisonRepository =
       );
     },
 
-    async countNotCompared(tx: Transaction, input) {
-      const operation = 'countNotCompared';
+    async listNotCompared(tx: Transaction, input) {
+      const operation = 'listNotCompared';
       assertTransaction(tx, operation);
       assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
       assertThat(isMs(input.coverMs), operation, 'coverMs', 'whole milliseconds');
       assertThat(isDate(input.wholeBefore), operation, 'wholeBefore', 'a valid date');
-      const { rows } = await tx.query<{ readonly waiting: number } & QueryRow>(
-        `SELECT count(DISTINCT p.id)::int AS waiting FROM ${NOT_COVERED}
-            AND r.asked_at < $3 AND l.last_whole < $3`,
-        [input.provider, input.coverMs, input.wholeBefore],
+      assertThat(
+        Number.isSafeInteger(input.limit) && input.limit >= 1 && input.limit <= 100,
+        operation,
+        'limit',
+        'an integer from 1 to 100',
       );
-      return rows[0]?.waiting ?? 0;
+      const { rows } = await tx.query<{ readonly record_id: string } & QueryRow>(
+        `SELECT md5('payouts-not-compared:' || p.id)::uuid AS record_id FROM ${NOT_COVERED}
+            AND r.asked_at < $3 AND l.last_whole < $3
+          GROUP BY p.id, l.last_whole
+          ORDER BY l.last_whole, min(r.asked_at), p.id LIMIT $4`,
+        [input.provider, input.coverMs, input.wholeBefore, input.limit],
+      );
+      return Object.freeze(rows.map((row) => row.record_id));
     },
 
     async recordCheck(tx: Transaction, input) {

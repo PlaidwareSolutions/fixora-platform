@@ -16,6 +16,8 @@ import { type CommerceRuntime, requireDatabase } from './runtime.js';
  *
  * - `alertAfterFailures` counted failures in a row, `failureSpacingMs` apart, open the one record of the
  *   check through the composed port; each later counted failure refreshes that same record.
+ * - A run that names what fails (`recordIds`: the companies whose payouts are not compared) opens one record for
+ *   each instead, so that a second one shows, and closes those of what it no longer names (G-COM-005-55).
  * - The first run that works sets the count back to none and closes the record, in one transaction.
  * - The count is in the database, so a restart loses nothing and replicas share it.
  */
@@ -37,6 +39,8 @@ export interface CheckAlertPort {
       readonly errorCode: string;
       readonly failures: number;
       readonly failedAt: Date;
+      /** One record for each of these, and none for any other one of the check; absent: one for the check. */
+      readonly recordIds?: readonly string[];
     },
   ): Promise<void>;
   close(tx: Transaction, check: AlertedCheck): Promise<void>;
@@ -62,6 +66,8 @@ export type CheckRun =
   | {
       readonly outcomes: Readonly<Record<string, number>>;
       readonly ended: CheckRunEnd;
+      /** What fails, each told apart from the others by a record of its own (G-COM-005-55); never a name. */
+      readonly recordIds?: readonly string[];
     }
   | { readonly error: unknown };
 
@@ -161,7 +167,14 @@ export async function noteCheck(
     );
     if (!counted) return 'TOO_SOON';
     if (failures < CHECK_ALERT_SETTINGS.alertAfterFailures) return 'COUNTED';
-    await alerts.open(tx, { check, errorCode: verdict.code, failures, failedAt });
+    const recordIds = 'error' in run ? [] : (run.recordIds ?? []);
+    await alerts.open(tx, {
+      check,
+      errorCode: verdict.code,
+      failures,
+      failedAt,
+      ...(recordIds.length === 0 ? {} : { recordIds }),
+    });
     return 'TOLD';
   });
 }

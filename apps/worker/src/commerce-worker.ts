@@ -22,7 +22,7 @@ import type { RegisteredPaymentProviders } from '@fixora/platform-payments';
 import { isAppError } from '@fixora/platform-errors';
 import { type EventConsumer, consumeOnce, defineEventConsumer } from '@fixora/platform-idempotency';
 import { type Logger, type Telemetry, getContext } from '@fixora/platform-observability';
-import { type Outbox, recordJobFailure, resolveJobFailure } from '@fixora/platform-outbox';
+import { type Outbox, recordJobFailure, resolveOtherJobFailures } from '@fixora/platform-outbox';
 import type { EventJob, EventJobWorkerSettings } from '@fixora/platform-queues';
 import { RETENTION_CLASSES } from '@fixora/platform-retention';
 import type { JobRunContext, JobRunResult, ScheduledJob } from '@fixora/platform-scheduler';
@@ -113,25 +113,32 @@ export const CHECK_ALERT_JOB_TYPES: Readonly<Record<AlertedCheck, string>> = Obj
 
 /**
  * One record per check, for good: the staff read shows only a uuid as a record's id, and the job type
- * tells the checks apart.
+ * tells the checks apart. Only the payouts that are not compared have one for each company, whose id is the
+ * domain's and names nobody (G-COM-005-55).
  */
 export const CHECK_ALERT_JOB_ID = '00000000-0000-4000-8000-000000000031';
 
 const checkAlerts: CheckAlertPort = Object.freeze<CheckAlertPort>({
   async open(tx, alert) {
-    await recordJobFailure(tx, {
-      jobType: CHECK_ALERT_JOB_TYPES[alert.check],
-      jobId: CHECK_ALERT_JOB_ID,
-      entityType: null,
-      entityId: null,
-      code: alert.errorCode,
-      attemptCount: alert.failures,
-      failedAt: alert.failedAt,
-      correlationId: getContext()?.correlation_id ?? randomUUID(),
-    });
+    const jobType = CHECK_ALERT_JOB_TYPES[alert.check];
+    const recordIds = alert.recordIds ?? [CHECK_ALERT_JOB_ID];
+    // what no longer fails is closed: a company whose list was read, or the one record of before (G-COM-005-55)
+    await resolveOtherJobFailures(tx, jobType, recordIds);
+    for (const jobId of recordIds) {
+      await recordJobFailure(tx, {
+        jobType,
+        jobId,
+        entityType: null,
+        entityId: null,
+        code: alert.errorCode,
+        attemptCount: alert.failures,
+        failedAt: alert.failedAt,
+        correlationId: getContext()?.correlation_id ?? randomUUID(),
+      });
+    }
   },
   async close(tx, check) {
-    await resolveJobFailure(tx, CHECK_ALERT_JOB_TYPES[check], CHECK_ALERT_JOB_ID);
+    await resolveOtherJobFailures(tx, CHECK_ALERT_JOB_TYPES[check], []);
   },
 });
 
@@ -491,6 +498,7 @@ export function createCommerceWorker(deps: {
         });
         await note('PAYOUT_LISTS', {
           outcomes: compared.outcomes,
+          recordIds: compared.recordIds,
           ended: compared.interrupted ? 'INCONCLUSIVE' : 'COMPLETE',
         });
       } catch (error) {

@@ -209,17 +209,17 @@ the check, not about one payment (only `PROVIDER_REFUSED` can come from one), an
 | --- | --- | --- |
 | `commerce-check-provider-answers` | the provider answered no question (`PROVIDER_NOT_ANSWERING`), or refused every one (`PROVIDER_REFUSED`) | Not answering: the provider is down, or the key is wrong or withdrawn (this check cannot tell them apart; a `commerce-staff-provider-reads` record with `PROVIDER_REJECTED` points at the key), steps 1 and 2 above. Refused: a key that may not do this, or one payment it refuses. When it is one payment, that payment gets its own open item after a day, and the record stays until the provider next answers a question. An answer without the fee, for a charge older than a day, does not close it: if the provider works again and the record stays, tell the engineering lead |
 | `commerce-check-provider-reports` | the provider's reports are not worked through, or the queue does not take the job | Check Redis (`redis-unavailable.md`) and the worker, then tell the engineering lead |
-| `commerce-check-payout-lists` | no whole list of the payouts of at least one company was read for three days (`PAYOUTS_NOT_COMPARED`), so a payout the provider never reported would go unnoticed | Is the provider down, or is the step switched off here? Steps 1 and 2 above. If the other checks work and this record stays, tell the engineering lead: one company's account may be refused, or have more than 1,000 payouts in the time looked at. The record stays until a whole list of every such company was read. Which companies, and what to do when it was open for long: "Payouts that were not compared" below |
+| `commerce-check-payout-lists` | no whole list of the payouts of one company was read for three days (`PAYOUTS_NOT_COMPARED`; each such company has a record of its own, up to 20), so a payout the provider never reported would go unnoticed | Is the provider down, or is the step switched off here? Steps 1 and 2 above. If the other checks work and this record stays, tell the engineering lead: that company's account may be refused, or have more than 1,000 payouts in the time looked at. **Another record of this type is another company: tell the lead again.** A record stays until a whole list of its company was read. Many at once: the provider, not the companies. Which companies, and what to do when it was open for long: "Payouts that were not compared" below |
 | `commerce-check-payment-requests` | unfinished requests, or payouts that wait for their check, are not worked through | Check the database (`postgresql-unavailable.md`), then tell the engineering lead |
 | `commerce-staff-provider-reads` | the provider refused a question that somebody's request made Fixora ask (`PROVIDER_REJECTED`; a wrong key or account too, although the page then says that the answer is not known), or a step that is switched off here, such as company sign-up or payouts: nothing was asked; or it answered something Fixora cannot read (`PROVIDER_INVALID_RESPONSE`). It opens at the first one, not after five, and "Attempts" always shows 1 | Refused: ask for the same thing about another payment of another company. If that is refused too, the key is wrong or withdrawn: tell the engineering lead. If it works, only the first payment, or that company's account, is refused: look at it at the provider. Unreadable: the provider, or something between Fixora and the provider, answered in a form Fixora cannot read; tell the engineering lead. The record closes at the next question the provider answers, also one about another payment |
 
-**Payouts that were not compared.** One `commerce-check-payout-lists` record stands for all companies and does not
-name them. While one company can never be read, a second one that starts to fail changes nothing on the page. So
-as long as the record is open, the engineering lead looks once a week with this query. It only reads, and it names
-companies by Fixora's own id:
+**Payouts that were not compared.** Each company has a `commerce-check-payout-lists` record of its own, which does
+not name it. With more than 20 such companies, the 20 that were not read for the longest time have one. The
+engineering lead finds out with this query which company a record is about. It only reads; `record_id` is the id
+of the record on the page, and it names companies by Fixora's own id:
 
 ```sql
-SELECT p.payee_organization_id, max(r.asked_at) AS last_request,
+SELECT md5('payouts-not-compared:' || p.id)::uuid AS record_id, p.payee_organization_id, max(r.asked_at) AS last_request,
        max(l.last_whole) AS last_whole_list, max(l.last_try) AS last_try
   FROM commerce.payee_provider_references p
  CROSS JOIN LATERAL (
@@ -236,7 +236,7 @@ SELECT p.payee_organization_id, max(r.asked_at) AS last_request,
 **Was a company not read for almost 90 days or more** (no `last_whole_list`, or one that old)? Then somebody checks
 that company's older payouts by hand at the provider, against what Fixora shows as paid to it. The list goes back
 90 days at most, and the record closes as soon as it is read again, also when something older was never looked at.
-Do not wait for the record to close: it no longer shows afterwards which company it was.
+Do not wait for the record to close: the query no longer shows that company afterwards.
 
 The code `CHECK_OUT_OF_TIME` means that the check ran, but its time was over before it was done, every time.
 

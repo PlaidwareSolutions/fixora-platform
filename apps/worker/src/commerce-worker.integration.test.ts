@@ -17,7 +17,7 @@ import {
   createMemorySink,
   runWithContext,
 } from '@fixora/platform-observability';
-import { createOutbox, listJobFailurePage } from '@fixora/platform-outbox';
+import { createOutbox, listJobFailurePage, recordJobFailure } from '@fixora/platform-outbox';
 import {
   EVENT_DISPATCH_JOB,
   type EventJob,
@@ -28,6 +28,7 @@ import { createTestQueueHarness } from '@fixora/platform-queues/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import {
+  CHECK_ALERT_JOB_ID,
   PAYMENTS_QUEUE,
   PAYMENTS_RUNNER_SETTINGS,
   RECONCILE_PROVIDER_FACTS_JOB,
@@ -51,6 +52,8 @@ const composedWith = vi.hoisted(
     /** And for the two halves of the provider job. */
     reported: unknown;
     created: unknown;
+    /** What the comparison of payouts answers instead of running (G-COM-005-55). */
+    compared: unknown;
     /** The question about waiting companies (G-COM-002-7): fails instead of running. */
     asking: boolean;
     /** The comparison of payouts (FIX-COM-005 box 4): never ends instead of running. */
@@ -61,6 +64,7 @@ const composedWith = vi.hoisted(
     undecided: undefined,
     reconciled: undefined,
     reported: undefined,
+    compared: undefined,
     created: undefined,
     asking: true,
     comparing: true,
@@ -73,7 +77,7 @@ vi.mock('@fixora/domain-commerce/application', async (original) => {
     composeCommerceApplication: (deps: CommerceDeps) => {
       composedWith.commerce.push(deps);
       const app = real.composeCommerceApplication(deps);
-      const { evaluated, undecided, reconciled, reported, created, asking, comparing } =
+      const { evaluated, undecided, reconciled, reported, created, asking, comparing, compared } =
         composedWith;
       const answers = <T>(value: unknown, job: T): T =>
         value === undefined ? job : ((() => Promise.resolve(value)) as T);
@@ -94,6 +98,7 @@ vi.mock('@fixora/domain-commerce/application', async (original) => {
           ...(asking
             ? {}
             : { readPayeeStatuses: () => Promise.reject(new Error('the read is broken')) }),
+          ...(compared === undefined ? {} : { comparePayouts: () => Promise.resolve(compared) }),
           ...(comparing ? {} : { comparePayouts: () => new Promise<never>(() => undefined) }),
         },
       };
@@ -741,6 +746,63 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
         composedWith.evaluated = undefined;
       }
     };
+
+    test('G-COM-005-55: a second company whose payouts are not compared shows beside the first, and each record closes alone', async () => {
+      const LISTS = 'commerce-check-payout-lists';
+      const [first, second] = [randomUUID(), randomUUID()].sort() as [string, string];
+      const compared = async (minutes: number, ...recordIds: readonly string[]) => {
+        composedWith.compared = {
+          examined: 1,
+          outcomes: recordIds.length === 0 ? {} : { payouts_not_compared: recordIds.length },
+          interrupted: false,
+          recordIds,
+        };
+        try {
+          await providerRun(minutes, {});
+        } finally {
+          composedWith.compared = undefined;
+        }
+        const { rows } = await db().transaction((tx) => listJobFailurePage(tx, {}));
+        return rows
+          .filter((row) => row.jobType === LISTS)
+          .map((row) => [row.jobId, row.status, row.withheld])
+          .sort();
+      };
+      // what was opened before: the one record for all companies
+      await db().transaction((tx) =>
+        recordJobFailure(tx, {
+          jobType: LISTS,
+          jobId: CHECK_ALERT_JOB_ID,
+          entityType: null,
+          entityId: null,
+          code: 'PAYOUTS_NOT_COMPARED',
+          attemptCount: 5,
+          failedAt: new Date(START),
+          correlationId: randomUUID(),
+        }),
+      );
+      for (const minutes of [0, 30, 60, 90]) await compared(minutes, first);
+      const before = [CHECK_ALERT_JOB_ID, 'resolved', []];
+      expect(await compared(120, first)).toEqual([before, [first, 'open', []]]);
+      // not within half an hour of the last counted one; then it shows, and the first is still there
+      expect(await compared(125, first, second)).toHaveLength(2);
+      expect(await compared(150, first, second)).toEqual([
+        before,
+        [first, 'open', []],
+        [second, 'open', []],
+      ]);
+      // the first was read: only its record closes
+      expect(await compared(180, second)).toEqual([
+        before,
+        [first, 'resolved', []],
+        [second, 'open', []],
+      ]);
+      expect(await compared(185)).toEqual([
+        before,
+        [first, 'resolved', []],
+        [second, 'resolved', []],
+      ]);
+    });
 
     test('a payout nobody could be told of counts, and a good page of other payouts neither ends the count nor closes the record', async () => {
       const lost: Counts = { evaluation_failed: 1, evaluation_handoff_failed: 1 };
