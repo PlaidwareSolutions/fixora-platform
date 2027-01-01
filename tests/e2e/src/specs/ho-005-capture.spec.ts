@@ -355,10 +355,16 @@ test('local validation uses the limits the server returned: a type or size over 
   await page.goto(`/diagnose/capture?case=${caseId}`);
   await expect(page.getByRole('heading', { name: 'Add photos or video' })).toBeVisible();
   await page.getByLabel('Choose photos or video').setInputFiles(file('a.mp4', 'video/mp4'));
+  await expect(page.getByTestId('refusals').locator('li')).toHaveText([
+    'That kind of file is not accepted.',
+  ]);
   await page
     .getByLabel('Choose photos or video')
     .setInputFiles(file('b.webm', 'video/webm', 5_000_001));
-  await expect(page.getByTestId('refusals').locator('li')).toHaveCount(2);
+  // only what was chosen last is spoken of
+  await expect(page.getByTestId('refusals').locator('li')).toHaveText([
+    'That file is too large to add here.',
+  ]);
   expect(seen.requests.filter((r) => r.url.includes('/media/upload-requests'))).toHaveLength(0);
   expect((await storedObjects()).count).toBe(stored);
 });

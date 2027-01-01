@@ -56,6 +56,7 @@ import {
   SentResult,
   UnavailableView,
   refusalText,
+  withoutRefusals,
 } from './capture-views';
 import { CaseState } from '../diagnose/case-state';
 import { type FileStage, FileWindow } from './file-preview';
@@ -587,6 +588,12 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     setItems(itemsRef.current);
   };
 
+  /** What the person adds now; a file refused before is no longer spoken of. */
+  const takeIn = (blobs: readonly Blob[]): void => {
+    setNotes(withoutRefusals);
+    for (const blob of blobs) addBlob(blob);
+  };
+
   const device_ = typeof navigator === 'undefined' ? undefined : navigator.mediaDevices;
   const port: DevicePort | undefined =
     device_ === undefined ? undefined : { getUserMedia: (c) => device_.getUserMedia(c) };
@@ -645,7 +652,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
         recordingRef.current = undefined; // it holds the recording as well
         if (!alive()) return;
         closeCamera();
-        addBlob(blob);
+        takeIn([blob]);
       },
     });
     setDevice('recording');
@@ -685,7 +692,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
         narrationStream.current = undefined;
         if (!alive()) return;
         setNarrating(false);
-        addBlob(blob);
+        takeIn([blob]);
       },
     });
     setNarrating(true);
@@ -998,7 +1005,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
           narrationRecording.current?.stop();
         }}
         onFiles={(files) => {
-          for (const file of Array.from(files)) addBlob(file);
+          takeIn(Array.from(files));
         }}
         onOpen={setOpened}
         onUploadNow={() => {
