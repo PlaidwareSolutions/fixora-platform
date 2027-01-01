@@ -1737,7 +1737,9 @@ describe('FIX-TECH-OWNER-BIND: the action and offer intent stores are bound to t
     // FIX-TECH-023: reading a label stores no send ("one press is one read" below), so it has none to ask for
     const readsOnly = join(SRC, 'lib/label-photo/read.ts');
     expect(code(readsOnly)).toContain('{ still: () => true, gone: () => undefined }');
-    expect(code(readsOnly)).not.toMatch(/IntentStore|localStorage|sessionStorage/);
+    expect(code(readsOnly)).not.toMatch(
+      /IntentStore|KeptSends|kept-sends|localStorage|sessionStorage/,
+    );
     const gated = files.filter(
       (file) =>
         file !== join(SRC, 'lib/owner.ts') &&
