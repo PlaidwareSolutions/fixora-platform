@@ -86,7 +86,7 @@ describe('the visit-time form (lead ruling items 1 to 3)', () => {
   });
 
   it.each([
-    ['no_homeowner_time', 'still ahead', false],
+    ['no_homeowner_time', 'have passed, so no visit can be set', false],
     ['no_overlap', 'does not overlap', true],
     ['no_fit', 'not for long enough', true],
   ] as const)(
@@ -98,6 +98,13 @@ describe('the visit-time form (lead ruling items 1 to 3)', () => {
       expect(out.includes('href="/availability"')).toBe(link);
     },
   );
+
+  it('times that are over: staff can see the job, so the technician is sent nowhere', () => {
+    const out = html(form({ offer: { kind: 'no_homeowner_time' } }));
+    expect(out).toContain('Fixora staff can see this job on their list.');
+    expect(out).not.toContain('Contact Fixora');
+    expect(html(form({ offer: { kind: 'no_overlap' } }))).not.toContain('Fixora staff can see');
+  });
 
   it('a window refusal returns to the choice with the reason said; outside availability links to it, or with two companies repeats the note instead', () => {
     const one = html(form({ notice: { kind: 'window_outside_availability' } }));
