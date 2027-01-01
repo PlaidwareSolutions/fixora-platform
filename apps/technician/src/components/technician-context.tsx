@@ -275,15 +275,17 @@ export function newsOf(
 
 /**
  * The company's name comes from a read of its own. Where only that one fails, the name the page knew
- * stays. `known` holds the names by company, for as long as the page is open.
+ * stays. `known` holds the names by person and company, for as long as the page is open: what one person
+ * was shown is never shown to the next.
  */
 export function withKnownNames(
   context: TechnicianContext,
   known: Map<string, string>,
 ): TechnicianContext {
   const named = (contractorId: string, name: string | undefined): string | undefined => {
-    if (name !== undefined) known.set(contractorId, name);
-    return name ?? known.get(contractorId);
+    const key = `${context.userId ?? ''} ${contractorId}`;
+    if (name !== undefined) known.set(key, name);
+    return name ?? known.get(key);
   };
   const claimable = context.claimable?.map((entry) => ({
     ...entry,

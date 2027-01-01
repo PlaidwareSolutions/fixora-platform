@@ -119,5 +119,8 @@ describe('the name of the company', () => {
     if (failed.kind !== 'profiles') throw new Error('no profile');
     const profiles = failed.profiles.map((p) => ({ ...p, contractorName: undefined }));
     expect(nameIn(withKnownNames({ ...failed, profiles }, known))).toBe('Acme Heating LLC');
+    // somebody else signed in on the same page: what the one before was shown is not theirs
+    const other = { ...failed, profiles, userId: '45555555-4444-4444-8444-444444444444' };
+    expect(nameIn(withKnownNames(other, known))).toBeUndefined();
   });
 });

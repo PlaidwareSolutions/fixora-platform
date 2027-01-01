@@ -890,7 +890,7 @@ test('a read from before a step was sent never takes back what the step did', as
   expect(sent).toHaveLength(1);
 });
 
-for (const width of [1280, 800]) {
+for (const width of [1280, 1000, 800]) {
   test(`the menu, the title and the cards start and end on the same lines at ${String(width)} pixels`, async ({
     page,
     signInAs,
@@ -907,16 +907,25 @@ for (const width of [1280, 800]) {
       );
       return {
         card: [box('main article')?.left, box('main article')?.right],
+        header: box('header.shell')?.right,
         brand: box('header.shell .brand')?.left,
         title: box('main h1')?.left,
-        first: Math.min(...entries.map((e) => e.left)),
+        menu: [box('header.shell ul')?.left, box('header.shell ul')?.right],
         last: Math.max(...entries.map((e) => e.right)),
       };
     });
     const [left = 0, right = 0] = edges.card;
-    expect(edges.brand).toBeCloseTo(left, 0);
     expect(edges.title).toBeCloseTo(left, 0);
-    expect(edges.first).toBeCloseTo(left, 0);
-    expect(edges.last).toBeLessThanOrEqual(right + 1);
+    expect(edges.last).toBeLessThanOrEqual((edges.menu[1] ?? 0) + 1);
+    if (width >= 1024) {
+      // the menu stands beside the page, its name over it
+      expect(edges.header).toBeLessThanOrEqual(left);
+      expect(edges.brand).toBeGreaterThanOrEqual(edges.menu[0] ?? 0);
+      expect(edges.menu[1]).toBeLessThanOrEqual(left);
+    } else {
+      expect(edges.brand).toBeCloseTo(left, 0);
+      expect(edges.menu[0]).toBeCloseTo(left, 0);
+      expect(edges.menu[1]).toBeCloseTo(right, 0);
+    }
   });
 }

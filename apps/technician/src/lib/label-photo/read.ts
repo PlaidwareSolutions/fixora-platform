@@ -9,6 +9,7 @@ import {
 } from '@fixora/api-client';
 
 import { type SendSession, ownerAllows, runBound } from '../owner';
+import { type AccountRefusal, accountRefusalOf } from '../refusal';
 
 /**
  * Reading a part or equipment label from a photo (FIX-TECH-023). A read is a suggestion for the part
@@ -143,7 +144,8 @@ export type ReadLabel = (photoBase64: string, signal: AbortSignal) => Promise<La
 /**
  * The read as the parts screen makes it: the person signed in is read again right before the photo
  * goes out (G-OWNER-BIND-2). When it is somebody else, or nobody knows after a renewal, the screen
- * starts over and nothing is sent.
+ * starts over and nothing is sent. An account refusal heard on the way is handed to the screen, which
+ * then shows nothing of the job.
  */
 export async function readLabelFor(options: {
   readonly api: Pick<ApiClient, 'call'>;
@@ -151,15 +153,20 @@ export async function readLabelFor(options: {
   readonly ownerId: string;
   readonly workOrderId: string;
   readonly startOver: () => void;
+  readonly onRefused: (refusal: AccountRefusal) => void;
   readonly photoBase64: string;
   readonly signal: AbortSignal;
 }): Promise<LabelOutcome> {
-  const { api, bound, ownerId, workOrderId, startOver, photoBase64, signal } = options;
+  const { api, bound, ownerId, workOrderId, startOver, onRefused, photoBase64, signal } = options;
   let refused: LabelOutcome = CANCELLED;
   const ended = (): boolean => signal.aborted;
   // a read the person has already ended may not reset their screen
   const again = (): void => {
     if (!ended()) startOver();
+  };
+  const hear = (answer: Parameters<typeof accountRefusalOf>[0]): void => {
+    const refusal = accountRefusalOf(answer);
+    if (refusal !== undefined && !ended()) onRefused(refusal);
   };
   const gate = await ownerAllows(
     api,
@@ -170,6 +177,7 @@ export async function readLabelFor(options: {
       other: again,
       failed: (failure) => {
         refused = failureOutcome(failure);
+        hear({ ok: false, failure });
       },
       failedAfterRenewal: again,
     },
@@ -179,6 +187,7 @@ export async function readLabelFor(options: {
   if (gate === undefined || ended()) return refused;
   const outcome = await sendLabelRead(api, gate.session, workOrderId, photoBase64, signal);
   if (gate.stopped()) return refused;
+  hear(outcome);
   return ended() ? CANCELLED : labelOutcome(outcome);
 }
 

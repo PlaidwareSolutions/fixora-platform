@@ -201,14 +201,16 @@ test.describe('Credential alerts (mocked states)', () => {
           : answer(route, 200, snapshot()),
       );
       await page.goto(at);
-      await expect(page.getByTestId('credential-status')).toContainText('Acme Heating LLC');
+      await expect(page.getByTestId('credential-status')).toContainText('Can you take new work?');
+      await expect(page.locator('main')).toContainText('Acme Heating LLC');
       refused = true;
       await page.getByTestId('credential-refresh').click();
       await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
       await expect(page.locator('main')).not.toContainText('Acme Heating LLC');
       refused = false;
       await page.getByRole('button', { name: 'Try again' }).click();
-      await expect(page.getByTestId('credential-status')).toContainText('Acme Heating LLC');
+      await expect(page.getByTestId('credential-status')).toContainText('Can you take new work?');
+      await expect(page.locator('main')).toContainText('Acme Heating LLC');
     });
   }
 

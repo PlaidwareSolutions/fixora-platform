@@ -166,7 +166,7 @@ test.describe('times chosen by tapping', () => {
   test('moving a visit: only other times that fit, the old and the new time shown, then what Fixora holds', async ({
     page,
   }) => {
-    const visit = await seedVisit(await requester());
+    const visit = await seedVisit({ ...(await requester()), daysAhead: true });
     await signIn(page, visit.technician.token);
     const job = await jobOf(visit.technician);
     const before = await visitOf(visit.technician, visit.appointmentId);
@@ -204,7 +204,7 @@ test.describe('times chosen by tapping', () => {
   test('the cancel dialog: Escape keeps the visit and gives the focus back; nothing goes without a reason', async ({
     page,
   }) => {
-    const visit = await seedVisit(await requester());
+    const visit = await seedVisit({ ...(await requester()), daysAhead: true });
     await signIn(page, visit.technician.token);
     await page.goto(`/schedule/${visit.appointmentId}`);
     await expect(page.getByTestId('appointment-trade')).toHaveText('Plumbing');
@@ -230,7 +230,7 @@ test.describe('times chosen by tapping', () => {
     test(`${colorScheme}: the visit, its two steps and the choices pass the phone checks`, async ({
       page,
     }) => {
-      const visit = await seedVisit(await requester());
+      const visit = await seedVisit({ ...(await requester()), daysAhead: true });
       await page.emulateMedia({ colorScheme });
       await signIn(page, visit.technician.token);
       await page.goto(`/schedule/${visit.appointmentId}`);
