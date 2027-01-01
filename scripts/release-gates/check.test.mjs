@@ -357,6 +357,13 @@ describe('release gate check', () => {
       });
     }
 
+    it('stops when the file names one record type twice, decided once and left open once', () => {
+      put(FILE, registry({ first: 'deferred', 'made-by-helper': 'active' }));
+      const { code, text } = run();
+      assert.equal(code, 2);
+      assert.match(text, /registry\.ts names a record type twice/);
+    });
+
     it('are listed for this repository', () => {
       const own = JSON.parse(readFileSync(REAL(REGISTER_PATH), 'utf8'));
       assert.equal(own.deferredClasses?.entry, 'RG-31');

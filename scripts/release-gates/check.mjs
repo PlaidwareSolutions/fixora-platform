@@ -226,6 +226,9 @@ function readDeferredClasses(root, file) {
   if (!Array.isArray(classes) || classes.length === 0 || !classes.every(({ id }) => isText(id))) {
     throw new CheckError(`${file} cannot be read as the retention registry`);
   }
+  if (new Set(classes.map(({ id }) => id)).size !== classes.length) {
+    throw new CheckError(`${file} names a record type twice`);
+  }
   return classes.filter(({ status }) => status === 'deferred').map(({ id }) => id);
 }
 
