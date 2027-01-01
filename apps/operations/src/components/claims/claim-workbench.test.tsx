@@ -190,3 +190,10 @@ describe('the actions by the person’s keys (D-4)', () => {
     expect(decide).not.toContain('not-your-action');
   });
 });
+
+it('shows the whole work order reference, which the forms for a complaint or an incident ask for', () => {
+  const claim = detail({ status: 'OPEN' });
+  expect(body(claim)).toMatch(
+    new RegExp(`Details for support.*<code>${WORK_ORDER_ID}</code>`, 's'),
+  );
+});

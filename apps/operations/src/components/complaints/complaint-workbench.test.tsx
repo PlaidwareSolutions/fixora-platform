@@ -89,6 +89,10 @@ describe('the record and the no-consequence statements (OD-W6-15 placeholder)', 
     expect(markup).toContain('The contractor on it');
     expect(markup).toContain('Fixture code');
     expect(markup).toMatch(/Details for support.*<code>FIXTURE_CODE<\/code>.*Category list.*v1/s);
+    // the whole reference, which the forms of this and the next pages ask for
+    expect(markup).toMatch(
+      /Work order reference<\/dt><dd[^>]*><code>[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}<\/code>/,
+    );
     expect(markup).not.toContain('placeholder rule');
     expect(markup).not.toContain('<textarea');
   });

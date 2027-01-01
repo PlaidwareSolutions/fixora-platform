@@ -1,7 +1,7 @@
 'use client';
 
 import { isUuid } from '../../lib/claims/claim-api';
-import { CheckedField, NOT_AN_IDENTIFIER } from '../checked-field';
+import { CheckedField, NOT_AN_IDENTIFIER, WHERE_A_WORK_ORDER_IS } from '../checked-field';
 
 /**
  * The work order a list is read for (FIX-OPSW-009 Part 2 D-13): the server lists complaints and
@@ -34,6 +34,7 @@ export function WorkOrderField({
         value={value}
         invalid={value !== '' && !isUuid(trimmed)}
         error={NOT_AN_IDENTIFIER}
+        hint={WHERE_A_WORK_ORDER_IS}
         onChange={onChange}
       />
     </form>

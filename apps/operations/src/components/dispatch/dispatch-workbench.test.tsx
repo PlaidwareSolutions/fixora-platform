@@ -9,6 +9,7 @@ import {
   OTHER_TECHNICIAN_ID,
   REQUEST_ID,
   TECHNICIAN_ID,
+  WORK_ORDER_ID,
   candidate,
   dispatchWorkbench,
   exception,
@@ -159,6 +160,8 @@ describe('the actions offered per request state (D-4; AC-1)', () => {
     }
     expect(rest).toContain('Plumbing');
     expect(rest).toContain('In progress');
+    // the whole reference, which the claims, complaints and incidents pages ask for
+    expect(support).toContain(`<code>${WORK_ORDER_ID}</code>`);
   });
 
   it('a candidate without a rank is explained, and only then', () => {

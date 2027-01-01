@@ -18,7 +18,12 @@ import { useClaimDeps, useClaimList } from '../../lib/claims/use-claim-data';
 import { useDraft } from '../../lib/review/use-draft';
 import { ShellContext, useShell } from '../../lib/shell-context';
 import { shortRef } from '../review/labels';
-import { CheckedField, NOT_AN_IDENTIFIER, OPENS_BELOW } from '../checked-field';
+import {
+  CheckedField,
+  NOT_AN_IDENTIFIER,
+  OPENS_BELOW,
+  WHERE_A_WORK_ORDER_IS,
+} from '../checked-field';
 import { OpenedRecord, type OpenedNow, openedNow } from './opened-record';
 import { ClaimCommand } from './claim-forms';
 import { ClaimNotice } from './claim-notice';
@@ -121,6 +126,7 @@ function OpenClaimForm({
           value={workOrder}
           invalid={workOrder !== '' && !isUuid(wo)}
           error={NOT_AN_IDENTIFIER}
+          hint={WHERE_A_WORK_ORDER_IS}
           onChange={setWorkOrder}
         />
         <CheckedField
