@@ -571,16 +571,17 @@ describe('deploy/railway/development.json', () => {
     assert.deepEqual(findingsOf(manifest), ['RAILWAY_VARIABLE_INVALID fixora-api']);
   });
 
-  test('the decided OD-W2-02 media limits are identical in both manifests and both services (FIX-VS-002 F-1)', () => {
+  test('the decided OD-W2-02 media limits are identical in every manifest and both services (FIX-VS-002 F-1)', () => {
     // the decided constants the suites use (apps/api composition.integration test, Staging values)
     const decided = {
       DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES:
         'image/jpeg,image/png,image/heic,video/mp4,video/quicktime',
       DIAGNOSIS_MEDIA_MAX_SIZE_BYTES: '524288000',
+      DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES: '15728640',
       DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE: '13',
       DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS: '60',
     };
-    for (const file of ['development.json', 'staging.json']) {
+    for (const file of ['development.json', 'staging.json', 'production.json']) {
       const manifest = JSON.parse(readFileSync(join(repoRoot, 'deploy/railway', file), 'utf8'));
       for (const name of ['fixora-api', 'fixora-ai-worker']) {
         const variables = byName(manifest, name).variables;
@@ -590,6 +591,39 @@ describe('deploy/railway/development.json', () => {
         assert.deepEqual(media, decided, `${file} ${name}`);
       }
     }
+  });
+
+  test('refuses a photo limit that is no number, above the largest object, or without the other limits', () => {
+    const findingsWith = (change) => {
+      const manifest = copy();
+      change(byName(manifest, 'fixora-api').variables);
+      return findingsOf(manifest);
+    };
+    const refused = ['RAILWAY_VARIABLE_INVALID fixora-api'];
+    for (const value of ['0', '524288001']) {
+      assert.deepEqual(
+        findingsWith((variables) => {
+          variables.DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES = value;
+        }),
+        refused,
+        value,
+      );
+    }
+    assert.deepEqual(
+      findingsWith((variables) => {
+        for (const key of Object.keys(variables)) {
+          if (key.startsWith('DIAGNOSIS_MEDIA_') && !key.includes('PHOTO')) delete variables[key];
+        }
+      }),
+      refused,
+    );
+    // a release that does not have it yet is complete without it
+    assert.deepEqual(
+      findingsWith((variables) => {
+        delete variables.DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES;
+      }),
+      [],
+    );
   });
 
   test('names the ten resources of the manifest YAML, with its source paths and types', () => {

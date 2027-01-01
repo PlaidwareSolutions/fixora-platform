@@ -55,6 +55,7 @@ const UPLOAD_LIMITS: MediaLimits = {
 const PROCESSING_LIMITS: MediaLimits = {
   allowedContentTypes: ['video/mp4', 'audio/mp4', 'image/jpeg'],
   maxSizeBytes: 2_000,
+  maxPhotoSizeBytes: 1_500,
   maxAssetsPerCase: 2,
   maxDurationSeconds: 60,
 };
@@ -258,6 +259,7 @@ describe('FIX-DIAG-006 media processing commands', () => {
   test.each([
     ['a type outside the allowed list', 'video/x-fixture', 1000, 'MEDIA_TYPE_NOT_ALLOWED'],
     ['a size over the limit', 'video/mp4', 5000, 'MEDIA_TOO_LARGE'],
+    ['a photo over the limit of a photo', 'image/jpeg', 1501, 'MEDIA_TOO_LARGE'],
   ])(
     'AC-03: %s is REJECTED with a closed code and the event, by the stored row alone',
     async (_n, type, size, code) => {

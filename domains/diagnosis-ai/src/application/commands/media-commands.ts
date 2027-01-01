@@ -14,6 +14,7 @@ import {
   DIAGNOSIS_SAFETY_CHECK_DENIED,
   DIAGNOSIS_STORAGE_UNAVAILABLE,
 } from '../../domain/errors/diagnosis-errors.js';
+import { hasRoomForVideo, maxSizeOf } from '../../domain/state-machines/settings.js';
 import { isChecksum, isSizeBytes } from '../../domain/value-objects/checks.js';
 import { mediaObjectKey } from '../../domain/value-objects/media-key.js';
 import type { MediaObjectClass } from '../../domain/value-objects/vocabulary.js';
@@ -84,7 +85,7 @@ export async function requestMediaUpload(
     if (limits === null) throw new AppError(DIAGNOSIS_MEDIA_LIMITS_NOT_SET);
     if (
       !limits.allowedContentTypes.includes(body.content_type) ||
-      body.size_bytes > limits.maxSizeBytes
+      body.size_bytes > maxSizeOf(limits, body.content_type)
     ) {
       throw new AppError(DIAGNOSIS_MEDIA_LIMIT_EXCEEDED);
     }
@@ -97,10 +98,14 @@ export async function requestMediaUpload(
     const opening = (await runtime.app.findOpeningVersion(tx, aggregate.case.id)) ?? 1;
     const safety = await evaluateSafety(runtime, aggregate, opening, input);
     if (safety.outcome === 'deny') throw new AppError(DIAGNOSIS_SAFETY_CHECK_DENIED);
+    // both are read under the version of the case that the asset is saved with, so two requests at the same
+    // time never share one place
+    const held = aggregate.mediaAssets.filter(
+      (a) => a.sourceAssetId === null && a.processingStatus !== 'REJECTED',
+    );
     if (
-      aggregate.mediaAssets.filter(
-        (a) => a.sourceAssetId === null && a.processingStatus !== 'REJECTED',
-      ).length >= limits.maxAssetsPerCase
+      held.length >= limits.maxAssetsPerCase ||
+      (body.content_type.startsWith('video/') && !hasRoomForVideo(limits, held, body.size_bytes))
     ) {
       throw new AppError(DIAGNOSIS_MEDIA_LIMIT_EXCEEDED);
     }

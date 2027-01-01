@@ -386,7 +386,8 @@ invitation cannot be created.
 `DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS` carry the founder's decided limits (the manifests hold the
 values per environment). They are optional but all-or-none; a partial or malformed set refuses to
 start, naming the keys. Unset, `mediaLimits` stays `null` and an upload refuses with
-`DIAGNOSIS_MEDIA_LIMITS_NOT_SET`. The capture-requirements response serves the configured values
+`DIAGNOSIS_MEDIA_LIMITS_NOT_SET`. `DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES` is optional beside them: the largest
+photo. All videos of a case together may hold `DIAGNOSIS_MEDIA_MAX_SIZE_BYTES`. The capture-requirements response serves the configured values
 with no contract change.
 
 ## Marketplace Supply routes (FIX-SUP-002)

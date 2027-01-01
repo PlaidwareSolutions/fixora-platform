@@ -16,6 +16,7 @@ import {
   DIAGNOSIS_MEDIA_UNVERIFIED,
   DIAGNOSIS_MODEL_VERSION_NOT_FOUND,
 } from '../../domain/errors/diagnosis-errors.js';
+import { maxSizeOf } from '../../domain/state-machines/settings.js';
 import {
   isRecord,
   isConfidence,
@@ -216,7 +217,7 @@ export async function beginMediaProcessing(
       asset.contentType,
     )
       ? 'MEDIA_TYPE_NOT_ALLOWED'
-      : asset.sizeBytes > limits.maxSizeBytes
+      : asset.sizeBytes > maxSizeOf(limits, asset.contentType)
         ? 'MEDIA_TOO_LARGE'
         : undefined;
     if (rejection !== undefined) {

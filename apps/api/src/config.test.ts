@@ -34,6 +34,7 @@ describe('the api configuration section', () => {
       'ORGANIZATION_INVITATION_LIFETIME_MS',
       'DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES',
       'DIAGNOSIS_MEDIA_MAX_SIZE_BYTES',
+      'DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES',
       'DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE',
       'DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS',
       'SUPPLY_EVIDENCE_ALLOWED_CONTENT_TYPES',
@@ -332,9 +333,15 @@ describe('the governed media limits (OD-W2-02, FIX-VS-002 F-1)', () => {
       maxDurationSeconds: 60,
     });
     expect(Object.isFrozen(limits)).toBe(true);
+    const photo = { DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES: '15728640' };
+    expect(settingsOf({ ...media, ...photo }).mediaLimits).toEqual({
+      ...limits,
+      maxPhotoSizeBytes: 15728640,
+    });
   });
 
   test.each([
+    ['a photo size alone', { DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES: '1000' }],
     ['a partial set', { DIAGNOSIS_MEDIA_MAX_SIZE_BYTES: '1000' }],
     [
       'an empty type in the list',
@@ -358,6 +365,7 @@ describe('the governed media limits (OD-W2-02, FIX-VS-002 F-1)', () => {
     ['DIAGNOSIS_MEDIA_MAX_SIZE_BYTES', '0'],
     ['DIAGNOSIS_MEDIA_MAX_SIZE_BYTES', '-5'],
     ['DIAGNOSIS_MEDIA_MAX_SIZE_BYTES', '500MB'],
+    ['DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES', '0'],
     ['DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE', '1.5'],
     ['DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS', '0'],
     ['DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS', 'sixty'],
