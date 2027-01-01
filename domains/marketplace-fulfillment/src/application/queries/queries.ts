@@ -336,7 +336,8 @@ async function dispatchView(
 /**
  * `ListOpenDispatchExceptions` (the read the audited script of OD-W4-01 uses): requests that
  * automation could not place, oldest first, at most `LIST_LIMIT`. One a job gave up on in `CREATED` has
- * its place before the others: it is in no job, so this page is all that shows it.
+ * its place before the others: it is in no job, so this page is all that shows it. One that is here only
+ * because its times have passed has its place after them, so that many of those hide nobody else.
  * `MANUAL_DISPATCH` requests, and `OFFERING` requests with no live offer, an expired offer counting as none (the next offer is FIX-FUL-004's `DispatchRetry`; until then the script's).
  * No age threshold is invented: the state change time is returned, the reader decides.
  */
@@ -369,17 +370,28 @@ export async function listOpenDispatchExceptions(
   // a fourth source: a job whose technician can set no visit any more, because the homeowner's times are
   // over. No job looks at an assigned request and no event says that time went by
   const over = await timesPassed(runtime, tx);
-  for (const stub of [...assigned, ...marked, ...over]) {
-    const request = await runtime.requests.loadServiceRequest(tx, stub.id);
-    if (request !== undefined && !requests.some((r) => r.id === request.id)) requests.push(request);
+  const onlyOver = new Set<string>();
+  for (const [stubs, byTimes] of [
+    [[...assigned, ...marked], false],
+    [over, true],
+  ] as const) {
+    for (const stub of stubs) {
+      const request = await runtime.requests.loadServiceRequest(tx, stub.id);
+      if (request === undefined || requests.some((r) => r.id === request.id)) continue;
+      requests.push(request);
+      if (byTimes) onlyOver.add(request.id);
+    }
   }
   const inNoJob = new Set(marked.filter((stub) => stub.state === 'CREATED').map((stub) => stub.id));
   const byAge = (a: ServiceRequest, b: ServiceRequest): number =>
     a.stateChangedAt.getTime() - b.stateChangedAt.getTime() ||
     (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-  // the page is cut after those were given their place, then shown oldest first
+  /** Whether only one of the two is in the set, and which: the one in it comes later. */
+  const later = (set: ReadonlySet<string>, a: ServiceRequest, b: ServiceRequest): number =>
+    Number(set.has(a.id)) - Number(set.has(b.id));
+  // the page is cut after each was given its place, then shown oldest first
   const page = requests
-    .sort((a, b) => Number(inNoJob.has(b.id)) - Number(inNoJob.has(a.id)) || byAge(a, b))
+    .sort((a, b) => later(inNoJob, b, a) || later(onlyOver, a, b) || byAge(a, b))
     .slice(0, LIST_LIMIT)
     .sort(byAge);
   const result: DispatchExceptionDto[] = [];

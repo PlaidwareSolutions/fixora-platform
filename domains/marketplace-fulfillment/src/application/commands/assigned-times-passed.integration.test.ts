@@ -129,20 +129,73 @@ describe('an assigned job whose times have passed', () => {
     expect(await says(job.requestId)).toEqual(PASSED);
   });
 
-  test('staff take the job over: it waits for a person for that reason, once, and the homeowner is told nothing of times', async () => {
-    const job = await assigned();
-    setNow(DAYS_LATER);
-    expect(await says(job.requestId)).toEqual(PASSED);
-    const { version } = await app().queries.getDispatchRequest(job.requestId);
+  const takeOver = async (requestId: string) => {
+    const { version } = await app().queries.getDispatchRequest(requestId);
     await inTx((tx) =>
       app().commands.takeOverServiceRequest(tx, {
         actor: user(randomUUID()),
         operationId: randomUUID(),
-        requestId: job.requestId,
+        requestId,
         expectedVersion: version,
         reasonCode: 'SCHEDULE_AT_RISK',
       }),
     );
+  };
+  const noLongerAllowed = (requestId: string, technicianId: string, evaluatedAt: Date) =>
+    inTx((tx) =>
+      fulfillmentDecisionRepository.appendDecision(tx, {
+        serviceRequestId: requestId,
+        technicianId,
+        decisionCode: ASSIGNED_TECHNICIAN_UNAVAILABLE,
+        reasonCodes: ['TECHNICIAN_SUSPENDED'],
+        evaluatedAt,
+      }),
+    );
+
+  test('only the assignment that holds now counts: taken over, given to somebody else and planned again, it is not one of them', async () => {
+    const job = await assigned();
+    await visitInTheMorning(job);
+    // the takeover cancels the first visit
+    await takeOver(job.requestId);
+    const next = world.technician();
+    await inTx((tx) =>
+      app().commands.assignTechnician(tx, {
+        actor: user(randomUUID()),
+        operationId: randomUUID(),
+        requestId: job.requestId,
+        assigneeTechnicianId: next.technicianId,
+      }),
+    );
+    await visitInTheMorning({ ...job, userId: next.userId });
+    setNow(DAYS_LATER);
+    expect((await expectNotPassed(job.requestId)).listed).toEqual([]);
+  });
+
+  test('a full list: 50 older jobs of this kind hide neither a request that waits for a person nor a technician who may not do the job', async () => {
+    const old: string[] = [];
+    for (let i = 0; i < 50; i += 1) old.push((await assigned()).requestId);
+    setNow(new Date(world.now.getTime() + 60_000));
+    const waits = (await assigned()).requestId;
+    await takeOver(waits);
+    // its times are over too, but that is not the only reason it is listed
+    const flagged = await assigned();
+    await noLongerAllowed(flagged.requestId, flagged.technicianId, world.now);
+    setNow(DAYS_LATER);
+    const list = await app().queries.listOpenDispatchExceptions();
+    expect(list).toHaveLength(50);
+    const ids = list.map((one) => one.service_request_id);
+    // what is left is shown oldest first: the two newest stand at the end
+    expect(new Set(ids.slice(48))).toEqual(new Set([waits, flagged.requestId]));
+    expect(ids.slice(0, 48).every((id) => old.includes(id))).toBe(true);
+    const ages = list.map((one) => one.state_changed_at);
+    expect(ages).toEqual([...ages].sort());
+  });
+
+  test('staff take the job over: it waits for a person for that reason, once, and the homeowner is told nothing of times', async () => {
+    const job = await assigned();
+    setNow(DAYS_LATER);
+    expect(await says(job.requestId)).toEqual(PASSED);
+    await takeOver(job.requestId);
     expect((await world.loadRequest(job.requestId)).state).toBe('MANUAL_DISPATCH');
     expect((await expectNotPassed(job.requestId)).listed).toHaveLength(1);
   });
@@ -164,15 +217,7 @@ describe('an assigned job whose times have passed', () => {
   test('a technician who may not do the job any more is the reason staff read, and the job is listed once', async () => {
     const { requestId, technicianId } = await assigned();
     setNow(DAYS_LATER);
-    await inTx((tx) =>
-      fulfillmentDecisionRepository.appendDecision(tx, {
-        serviceRequestId: requestId,
-        technicianId,
-        decisionCode: ASSIGNED_TECHNICIAN_UNAVAILABLE,
-        reasonCodes: ['TECHNICIAN_SUSPENDED'],
-        evaluatedAt: DAYS_LATER,
-      }),
-    );
+    await noLongerAllowed(requestId, technicianId, DAYS_LATER);
     expect(await says(requestId)).toEqual({
       listed: ['TECHNICIAN_SUSPENDED'],
       staff: 'TECHNICIAN_SUSPENDED',
