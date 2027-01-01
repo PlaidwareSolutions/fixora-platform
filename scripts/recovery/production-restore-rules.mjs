@@ -10,7 +10,8 @@
  * A physical copy carries the system identifier of the server it was taken from, so that number
  * alone cannot tell the two apart; the start of the server process can. The application is asked as
  * well, because what it is connected to is the live database, whatever a service is called (after a
- * cutover the copy is the live one). Whatever cannot be read, or is not clearly another server, is
+ * cutover the copy is the live one). Neither may follow the other: what is created on a server is
+ * created on every server that follows it. Whatever cannot be read, or is not clearly another server, is
  * refused: `RESTORE_DRILL_LIVE`.
  */
 import { DrillError, assertRunId } from './restore-drill-rules.mjs';
@@ -82,6 +83,9 @@ export function checkProductionTarget({ live, application, copy, liveAfter }) {
   if (!sameServer(live, application) || live.database !== application.database) {
     refuse('the application is not connected to the service named as live');
   }
+  if (live.recovery !== 'no' || liveAfter.recovery !== 'no') {
+    refuse('the live database follows another server, which may be the target');
+  }
   if (sameServer(copy, live)) refuse('the target is the live database server');
   if (copy.system !== live.system) {
     refuse('the target is not a restored copy of the live database server');
@@ -92,6 +96,7 @@ export function checkProductionTarget({ live, application, copy, liveAfter }) {
   if (copy.recovery !== 'no') {
     refuse('the restored copy is still recovering or follows another server');
   }
+  if (copy.followers !== '0') refuse('another server follows the restored copy');
   if (copy.sessions !== '0') refuse('something else is connected to the restored copy');
 }
 

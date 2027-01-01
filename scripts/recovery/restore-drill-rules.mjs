@@ -273,7 +273,10 @@ function sameServerSql(server) {
 /** The start of the server process in microseconds: two servers never share it, one always has it. */
 const STARTED = '(extract(epoch from pg_postmaster_start_time()) * 1000000)::bigint';
 
-/** Production only: who a server is and whether anything else uses it. Reads, and nothing else. */
+/**
+ * Production only: who a server is, and whether anything else uses it or copies what is written to it.
+ * Reads, and nothing else. Every login may count the rows of `pg_stat_replication`.
+ */
 export function identityScript() {
   const body = [
     '  echo "DRILL probe=ok"',
@@ -284,6 +287,7 @@ export function identityScript() {
         "SELECT 'DRILL database=' || current_database();",
         "SELECT 'DRILL recovery=' || CASE WHEN pg_is_in_recovery() THEN 'yes' ELSE 'no' END;",
         "SELECT 'DRILL sessions=' || count(*) FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND datname IS NOT NULL AND coalesce(backend_type, 'client backend') = 'client backend';",
+        "SELECT 'DRILL followers=' || count(*) FROM pg_stat_replication;",
       ].join('\n'),
       { onError: 10 },
     ),
@@ -298,7 +302,10 @@ export function identityOf(records) {
     return values.length === 1 ? values[0][key] : undefined;
   };
   return Object.fromEntries(
-    ['system', 'started', 'database', 'recovery', 'sessions'].map((key) => [key, one(key)]),
+    ['system', 'started', 'database', 'recovery', 'sessions', 'followers'].map((key) => [
+      key,
+      one(key),
+    ]),
   );
 }
 
@@ -437,8 +444,10 @@ export const MIGRATE_STARTED = 'DRILL migrate_started=yes';
  * Step 5 on `fixora-api` (Railway transport): `migrate --plan` against the scratch database, in the
  * image's working directory, with the command prefix of `rules.mjs` (`COMMAND_ENV`). The container's
  * `DATABASE_URL` is rewritten to the scratch name inside the container and never printed (D3). The
- * wrapper's own failures (125: no working directory; 126: the URL cannot be rewritten) come before
- * `MIGRATE_STARTED`, so they are inconclusive, never `RESTORE_DRILL_MIGRATION`.
+ * wrapper's own failures (125: no working directory; 126: the URL cannot be rewritten; 124: the
+ * container has a migration login) come before `MIGRATE_STARTED`, so they are inconclusive, never
+ * `RESTORE_DRILL_MIGRATION`. `migrate` prefers `DATABASE_MIGRATION_URL` (FIX-DEP-008 D-2), which still
+ * names the live database: with it set, the plan would be read there and pass for the copy's.
  */
 export function railwayMigrateScript(name, workdir = DEFAULT_API_WORKDIR) {
   assertScratchName(name);
@@ -446,6 +455,7 @@ export function railwayMigrateScript(name, workdir = DEFAULT_API_WORKDIR) {
   const body = [
     `  cd '${workdir}' || return 125`,
     '  echo "DRILL commit=${RAILWAY_GIT_COMMIT_SHA:-none}"',
+    '  [ -z "${DATABASE_MIGRATION_URL:-}" ] || return 124',
     `  scratch_url=$(node -e 'const u = new URL(process.env.DATABASE_URL); u.pathname = "/${name}"; process.stdout.write(u.href)') || return 126`,
     '  [ -n "$scratch_url" ] || return 126',
     `  echo "${MIGRATE_STARTED}"`,

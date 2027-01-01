@@ -2,13 +2,15 @@
  * FIX-PROD-001 (preparation): the rules of a Production drill on real servers, all of them throwaway
  * containers of this machine. One server plays the live service. Its physical copy, taken with
  * `pg_basebackup`, plays the service a provider restores a backup into, so the two carry the same
- * system identifier, as a real one does. Nothing but these two containers is contacted.
+ * system identifier, as a real one does. The live one has the two Production logins (FIX-DEP-008 D-2)
+ * and the application is asked over its own. A third server follows the copy, for the test that needs
+ * one. Nothing but these containers is contacted.
  *
  *   node --test scripts/recovery/production-restore.integration.mjs
  *   (root: pnpm test:integration:recovery)
  *
  * Needs docker, the PostgreSQL client tools (as `restore-drill.integration.mjs`) and the built
- * `platform/database/dist`; fails without them, nothing is skipped. Removes both containers and the
+ * `platform/database/dist`; fails without them, nothing is skipped. Removes the containers and the
  * volume by the exact names it gave them.
  */
 import { spawnSync } from 'node:child_process';
@@ -38,7 +40,10 @@ const SERVICE = 'postgres-restored-202612280000';
 const NAME = `fixora-restore-drill-${String(process.pid)}`;
 const LIVE = `${NAME}-live`;
 const COPY = `${NAME}-copy`;
+const FOLLOWER = `${NAME}-follower`;
 const VOLUME = `${NAME}-backup`;
+const MIGRATOR = 'fixora_migrator';
+const APPLICATION = 'fixora_app';
 
 function docker(...args) {
   const result = spawnSync('docker', args, { encoding: 'utf8', timeout: 180_000 });
@@ -63,9 +68,9 @@ async function answering(container) {
   assert.fail('a test server did not start');
 }
 
-function urlOf(container) {
+function urlOf(container, login = 'postgres') {
   const port = docker('port', container, '5432/tcp').split('\n')[0].split(':').at(-1);
-  return `postgres://postgres@127.0.0.1:${port}/${DATABASE}`;
+  return `postgres://${login}@127.0.0.1:${port}/${DATABASE}`;
 }
 
 const databases = (container) =>
@@ -73,13 +78,37 @@ const databases = (container) =>
 const systemOf = (container) => sql(container, 'SELECT system_identifier FROM pg_control_system()');
 
 let live;
+/** The live server over the application's own login, which owns nothing. */
+let app;
 let copy;
 let untouched;
 
 const transportTo = (databaseUrl) => createLocalTransport({ databaseUrl, root: repoRoot });
 
+/** The database package's CLI; returns what it printed. */
+function databaseCli(args, databaseUrl) {
+  const result = spawnSync(process.execPath, [join(repoRoot, DATABASE_CLI), ...args], {
+    cwd: repoRoot,
+    env: {
+      ...baseEnvironment(),
+      ...LOCAL_RUNTIME,
+      ...(databaseUrl === undefined ? {} : { DATABASE_URL: databaseUrl }),
+    },
+    encoding: 'utf8',
+    timeout: 120_000,
+  });
+  assert.equal(result.status, 0, `${args[0]} failed on the test server`);
+  return result.stdout;
+}
+
 /** One Production drill; `application` is what the application is connected to. */
-function drill({ target = transportTo(copy), application = live, hooks = {}, runId } = {}) {
+function drill({
+  target = transportTo(copy),
+  source = live,
+  application = app,
+  hooks = {},
+  runId,
+} = {}) {
   const lines = [];
   const code = runDrill({
     transport: target,
@@ -90,7 +119,7 @@ function drill({ target = transportTo(copy), application = live, hooks = {}, run
     production: {
       service: SERVICE,
       confirm: runConfirmation(SERVICE),
-      live: transportTo(live).database,
+      live: transportTo(source).database,
       application: transportTo(application).database,
     },
   });
@@ -135,13 +164,12 @@ describe('a Production drill on real servers: a live one and its physical copy',
     docker(...run, '--name', LIVE, '-e', `POSTGRES_DB=${DATABASE}`, '-v', `${VOLUME}:/copy`, IMAGE);
     await answering(LIVE);
     live = urlOf(LIVE);
-    const migrated = spawnSync(process.execPath, [join(repoRoot, DATABASE_CLI), 'migrate'], {
-      cwd: repoRoot,
-      env: { ...baseEnvironment(), ...LOCAL_RUNTIME, DATABASE_URL: live },
-      stdio: 'ignore',
-      timeout: 120_000,
-    });
-    assert.equal(migrated.status, 0, 'the migrations of the test server failed');
+    app = urlOf(LIVE, APPLICATION);
+    const logins = databaseCli(
+      ['roles', '--database', DATABASE, '--migrator', MIGRATOR].concat('--app', APPLICATION),
+    );
+    sql(LIVE, logins);
+    databaseCli(['migrate'], urlOf(LIVE, MIGRATOR));
     sql(
       LIVE,
       "INSERT INTO platform.audit_events (actor_type, actor_id, action, correlation_id) VALUES ('system', 'synthetic-1', 'drill.synthetic', 'c-1')",
@@ -167,7 +195,8 @@ describe('a Production drill on real servers: a live one and its physical copy',
   });
 
   after(() => {
-    for (const container of [COPY, LIVE]) spawnSync('docker', ['rm', '-f', '-v', container]);
+    for (const container of [FOLLOWER, COPY, LIVE])
+      spawnSync('docker', ['rm', '-f', '-v', container]);
     spawnSync('docker', ['volume', 'rm', VOLUME]);
   });
 
@@ -221,6 +250,39 @@ describe('a Production drill on real servers: a live one and its physical copy',
     }
   });
 
+  test('a copy that another server follows is refused, also when that server is the live one', async () => {
+    docker('exec', COPY, 'pg_basebackup', '-U', 'postgres', '-D', '/copy/follower', '-R');
+    docker('exec', COPY, 'chown', '-R', 'postgres:postgres', '/copy/follower');
+    docker(
+      ...['exec', COPY, 'sh', '-c'],
+      'echo "host replication all all trust" >> "$PGDATA/pg_hba.conf"',
+    );
+    sql(COPY, 'SELECT pg_reload_conf()');
+    const address = docker(
+      ...['inspect', '-f', '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}', COPY],
+    );
+    docker(
+      ...['run', '-d', '-p', '127.0.0.1::5432', '--name', FOLLOWER, '-v', `${VOLUME}:/copy`],
+      ...['-e', 'PGDATA=/copy/follower', IMAGE, 'postgres'],
+      ...['-c', `primary_conninfo=host=${address} user=postgres`],
+    );
+    try {
+      await answering(FOLLOWER);
+      const follows = 'SELECT count(*) FROM pg_stat_replication';
+      for (let i = 0; i < 40 && sql(COPY, follows) !== '1'; i += 1) await sleep(250);
+      assert.equal(sql(COPY, follows), '1');
+      const follower = urlOf(FOLLOWER);
+      for (const servers of [{}, { source: follower, application: follower }]) {
+        const result = drill(servers);
+        assert.equal(result.outcome.code, 'RESTORE_DRILL_LIVE');
+        assert.deepEqual(databases(COPY), untouched);
+        assert.deepEqual(databases(FOLLOWER), untouched);
+      }
+    } finally {
+      docker('rm', '-f', '-v', FOLLOWER);
+    }
+  });
+
   test('when the name leads to the live server after the proof, nothing is created there', () => {
     const result = drill({ target: rerouted((script) => script.includes('CREATE DATABASE')) });
     assert.equal(result.code, 2);
@@ -266,7 +328,7 @@ describe('a Production drill on real servers: a live one and its physical copy',
           service: SERVICE,
           confirm: cleanupConfirmation(SERVICE, runId),
           live: transportTo(live).database,
-          application: transportTo(live).database,
+          application: transportTo(app).database,
         },
       });
       assert.equal(code, 2);

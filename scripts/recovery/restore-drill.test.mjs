@@ -106,6 +106,7 @@ const COPY = Object.freeze({
   database: 'railway',
   recovery: 'no',
   sessions: '0',
+  followers: '0',
 });
 const LIVE = Object.freeze({ ...COPY, started: '1793570000000001', sessions: '4' });
 
@@ -521,6 +522,19 @@ describe('the rules', () => {
     );
     assert.ok(restore.indexOf('phase=before') < restore.indexOf('pg_dump'));
     assert.ok(restore.indexOf('pg_dump') < restore.indexOf('phase=after'));
+  });
+
+  test('step 5 on fixora-api stops when the container has a migration login, which migrate would prefer', () => {
+    const run = (extra) =>
+      spawnSync('sh', ['-s'], {
+        input: railwayMigrateScript(SCRATCH, '/'),
+        env: { DATABASE_URL: 'postgres://u@127.0.0.1:1/railway', ...extra },
+        encoding: 'utf8',
+      }).stdout;
+    const stopped = run({ DATABASE_MIGRATION_URL: 'postgres://m@127.0.0.1:1/railway' });
+    assert.match(stopped, /step=5 rc=124/);
+    assert.ok(!stopped.includes(MIGRATE_STARTED));
+    assert.doesNotMatch(run({}), /rc=124/);
   });
 
   test("step 5 on Railway uses rules.mjs's command prefix and never prints the rewritten URL", () => {
@@ -1499,11 +1513,12 @@ describe('a drill of Production', () => {
     }
   });
 
-  const none = Object.fromEntries(Object.entries(COPY).filter(([key]) => key !== 'started'));
+  const without = (field) =>
+    Object.fromEntries(Object.entries(COPY).filter(([key]) => key !== field));
   for (const [label, copy, live, application] of [
     ['the target is the live server', LIVE],
     ['the target is the live server and idle', { ...LIVE, sessions: '0' }],
-    ['the target does not say when it started', none],
+    ['the target does not say when it started', without('started')],
     ['the live service does not say who it is', COPY, [{}]],
     ['the application does not say what it is connected to', COPY, [LIVE], {}],
     ['the application is connected to the copy (a cutover)', COPY, [LIVE], COPY],
@@ -1513,6 +1528,10 @@ describe('a drill of Production', () => {
     ['the target is another database of the copy', { ...COPY, database: 'postgres' }],
     ['the copy still recovers or follows', { ...COPY, recovery: 'yes' }],
     ['something else uses the copy', { ...COPY, sessions: '1' }],
+    ['another server follows the copy', { ...COPY, followers: '1' }],
+    ['the copy does not say whether one follows it', without('followers')],
+    ['the live server follows another one', COPY, [{ ...LIVE, recovery: 'yes' }]],
+    ['it does so at the second look', COPY, [LIVE, { ...LIVE, recovery: 'yes' }]],
   ]) {
     test(`refuses when ${label} (RESTORE_DRILL_LIVE)`, () => {
       const server = fakeServer({ identity: copy });
