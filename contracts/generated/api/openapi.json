@@ -35485,7 +35485,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/WorkOrderListResponse"
+                      "$ref": "#/components/schemas/HomeownerWorkOrderListResponse"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/ResponseMeta"
@@ -68201,6 +68201,60 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/WorkOrderResponse"
+            }
+          }
+        }
+      },
+      "HomeownerWorkOrderListResponse": {
+        "description": "The work orders of a request, as its household reads them: the summaries, and whether work on each was ever started. No technician, time of the start, reason, note or price.",
+        "type": "object",
+        "required": [
+          "work_orders"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "work_orders": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "service_request_id",
+                "state",
+                "state_changed_at",
+                "version"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "service_request_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "state": {
+                  "type": "string"
+                },
+                "state_changed_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "work_start": {
+                  "description": "Whether work on it was ever started. It stays known after the work order is cancelled. NOT_KNOWN: not recorded for an old one; never read it as \"not started\". Absent: an older server; only the state tells then.",
+                  "type": "string",
+                  "enum": [
+                    "NOT_STARTED",
+                    "STARTED",
+                    "NOT_KNOWN"
+                  ]
+                }
+              }
             }
           }
         }

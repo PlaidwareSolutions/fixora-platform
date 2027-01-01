@@ -171,6 +171,12 @@ describe('G-COM-004-1 step 1: a cancelled work order is announced once, on every
           s.workOrderId,
         ),
       ).toMatchObject({ workOrderState: 'CANCELLED', workStart: start });
+      // and the homeowner's list says it, for whichever way the work order ended
+      expect(
+        (await app.queries.listWorkOrdersForHomeowner(s.party.requestId)).work_orders.find(
+          (one) => one.id === s.workOrderId,
+        ),
+      ).toMatchObject({ state: 'CANCELLED', work_start: start });
       const events = await cancelledEvents(s.workOrderId);
       expect(events).toHaveLength(1);
       expect(events[0]).toMatchObject({

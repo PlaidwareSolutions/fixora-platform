@@ -1205,6 +1205,13 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
         'state_changed_at',
         'version',
       ]);
+      // the homeowner's list says one thing more, and nothing else
+      const [forThem] = (await app.queries.listWorkOrdersForHomeowner(party.requestId)).work_orders;
+      expect(forThem).toEqual({ ...ofRequest.work_orders[0], work_start: 'STARTED' });
+      expect(Object.keys(mine.work_orders[0] ?? {})).not.toContain('work_start');
+      expect(await codeOf(app.queries.listWorkOrdersForHomeowner('no-uuid'))).toBe(
+        'SERVICE_REQUEST_INVALID',
+      );
       expect(await codeOf(app.queries.getWorkOrder({ kind: 'STAFF', userId: op() }, op()))).toBe(
         'SERVICE_WORK_ORDER_NOT_FOUND',
       );

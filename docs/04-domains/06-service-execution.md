@@ -646,3 +646,10 @@ Recorded under the owner's standing delegation for specification amendments (202
 **Recorded under the owner's standing delegation for specification amendments (2026-11-03), as the recommended option taken under the part-owner's standing instruction. No command, state, event, error code, permission or migration is added.**
 
 - **Independence.** `RecordCustomerSignoff` recorded by staff (OD-W5-09), `RecordServiceOutcome` and `CloseWorkOrder`: the person is independent of the job by the rule of `CloseWorkOrderAfterAssignmentEnded` (OD-SVC-003-04, with its note of 2026-12-30). Before, only the technician was refused, and the person who asked for the job for the sign-off. The refusal is the one that exists (`AUTH_FORBIDDEN` at the route); a fact that cannot be read is `SERVICE_PORT_UNAVAILABLE`. The homeowner's own sign-off (`recordCustomerSignoffAsHomeowner`) is unchanged.
+
+# Amendment 2027-01-01: the homeowner's list of work orders says whether work was ever started (read only)
+
+**Recorded under the owner's standing delegation for specification amendments (2026-11-03), as a lead decision under the part-owner's standing instruction to take the recommended option. No command, state, event, error code, permission or migration is added. Plan: `docs/implementation/homeowner-work-start-plan.md`.**
+
+- **Query contract (section 8), the list of a request's work orders for its homeowner (this bullet adds no name to the manifest).** Each work order also carries the stored start of its work: NOT_STARTED, STARTED or NOT_KNOWN. The state loses this fact once the work order is cancelled. NOT_KNOWN is never to be read as "not started".
+- **Who reads it.** The household, which reads the state of each work order there already. The list for staff, the technician's own list and the answers of the commands do not carry it.

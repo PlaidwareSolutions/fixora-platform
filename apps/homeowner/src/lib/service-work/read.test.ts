@@ -30,7 +30,7 @@ import {
 describe('FIX-HO-011 D-1: the current work order', () => {
   it('is the newest the server lists (oldest first): a superseded older order is never current', () => {
     const body = { work_orders: [workOrder(OLD_WO, 'CANCELLED'), workOrder(WO, 'CREATED')] };
-    expect(validate(schema('WorkOrderListResponse'), body)).toEqual([]);
+    expect(validate(schema('HomeownerWorkOrderListResponse'), body)).toEqual([]);
     expect(readCurrentWorkOrder(body, REQUEST)).toEqual({
       kind: 'work',
       id: WO,
@@ -87,6 +87,32 @@ describe('FIX-HO-011 D-1: the current work order', () => {
     }
     expect(noWorkStarted(undefined)).toBe(false);
     expect(noWorkStarted({ kind: 'unreadable' })).toBe(false);
+  });
+
+  it('with `work_start` the server says it also of a cancelled one; anything but NOT_STARTED, for any one of them, is no', () => {
+    const says = (...orders: (readonly [string, unknown?])[]) => {
+      const work_orders = orders.map(([state, start], i) => ({
+        ...workOrder(i === 0 ? WO : OLD_WO, state),
+        ...(start === undefined ? {} : { work_start: start }),
+      }));
+      return noWorkStarted(readCurrentWorkOrder({ work_orders }, REQUEST));
+    };
+    const body = { work_orders: [{ ...workOrder(WO, 'CANCELLED'), work_start: 'NOT_STARTED' }] };
+    expect(validate(schema('HomeownerWorkOrderListResponse'), body)).toEqual([]);
+    expect(says(['CANCELLED', 'NOT_STARTED'])).toBe(true);
+    expect(says(['CANCELLED', 'NOT_STARTED'], ['CREATED', 'NOT_STARTED'])).toBe(true);
+    for (const start of ['STARTED', 'NOT_KNOWN', 'not_started', null, true]) {
+      expect(says(['CANCELLED', start]), String(start)).toBe(false);
+      expect(says(['CREATED', start]), String(start)).toBe(false);
+      expect(says(['CANCELLED', start], ['CREATED', 'NOT_STARTED']), String(start)).toBe(false);
+      expect(says(['CREATED', 'NOT_STARTED'], ['CANCELLED', start]), String(start)).toBe(false);
+    }
+    // an older server, or one of them without the word
+    expect(says(['CANCELLED'], ['CREATED', 'NOT_STARTED'])).toBe(false);
+    expect(says(['CANCELLED', 'NOT_STARTED'], ['CREATED'])).toBe(true);
+    // a word that the state contradicts, and a state this app does not know
+    for (const state of ['IN_PROGRESS', 'COMPLETED', 'CLOSED', 'PAUSED'])
+      expect(says([state, 'NOT_STARTED']), state).toBe(false);
   });
 
   it('holds the page bound to the server and the words bound to the published contract', () => {

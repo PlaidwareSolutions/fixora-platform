@@ -3,7 +3,7 @@ import { type WorkOutcome, beforeStart, workOutcomeOf } from './work-status';
 
 /**
  * What the homeowner's service screens read of Service Execution (FIX-HO-011 D-1, D-5, D-6): field
- * allowlists over `WorkOrderListResponse`, `CurrentScopeResponse` and `ScopeHistoryResponse`. Only
+ * allowlists over `HomeownerWorkOrderListResponse`, `CurrentScopeResponse` and `ScopeHistoryResponse`. Only
  * ids, the state word, version numbers, the scope words and their instants leave this module: no
  * money field (OD-W5-04), no change status word, no technician or assignment. A body naming another
  * request or work order, or any part this app cannot read whole, makes the whole read unreadable;
@@ -44,7 +44,7 @@ export type CurrentWorkOrder =
       readonly outcome: WorkOutcome;
       /** The request's work orders before this one, oldest first: each was ended before it was replaced. */
       readonly earlierIds: readonly string[];
-      /** Every work order listed is in a state before the start. A cancelled one may have been started: no. */
+      /** The server says of every work order listed that no work on it was ever started (`neverStartedOf`). */
       readonly neverStarted: boolean;
     };
 
@@ -68,7 +68,7 @@ export function readCurrentWorkOrder(raw: unknown, requestId: string): CurrentWo
     if (!sameId(own(item, 'service_request_id'), requestId)) return { kind: 'unreadable' };
     if (newest !== undefined) earlierIds.push(newest.id);
     newest = { id, state };
-    if (!beforeStart(workOutcomeOf(state))) neverStarted = false;
+    if (!neverStartedOf(item, workOutcomeOf(state))) neverStarted = false;
   }
   if (newest === undefined) return { kind: 'none' };
   return Object.freeze({
@@ -78,6 +78,16 @@ export function readCurrentWorkOrder(raw: unknown, requestId: string): CurrentWo
     earlierIds: Object.freeze(earlierIds),
     neverStarted,
   });
+}
+
+/**
+ * Whether the server says that work on this work order was never started. `work_start` says it, also of a
+ * cancelled one; a word that does not fit the state is not believed. An older server sends none: then only a
+ * state before the start says it, and a cancelled one may have been started.
+ */
+function neverStartedOf(item: Record<string, unknown>, outcome: WorkOutcome): boolean {
+  if (!Object.hasOwn(item, 'work_start')) return beforeStart(outcome);
+  return item.work_start === 'NOT_STARTED' && (beforeStart(outcome) || outcome === 'cancelled');
 }
 
 /** The server positively says that no work on the request was ever started; nothing read is no answer. */

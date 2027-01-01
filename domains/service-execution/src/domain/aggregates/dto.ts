@@ -18,6 +18,7 @@ import type {
   RejectionPath,
   ScopeChangeStatus,
   WorkOrderState,
+  WorkStart,
 } from '../value-objects/vocabulary.js';
 import { type ScopePriceWire, scopePriceToWire } from '../value-objects/price.js';
 
@@ -36,6 +37,11 @@ export interface WorkOrderDto {
   readonly state: WorkOrderState;
   readonly state_changed_at: string;
   readonly version: number;
+}
+
+/** What only the homeowner's list adds: whether work was ever started, kept also once it is cancelled. */
+export interface HomeownerWorkOrderDto extends WorkOrderDto {
+  readonly work_start: WorkStart;
 }
 
 export interface TechnicianFindingDto {
@@ -94,6 +100,9 @@ export const toWorkOrderDto = (value: WorkOrder): WorkOrderDto =>
     state_changed_at: value.stateChangedAt.toISOString(),
     version: value.version,
   });
+
+export const toHomeownerWorkOrderDto = (value: WorkOrder): HomeownerWorkOrderDto =>
+  Object.freeze({ ...toWorkOrderDto(value), work_start: value.workStart });
 
 export const toTechnicianFindingDto = (value: TechnicianFinding): TechnicianFindingDto =>
   Object.freeze({
@@ -414,6 +423,11 @@ export interface CustomerApprovalStatusDto {
 /** The A-3 list queries: summaries, newest first (technician) or oldest first (request). */
 export interface WorkOrderListDto {
   readonly work_orders: readonly WorkOrderDto[];
+}
+
+/** The homeowner's list of a request. Staff and technicians get `WorkOrderListDto`, as before. */
+export interface HomeownerWorkOrderListDto {
+  readonly work_orders: readonly HomeownerWorkOrderDto[];
 }
 
 /**

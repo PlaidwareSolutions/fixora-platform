@@ -80,6 +80,8 @@ interface Stub {
   workState?: string;
   /** More than one work order, oldest first; then `workState` is not read. */
   workStates?: readonly string[];
+  /** What the server says of the start of each of them, in the same order; without it, as an older server. */
+  workStarts?: readonly ('NOT_STARTED' | 'STARTED' | 'NOT_KNOWN')[];
   /** Set: reading the work orders fails with this status while it stays so. */
   workDown?: 403 | 503;
   /** While set, the read of the work orders waits for it. */
@@ -292,6 +294,7 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
             state,
             state_changed_at: '2030-01-01T00:00:00.000Z',
             version: 1,
+            ...(stub.workStarts === undefined ? {} : { work_start: stub.workStarts[i] }),
           })),
         },
       });
@@ -530,6 +533,8 @@ for (const [name, over] of [
   ['has started', { workState: 'IN_PROGRESS' }],
   ['is completed', { workState: 'COMPLETED' }],
   ['was cancelled, so it may have started', { workState: 'CANCELLED' }],
+  ['was cancelled after its start', { workState: 'CANCELLED', workStarts: ['STARTED'] }],
+  ['was cancelled long ago', { workState: 'CANCELLED', workStarts: ['NOT_KNOWN'] }],
   ['cannot be read', { workDown: 503 }],
   ['may not be read', { workDown: 403 }],
 ] as const) {
@@ -596,6 +601,10 @@ test('the times of a request that waits for a person are over: the note waits fo
 for (const visit of ['none', 'cancelled'] as const) {
   for (const [name, work] of [
     ['was cancelled for a second technician', { workStates: ['CANCELLED', 'CREATED'] }],
+    [
+      'was started by the first technician',
+      { workStates: ['CANCELLED', 'CREATED'], workStarts: ['STARTED', 'NOT_STARTED'] },
+    ],
     ['is in progress', { workState: 'IN_PROGRESS' }],
     ['cannot be read', { workDown: 503 }],
   ] as const) {
@@ -625,6 +634,33 @@ for (const visit of ['none', 'cancelled'] as const) {
     });
   }
 }
+
+for (const [requestState, current] of [
+  ['ASSIGNED', null],
+  ['SCHEDULED', APPT],
+  ['MANUAL_DISPATCH', null],
+] as const)
+  test(`the times of a job in ${requestState} are over, the first technician never started: with a cancelled work order too the page says how to start again`, async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await install(page, {
+      requestState,
+      current,
+      appointments: { [APPT]: appointment({ state: 'CANCELLED' }) },
+      requestCancel: ['OTHER'],
+      timesPassed: true,
+      workStates: ['CANCELLED', 'CREATED'],
+      workStarts: ['NOT_STARTED', 'NOT_STARTED'],
+    });
+    await open(page);
+    const passed = page.getByTestId('request-times-passed');
+    await expect(passed).toContainText('cancel this request and send a new one');
+    await expect(passed.getByRole('link', { name: 'Open your result' })).toBeVisible();
+    if (requestState === 'MANUAL_DISPATCH') await expect(passed).not.toContainText('charged');
+    else await expect(passed).toContainText('you are not charged for it');
+  });
 
 test('times that are over, for a member who cannot cancel: who can is named, and no charge is spoken of', async ({
   page,

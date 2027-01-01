@@ -7,6 +7,7 @@ import {
   toScopeVersionDto,
   toServiceOutcomeDto,
   toTechnicianFindingDto,
+  toHomeownerWorkOrderDto,
   toWorkOrderDto,
   toWorkTaskDto,
 } from './dto.js';
@@ -96,6 +97,7 @@ const evidence: CompletionEvidence = {
 
 const all = (): Record<string, unknown>[] => [
   toWorkOrderDto(workOrder) as unknown as Record<string, unknown>,
+  toHomeownerWorkOrderDto(workOrder) as unknown as Record<string, unknown>,
   toTechnicianFindingDto(finding) as unknown as Record<string, unknown>,
   toScopeVersionDto(scopeVersion) as unknown as Record<string, unknown>,
   toScopeChangeDto(scopeChange) as unknown as Record<string, unknown>,
@@ -110,6 +112,10 @@ describe('the DTOs (FIX-SVC-001; specification section 8)', () => {
       state: 'TECH_REVIEW',
       state_changed_at: '2026-11-23T12:00:00.000Z',
       version: 3,
+    });
+    expect(toHomeownerWorkOrderDto({ ...workOrder, workStart: 'NOT_KNOWN' })).toEqual({
+      ...toWorkOrderDto(workOrder),
+      work_start: 'NOT_KNOWN',
     });
     expect(toScopeChangeDto(scopeChange)).toMatchObject({
       status: 'APPROVED',

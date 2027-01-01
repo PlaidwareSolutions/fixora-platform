@@ -35,7 +35,7 @@ It is the recorded reason when the automation hands a request to a person becaus
 - Nobody is notified. Staff read it when they open the list or the request, the homeowner when they open the page.
 - Where work had started or was completed before the request came back to a person, the server refuses the close although the homeowner asked, as before. The staff page and the runbook say so.
 - The staff fact does not tell whether work was started; the staff page shows the work orders, to an account that may see them.
-- A request whose earlier work order was cancelled does not get the note on the homeowner's page (D-7), also when its work never began: the list the page reads does not say which it was. With a second technician it gets the shorter note (D-9).
+- Since `docs/implementation/homeowner-work-start-plan.md` a cancelled work order counts as "may have started" (D-7, D-9) only when the server does not say that its work was never started. That stays so for an old one of which it was not recorded. Its homeowner gets no note while the request waits for a person, and the shorter note with a second technician.
 - The cancel form of a request with a technician still says that cancelling is free, as before this work, also when work on it was started for an earlier technician. It is a sentence about money and is left for its own decision.
 - Where the note gives way to D-7, a homeowner who answers an open question is still thanked with "We keep your request open and go on looking".
 - The staff list holds 50 requests, oldest first. Old ones in MANUAL_DISPATCH whose homeowner never answers stay in it, and enough of them hide newer ones. No rule closes them: when a request may be closed because the homeowner cannot be reached is not decided.
@@ -43,7 +43,7 @@ It is the recorded reason when the automation hands a request to a person becaus
 ## Follow-up, not built here
 
 - `AssignTechnician` refuses when no time of the homeowner is left. It is a change of behaviour of a command and needs its own decision, together with `AskHomeowner`, which also still accepts such a request.
-- The homeowner's read of the work orders sends the stored start of the work (NOT_STARTED, STARTED or NOT_KNOWN). The page can then tell a cancelled work order that was never started from one that was, which ends the limit of D-7 and D-9 above. It changes the contract, so it is an item of its own.
+- Done: the homeowner's read of the work orders sends the stored start of the work, see `docs/implementation/homeowner-work-start-plan.md`.
 
 ## Tests
 
