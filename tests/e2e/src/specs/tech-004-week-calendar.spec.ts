@@ -59,7 +59,7 @@ test.describe('the week calendar', () => {
     await activateFulfillmentPolicies();
     await activateSchedulingFixture();
     await ensureFixtureZone();
-    visit = await seedVisit(await requester());
+    visit = await seedVisit({ ...(await requester()), daysAhead: true });
   });
   test.afterAll(async () => {
     await retireSchedulingFixture();
@@ -209,7 +209,7 @@ test.describe('the week calendar', () => {
   });
 
   test('a visit cancelled while the copy dialog is open is not copied', async ({ page }) => {
-    const gone = await seedVisit(await requester());
+    const gone = await seedVisit({ ...(await requester()), daysAhead: true });
     await signIn(page, gone.technician.token);
     await page.goto('/calendar');
     await page.getByTestId('copy-visit').click();

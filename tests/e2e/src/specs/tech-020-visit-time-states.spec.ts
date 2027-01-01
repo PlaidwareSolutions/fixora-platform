@@ -740,9 +740,9 @@ test.describe('Set the visit time (mocked states)', () => {
     await page.getByTestId('visit-date').selectOption({ index: 1 });
     await expect(page.locator('#visit-start option')).toHaveText([
       'Choose a time',
-      '2:10 PM UTC',
-      '2:15 PM UTC',
-      '2:20 PM UTC',
+      '7:10 AM MST',
+      '7:15 AM MST',
+      '7:20 AM MST',
     ]);
     await page.getByTestId('visit-start').selectOption('2030-01-05T14:10:00.000Z');
     await page.clock.setFixedTime('2030-01-05T14:10:00Z');

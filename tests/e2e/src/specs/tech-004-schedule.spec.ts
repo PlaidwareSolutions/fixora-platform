@@ -525,7 +525,9 @@ test.describe('reschedule and cancel: only when the response allows, with the in
     const mountain = { ...ALLOW_BOTH, time_zone: 'America/Denver' };
     await mock(page, { one: (route) => answer(route, 200, { data: read('SCHEDULED', mountain) }) });
     await page.goto(`/schedule/${APPT}`);
-    await expect(page.getByTestId('appointment-window')).toContainText('Sat, Jan 5, 8:00 AM MST');
+    await expect(page.getByTestId('appointment-window')).toContainText(
+      'Sat, Jan 5, 8:00 AM to 10:00 AM MST',
+    );
     await page.getByTestId('reschedule').click();
     await expect(page.getByTestId('reschedule-zone')).toHaveText(
       'Central Time (America/Indiana/Knox)',
@@ -1235,7 +1237,7 @@ test.describe('the availability editor (OD-W4-11)', () => {
     });
     await page.goto('/availability');
     await expect(page.getByTestId('held-window')).toHaveCount(1);
-    await page.getByLabel('Window 1 ends (UTC)').fill('2030-01-05T18:00');
+    await page.getByLabel('Window 1 ends').fill('2030-01-05T12:00');
     await page.getByTestId('save').click();
     await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
     await expect(page.getByTestId('held-window')).toHaveCount(0);
@@ -1341,7 +1343,9 @@ test.describe('the availability editor (OD-W4-11)', () => {
     });
     await page.goto('/availability');
     await expect(page.getByTestId('device-zone')).toHaveText('Central Time (America/Indiana/Knox)');
-    await expect(page.getByTestId('held-window')).toContainText('Sun, Nov 3, 1:30 AM CST');
+    await expect(page.getByTestId('held-window')).toContainText(
+      'Sun, Nov 3, 1:30 AM to 4:00 AM CST',
+    );
     const start1 = page.getByLabel('Window 1 starts');
     await expect(start1).toHaveValue('2030-11-03T01:30');
     await expect(start1).toHaveAccessibleDescription(
@@ -1437,10 +1441,14 @@ test.describe('the availability editor (OD-W4-11)', () => {
       });
       await page.goto('/availability');
       await expect(page.getByTestId('device-zone')).toHaveText('UTC');
-      await expect(page.getByTestId('held-window')).toContainText('Sat, Jan 5, 3:00 PM UTC');
+      await expect(page.getByTestId('held-window')).toContainText(
+        'Sat, Jan 5, 3:00 PM to 7:00 PM UTC',
+      );
       await expect(page.getByLabel('Window 1 starts')).toHaveValue('2030-01-05T15:00');
       await page.goto(`/schedule/${APPT}`);
-      await expect(page.getByTestId('appointment-window')).toContainText('Sat, Jan 5, 3:00 PM UTC');
+      await expect(page.getByTestId('appointment-window')).toContainText(
+        'Sat, Jan 5, 3:00 PM to 5:00 PM UTC',
+      );
     });
   }
 
@@ -1493,8 +1501,8 @@ test.describe('the availability editor (OD-W4-11)', () => {
     await mock(page, { availabilitySet: (route) => route.abort('failed') });
     await page.goto('/availability');
     await page.getByTestId('add-window').click();
-    await page.getByLabel('Window 1 starts (UTC)').fill('2030-01-06T15:00');
-    await page.getByLabel('Window 1 ends (UTC)').fill('2030-01-06T19:00');
+    await page.getByLabel('Window 1 starts').fill('2030-01-06T09:00');
+    await page.getByLabel('Window 1 ends').fill('2030-01-06T13:00');
     await page.getByTestId('save').click();
     await expectOldScreenHarmless({
       page,
@@ -1504,8 +1512,8 @@ test.describe('the availability editor (OD-W4-11)', () => {
       check: page.getByTestId('check'),
     });
     // what was typed is not lost with the forgotten send: it is back in the editor, not saved
-    await expect(page.getByLabel('Window 1 starts (UTC)')).toHaveValue('2030-01-06T15:00');
-    await expect(page.getByLabel('Window 1 ends (UTC)')).toHaveValue('2030-01-06T19:00');
+    await expect(page.getByLabel('Window 1 starts')).toHaveValue('2030-01-06T09:00');
+    await expect(page.getByLabel('Window 1 ends')).toHaveValue('2030-01-06T13:00');
   });
 
   test('a half-filled row is not sent; a refusal reads neutrally and keeps what was typed; a conflict loads the server list', async ({

@@ -25,6 +25,9 @@ import { PHONE } from '../harness/a11y-baseline.js';
  */
 const JOBS = '**/api/v1/technician/assignments*';
 
+/** The zone of the device, another one than that of the visits' area. */
+test.use({ timezoneId: 'America/Denver' });
+
 async function signIn(page: Page, token: string): Promise<void> {
   await page.setViewportSize(PHONE);
   await page.goto('/health');
@@ -73,7 +76,7 @@ test.describe('the visits beside a slow or failing job list', () => {
     await ensureFixtureZone();
     const owner = await mintPrincipal('homeowner');
     const propertyId = await createPropertyFor(owner, await createHouseholdFor(owner));
-    visit = await seedVisit({ requester: owner, propertyId, withRegion: true });
+    visit = await seedVisit({ requester: owner, propertyId, withRegion: true, daysAhead: true });
   });
   test.afterAll(async () => {
     await retireSchedulingFixture();
@@ -261,7 +264,7 @@ test.describe('the visits beside a slow or failing job list', () => {
     await expect(page.getByTestId('time-choices')).toBeVisible();
   });
 
-  test('a job list that never answered: the visits stand in UTC and the page says why', async ({
+  test('a job list that never answered: the visits stand in the zone of the device and the page says why', async ({
     page,
   }) => {
     await signIn(page, visit.technician.token);
@@ -269,8 +272,10 @@ test.describe('the visits beside a slow or failing job list', () => {
       route.fulfill({ status: 503, contentType: 'application/json', body: '{}' }),
     );
     await page.goto('/calendar');
-    await expect(page.getByTestId('calendar-visit')).toContainText('UTC');
-    await expect(page.getByTestId('pull-note')).toContainText('could not be read');
+    await expect(page.getByTestId('calendar-visit')).toContainText(/ M[SD]T/);
+    await expect(page.getByTestId('pull-note')).toContainText(
+      'Times are in Mountain Time (America/Denver), the time zone of this device: your job list, which states the time zones, could not be read.',
+    );
   });
 
   test('high contrast: the chosen day and the visit mark keep a colour of their own', async ({
