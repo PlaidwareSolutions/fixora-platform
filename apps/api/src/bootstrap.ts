@@ -180,7 +180,7 @@ import { createBlockSubjectReader } from './composition/block-subject.js';
 import { composeOverrideScope } from './composition/override-scope.js';
 import { composeTrustRisk } from './composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from './composition/waitlist-consent.js';
-import { apiSection, apiSettingsFrom } from './config.js';
+import { apiSection, apiSettingsFrom, refuseSettings } from './config.js';
 import { selectAuthenticationProvider } from './http/authentication.js';
 import { createRouter } from './http/router.js';
 import { type ListeningAddress, createApiServer } from './http/server.js';
@@ -318,10 +318,19 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
   );
   // FIX-VS-010 plan section 12: the delivery failure drill; off unless its one test customer is named,
   // and refused here, before anything opens, in any environment but Development and Staging
-  const deliveryDrill = deliveryDrillFrom(
-    config.api.ENGAGEMENT_DELIVERY_DRILL_RECIPIENT,
-    config.runtime.APP_ENV,
-  );
+  const deliveryDrill = ((): ReturnType<typeof deliveryDrillFrom> => {
+    try {
+      return deliveryDrillFrom(
+        config.api.ENGAGEMENT_DELIVERY_DRILL_RECIPIENT,
+        config.runtime.APP_ENV,
+      );
+    } catch {
+      return refuseSettings(
+        ['ENGAGEMENT_DELIVERY_DRILL_RECIPIENT'],
+        'must be empty, or in Development or Staging one user id (a uuid)',
+      );
+    }
+  })();
   // FIX-VS-002 Part 2: the private object store of this environment, only when all five storage keys
   // are set (a partial set is refused here, by key); absent, Diagnosis keeps its
   // DIAGNOSIS_STORAGE_UNAVAILABLE refusal
