@@ -264,7 +264,7 @@ Two more cases are solved. A dispute that matches no payment stops every payout 
 | Step 2, the failure battery | Built: sections 4.1 and 4.2; duplicate events in CN; the policy version between authorization and capture in PF "D-10"; the raise race in PF "D-9" |
 | Step 3, the fallback | Open for the rows above |
 | Policy name and version; a missing or placeholder version refuses | Built: PF "D-10"; C and P for no active version |
-| Each manual money action records actor, reason, before and after | Built: PF "D-11"; C "G-COM-005-1"; P "Part 10"; CR "is audited with its reason"; UI. A refused second person leaves no trace (G-COM-005-10, before real money) |
+| Each manual money action records actor, reason, before and after | Built: PF "D-11"; C "G-COM-005-1"; P "Part 10"; CR "is audited with its reason"; UI. A refused second person leaves an audit row of its own (G-COM-005-10) |
 | Each job's terminal failure and escalation | Built for the payment sweeps: S and PS "handed to a person", D "a sweep that keeps failing". A payout evaluation that keeps failing five counted times opens an alert (#818, FIX-COM-004) |
 | Each key rule broken by hand | Recorded: section 7, P2b-3 and each later section |
 | Independent review | Every part on `main` was reviewed and approved, #770 included. The parts not merged are each reviewed before they merge |

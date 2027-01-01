@@ -1717,3 +1717,48 @@ describe.each([
     ]);
   });
 });
+
+describe('G-COM-005-10: a refused second person is recorded', () => {
+  test('exactly the staff routes that change something have the step, and each says what it is about', async () => {
+    const recorded: { readonly request: string; readonly on: { readonly type: string } }[] = [];
+    const { application } = stubCommerceRoutes();
+    const routes = commerceRoutes({
+      application: {
+        ...application,
+        staffRefusals: {
+          record: (input) => {
+            recorded.push(input);
+            return Promise.resolve();
+          },
+        },
+      },
+    });
+    const staffWrites = routes.filter((r) => r.method === 'POST' && r.path.includes('/manage/'));
+    expect(routes.filter((r) => r.afterRefusal !== undefined)).toEqual(staffWrites);
+    const id = '00000000-0000-4000-8000-000000000001';
+    for (const route of staffWrites) {
+      const params = Object.fromEntries(
+        [...route.path.matchAll(/:(\w+)/g)].map(([, name]) => [String(name), id]),
+      );
+      await route.afterRefusal?.(
+        { params, actor: { kind: 'user', id } } as unknown as ApiRequest,
+        new Error('refused'),
+      );
+    }
+    expect(recorded.map(({ request }) => request)).toEqual(staffWrites.map((r) => r.operationId));
+    const about = new Map(recorded.map(({ request, on }) => [request, on.type]));
+    expect([
+      about.get('refundPayment'),
+      about.get('releasePayout'),
+      about.get('startPayeeOnboarding'),
+      about.get('resolveUnmatchedReconciliationItem'),
+    ]).toEqual(['payment', 'payout', 'payee', 'reconciliation-item']);
+    expect(recorded.find(({ request }) => request === 'confirmRefundOutside')).toEqual({
+      actor: { type: 'user', userId: id },
+      request: 'confirmRefundOutside',
+      on: { type: 'payment', id },
+      names: { refund_id: id, record_id: id },
+      failure: new Error('refused'),
+    });
+  });
+});

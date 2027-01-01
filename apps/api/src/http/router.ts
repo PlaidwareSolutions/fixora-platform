@@ -369,9 +369,17 @@ export interface RouteInput {
    * decides nothing: the handler does. A failure answers the request and no transaction is opened.
    */
   readonly beforeTransaction?: RouteBeforeTransaction;
+  /**
+   * G-COM-005-10, opt-in and only on a route that changes something: runs when the handler's own work failed, once
+   * its transaction has rolled back, and before the answer. For what must outlive a refusal, such as an audit
+   * row, in a transaction of its own. It decides nothing: its failure is logged, and the answer is the handler's.
+   */
+  readonly afterRefusal?: RouteAfterRefusal;
 }
 
 export type RouteBeforeTransaction = (request: ApiRequest) => Promise<void>;
+
+export type RouteAfterRefusal = (request: ApiRequest, failure: unknown) => Promise<void>;
 
 export type RouteGate = (request: ApiRequest) => Promise<void>;
 
@@ -416,6 +424,8 @@ export interface RouteDefinition {
   readonly afterReplay?: RouteAfterReplay;
   /** G-COM-002-7: present only on an idempotent route that opted in. */
   readonly beforeTransaction?: RouteBeforeTransaction;
+  /** G-COM-005-10: present only on a route that opted in. */
+  readonly afterRefusal?: RouteAfterRefusal;
 }
 
 const WEBHOOKS_PREFIX = '/webhooks';
@@ -645,6 +655,17 @@ export function defineRoute(input: RouteInput): RouteDefinition {
       );
     }
   }
+  const afterRefusal: unknown = input.afterRefusal;
+  if (afterRefusal !== undefined) {
+    if (typeof afterRefusal !== 'function') {
+      throw new TypeError('defineRoute: afterRefusal must be a function when given');
+    }
+    if (method === 'GET' || auth !== 'authenticated' || streamRoute !== undefined) {
+      throw new TypeError(
+        'defineRoute: afterRefusal needs an authenticated route that changes something',
+      );
+    }
+  }
   const route: RouteDefinition = {
     method,
     path,
@@ -669,6 +690,7 @@ export function defineRoute(input: RouteInput): RouteDefinition {
     ...(beforeTransaction === undefined
       ? {}
       : { beforeTransaction: beforeTransaction as RouteBeforeTransaction }),
+    ...(afterRefusal === undefined ? {} : { afterRefusal: afterRefusal as RouteAfterRefusal }),
   };
   return Object.freeze(route);
 }

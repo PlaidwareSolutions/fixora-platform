@@ -544,3 +544,7 @@ Recorded on ADR-0019 PC-9 (clarification of the same date) and `docs/implementat
 - **Section 8.** `ListReconciliationItems` names the company of an onboarding item (`payee_organization_id`).
 - **Section 14.** An onboarding item is announced by version 2 of `RECONCILIATION_EXCEPTION_CREATED`, in the item's own transaction.
 - **Section 15.** `payee.onboarding.look`, `.confirm`, `.repeat` (each with the reason, written before the provider is called), `.record`, `.conflict` and `.close`.
+
+# Amendment 2027-01-01: a refused second person leaves an audit row (G-COM-005-10)
+
+- **Section 15.** When a step needs another person than the one who asks (`SECOND_PERSON_NEEDED`, `PAYEE_SET_UP_BY_YOU`, `PAYOUT_SENT_BY_YOU`), the attempt is audited as `<payment | payout | payee | reconciliation-item>.second-person.refused`, with the person, the request's name, the rule and the ids in the request; no amount, reason or provider reference. The refused command leaves nothing behind, so the row is written after it, in its own transaction. The refusal and its answer are unchanged, also when the row cannot be written; that is logged.

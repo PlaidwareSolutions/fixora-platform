@@ -967,7 +967,10 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
         }
         status = writeSuccess(response, context, result, cors.headers);
       } else if (route.idempotency !== 'required') {
-        const result = await underDeadline(route.handle(apiRequest), controller.signal);
+        const result = await underDeadline(
+          afterwards(route, apiRequest, route.handle(apiRequest)),
+          controller.signal,
+        );
         if (onceOf(result) !== undefined) {
           // a one-time field has meaning only beside an idempotency record (FIX-ID-007); fail closed
           throw new Error('a route without an idempotency record returned a one-time field');
@@ -1006,19 +1009,23 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
         // FIX-FUL-002: an opted-in route re-runs the WHOLE unit of work in a fresh transaction after a
         // serialization failure and after that code only; whatever a rolled-back attempt gathered is reset
         const outcome = await underDeadline(
-          retryOnSerializationFailure(route.serializationRetries, () => {
-            afterCommitHooks.length = 0;
-            once = undefined;
-            return database.transaction((transaction) =>
-              runIdempotent(transaction, { operationId, key, actor, fingerprint }, async () => {
-                const answered = await handle(
-                  Object.freeze({ ...apiRequest, transaction, afterCommit }),
-                );
-                once = onceOf(answered);
-                return asStored(answered);
-              }),
-            );
-          }),
+          afterwards(
+            route,
+            apiRequest,
+            retryOnSerializationFailure(route.serializationRetries, () => {
+              afterCommitHooks.length = 0;
+              once = undefined;
+              return database.transaction((transaction) =>
+                runIdempotent(transaction, { operationId, key, actor, fingerprint }, async () => {
+                  const answered = await handle(
+                    Object.freeze({ ...apiRequest, transaction, afterCommit }),
+                  );
+                  once = onceOf(answered);
+                  return asStored(answered);
+                }),
+              );
+            }),
+          ),
           controller.signal,
         );
         idempotency = outcome.outcome;
@@ -1066,6 +1073,34 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
           }
         }
       }
+    }
+  }
+
+  /**
+   * G-COM-005-10: `work`, and the step of a route that opted in when it fails. Inside the deadline's race, so a
+   * refusal that comes after the deadline has the step too.
+   */
+  async function afterwards<T>(
+    route: RouteDefinition,
+    request: ApiRequest,
+    work: Promise<T>,
+  ): Promise<T> {
+    try {
+      return await work;
+    } catch (failure) {
+      if (route.afterRefusal !== undefined) {
+        try {
+          await route.afterRefusal(Object.freeze({ ...request }), failure);
+        } catch (error) {
+          logger.error('api after-refusal step failed', {
+            request_id: request.context.request_id,
+            correlation_id: request.context.correlation_id,
+            operation_id: route.operationId,
+            ...describeError(error),
+          });
+        }
+      }
+      throw failure;
     }
   }
 
