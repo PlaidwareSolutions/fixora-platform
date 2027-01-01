@@ -92,6 +92,7 @@ import {
   createLogger,
   createLogExporter,
   createStdoutSink,
+  type Telemetry,
   createTelemetry,
   describeError,
   serviceIdentityFrom,
@@ -280,6 +281,8 @@ export interface WorkerBootstrapOptions {
   readonly signal: AbortSignal;
   /** The log destination; standard output by default. */
   readonly sink?: LogSink;
+  /** Called once with the process's telemetry; `main.ts` gives its error reporter to the last-resort handler. */
+  readonly onTelemetry?: (telemetry: Telemetry) => void;
   /** Called after every dispatch tick (a smoke test's hook). */
   readonly onTick?: (result: TickResult) => void;
   /** Called with the private health listener's port once it listens (FIX-OBS-001; tests). */
@@ -538,6 +541,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
     identity,
     exporter: options.telemetryExporter ?? createLogExporter(logger),
   });
+  options.onTelemetry?.(telemetry);
   const recordTick = tickRecorder(telemetry);
   // FIX-RISK-010 M-1 (ADR-0011 P1): the pool Trust & Risk's block reader runs on, opened once the
   // migration gate has passed; a consumer or job holding a transaction of `database` never waits on
