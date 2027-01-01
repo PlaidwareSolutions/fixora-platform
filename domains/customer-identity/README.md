@@ -378,6 +378,10 @@ scope `organization`), six permissions and the triggers that hold the rules at t
   `CLOSED` (`organization_admin_last_check`), and `RemoveOrganizationMember` and
   `ChangeOrganizationMemberRoles` refuse the same case with `IDENTITY_ORGANIZATION_ADMIN_REQUIRED`.
   The rule counts assignments, not account status (see the FIX-CON-011 plan, G-1).
+- **A role change names what it was based on.** `ChangeOrganizationMemberRoles` with
+  `expected_role_keys` is made only while the member holds exactly those roles, else
+  `IDENTITY_ORGANIZATION_MEMBER_ROLES_CHANGED`. The field is optional until the first Production
+  release (FIX-CON-011 plan, G-5).
 - **Facade.** `getOrganizationMemberships(userId)` returns organization ids only (no role key) for
   the port FIX-SUP-002 declares.
 

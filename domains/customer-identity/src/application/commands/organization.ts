@@ -105,11 +105,11 @@ export interface InviteToOrganizationInput {
   readonly body: unknown;
 }
 
-function readRoleKeys(value: unknown): readonly string[] {
-  if (!Array.isArray(value) || value.length === 0) throw requestInvalid(['role_keys']);
+function readRoleKeys(value: unknown, field = 'role_keys'): readonly string[] {
+  if (!Array.isArray(value) || value.length === 0) throw requestInvalid([field]);
   const keys = value as unknown[];
   if (!keys.every(isSnakeKey) || new Set(keys).size !== keys.length) {
-    throw requestInvalid(['role_keys']);
+    throw requestInvalid([field]);
   }
   return Object.freeze([...keys]);
 }
@@ -502,7 +502,10 @@ export interface ChangeOrganizationMemberRolesInput {
   readonly actor: UserActor;
   readonly organizationId: string;
   readonly membershipId: string;
-  /** `{ role_keys, reason? }`: the complete set of partner organization roles the member holds afterwards (R10: opaque keys). */
+  /**
+   * `{ role_keys, expected_role_keys?, reason? }`: the complete set of partner organization roles
+   * the member holds afterwards, and the set the change was based on (R10: opaque keys).
+   */
   readonly body: unknown;
 }
 
@@ -518,7 +521,10 @@ export interface ChangedOrganizationMemberRolesDto {
  * `ChangeOrganizationMemberRoles` (FIX-CON-011): sets the complete set of partner roles an active
  * member holds in the organization, in one transaction. The roles are opaque keys looked up in the
  * role catalog (ADR-0012 R10); each must be an organization role of a partner, the same rule as an
- * invitation. At least one role remains (removing a member is `RemoveOrganizationMember`). The
+ * invitation. At least one role remains (removing a member is `RemoveOrganizationMember`). A change
+ * that names the roles it was based on (`expected_role_keys`) is made only while the member holds
+ * exactly those, else `IDENTITY_ORGANIZATION_MEMBER_ROLES_CHANGED`; a member who already holds what
+ * is asked for stays as they are. The
  * last administrator is never demoted: the runner refuses with `IDENTITY_ORGANIZATION_ADMIN_REQUIRED`
  * when the change would leave the organization with no active administrator, and the database
  * backstop (`organization_admin_last_check`) fires under the same advisory lock for a race. Access
@@ -545,14 +551,19 @@ export function changeOrganizationMemberRoles(
       const actor = assertUserActor(input.actor, 'ChangeOrganizationMemberRoles');
       const organizationId = readPathId(input.organizationId, 'organization_id');
       const membershipId = readPathId(input.membershipId, 'organization_membership_id');
-      const body = readBody(input.body, ['role_keys', 'reason']);
+      const body = readBody(input.body, ['role_keys', 'expected_role_keys', 'reason']);
       const roleKeys = readRoleKeys(body.role_keys);
+      const expectedRoleKeys =
+        body.expected_role_keys === undefined
+          ? undefined
+          : readRoleKeys(body.expected_role_keys, 'expected_role_keys');
       const reason = body.reason === undefined ? undefined : readReason(body);
       const result = await runtime.store.runChangeOrganizationMemberRoles(tx, {
         actor,
         organizationId,
         membershipId,
         roleKeys,
+        ...(expectedRoleKeys === undefined ? {} : { expectedRoleKeys }),
       });
       if (result.outcome === 'refused') throw result.error;
       const { membership, granted, revoked, roleKeys: held } = result.state;

@@ -526,6 +526,7 @@ export type OrganizationMembersResponse = {
 /** The complete set of partner roles the member holds afterwards, and an optional reason for the audit record. */
 export type ChangeOrganizationMemberRolesRequest = {
   readonly role_keys: readonly string[];
+  readonly expected_role_keys?: readonly string[];
   readonly reason?: string;
 };
 

@@ -65,6 +65,23 @@ Honest reading of the requirement text: "Change a member's role" over a vocabula
 - **G-2 (who is who).** As FIX-CON-004 D-9: the server gives no names; a member is an opaque reference. Needs a decision on what person data an administrator may see.
 - **G-3 (no reason field in the screen).** The route takes an optional audit reason; the screen sends none (a free-text field is a personal-data surface and OD-W3 has not decided its use).
 - **G-4 (staff).** Platform staff hold the new key (R17 (b)) but the ops console has no screen for it, as for the other organization keys.
+- **G-5 (`expected_role_keys` is optional, 2027-01-01).** Owner: Engineering. Blocks the launch checklist (`docs/execution/wave-11/paid-pilot-readiness-checklist.md`, Z-130). The field becomes required before the first Production release, by a compatible migration plan (API contract specification, section 31): optional on the server, then the Contractor page sends it, then required.
+
+## 4b. Update 2027-01-01: a change names the roles it was based on
+
+| # | Rule |
+| --- | --- |
+| MR-1 | `expected_role_keys` is the set of roles the change was based on. Same form as `role_keys`; the order does not matter |
+| MR-2 | The member holds other roles: 409 `IDENTITY_ORGANIZATION_MEMBER_ROLES_CHANGED`. No role, audit row or event is written |
+| MR-3 | The member already holds exactly what is asked for: 200 and unchanged, whatever was expected |
+| MR-4 | Compared under the lock on the membership row, after "no such member" and before the last-administrator rule |
+| MR-5 | Not sent: nothing is compared (until G-5 is closed) |
+| MR-6 | Sent and unreadable (empty, null, a repeated key): 400, the field is named |
+| MR-7 | Whether a recent sign-in is needed follows from `role_keys` alone. The field can only make the server refuse more |
+| MR-8 | The same key with the same body has its stored answer |
+| MR-9 | The page sends the roles it showed. After MR-2 it closes the review and reads the members again; it sends nothing again by itself |
+
+Staff changes of one role, raced on PostgreSQL: a grant holds a share of that lock, so the role change waits and compares with its result; an ending takes no such lock, and the roles afterwards are those of one change after the other. Under all of them an organization keeps an administrator in each of five pairs of staff and company steps. Release order: server, then page; the way back is page, then server, because a server without the field refuses it.
 
 ## 4a. Accepted notes (review)
 
