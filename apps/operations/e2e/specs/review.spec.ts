@@ -392,7 +392,9 @@ test('a result under way when the case leaves: the page waits for its answer, sa
   await expect(waiting).toBeVisible();
   await expect(page.getByTestId('last-step')).toBeFocused();
   answerIt();
-  await expect(page.getByTestId('done')).toContainText('The result was recorded');
+  await expect(page.getByTestId('done')).toContainText(
+    'The result was recorded. The case now waits for the household to decide.',
+  );
   // the part that waited is gone, and the focus is on what became of it, not at the top of the page
   await expect(page.getByRole('group', { name: 'The result was recorded' })).toBeFocused();
   const sent = rs.requestsTo(/conclude-with-result$/);

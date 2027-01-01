@@ -28,6 +28,7 @@ import {
 import { useDraft } from '../../lib/review/use-draft';
 import { CheckedField } from '../checked-field';
 import { ActionPanel } from './action-panel';
+import { afterStep } from './labels';
 import { TradeChoice, tradeAnswered, tradeStatement, useBookableTrades } from './trade-choice';
 
 /**
@@ -232,7 +233,7 @@ export function SafetyCloseAction(props: ActionProps & { readonly heldForPerson?
             }),
           {
             onOk: (data, replayed) => {
-              props.onDone(`The case is closed (status ${data.status}).${applied(replayed)}`);
+              props.onDone(`The case is closed.${afterStep(data.status)}${applied(replayed)}`);
             },
           },
         );
@@ -306,9 +307,7 @@ export function ConcludeAction(props: ActionProps) {
             }),
           {
             onOk: (data, replayed) => {
-              props.onDone(
-                `The result was recorded (case status ${data.status}).${applied(replayed)}`,
-              );
+              props.onDone(`The result was recorded.${afterStep(data.status)}${applied(replayed)}`);
             },
           },
         );
