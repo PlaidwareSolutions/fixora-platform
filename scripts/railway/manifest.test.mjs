@@ -4218,6 +4218,8 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
     assert.equal(byName(manifest, 'fixora-api').variables.API_CORS_ALLOWED_ORIGINS, 'none');
   });
 
+  const AUDIENCE = 'STAFF_EDGE_ACCESS_AUDIENCE';
+  const testTag = byName(otherManifests[1], 'operations-web').variables[AUDIENCE];
   const violations = [
     [
       'an evidence origin while there is no object store',
@@ -4416,6 +4418,18 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
       (m) => (byName(m, 'fixora-api').variables.DATABASE_URL = '${{shared.DATABASE_URL}}'),
       'RAILWAY_ISOLATION production.json',
     ],
+    ...['operations-web', 'management-web'].flatMap((name) => [
+      [
+        `the staff-access audience tag of Development and Staging on ${name}`,
+        (m) => (byName(m, name).variables[AUDIENCE] = testTag),
+        'RAILWAY_ISOLATION development.json, production.json',
+      ],
+      [
+        `the same tag in capitals on ${name}`,
+        (m) => (byName(m, name).variables[AUDIENCE] = ` ${testTag.toUpperCase()} `),
+        'RAILWAY_ISOLATION production.json, staging.json',
+      ],
+    ]),
     [
       'the wrong owner',
       (m) => (m.requirement = 'FIX-DEP-002'),
@@ -4430,6 +4444,33 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
       assert.ok(found.includes(expected), `${expected} in ${found.join('; ')}`);
     });
   }
+
+  test('a staff-access audience tag of Production alone is no shared tag, on both staff applications too', () => {
+    const manifest = production();
+    for (const name of ['operations-web', 'management-web']) {
+      byName(manifest, name).variables[AUDIENCE] = 'ab'.repeat(32);
+    }
+    const shared = productionFindings(manifest).filter((f) => f.startsWith('RAILWAY_ISOLATION'));
+    assert.deepEqual(shared, []);
+  });
+
+  test('a test environment that takes the tag of Production is refused too, and the tag is not printed', () => {
+    const own = production();
+    const tag = 'cd'.repeat(32);
+    byName(own, 'operations-web').variables[AUDIENCE] = tag;
+    const staging = structuredClone(otherManifests[1]);
+    byName(staging, 'management-web').variables[AUDIENCE] = tag;
+    const found = checkManifestSet([
+      { fileName: 'development.json', manifest: otherManifests[0] },
+      { fileName: 'staging.json', manifest: staging },
+      { fileName: 'production.json', manifest: own },
+    ]);
+    assert.deepEqual(
+      found.map((item) => `${item.code} ${item.service}`),
+      ['RAILWAY_ISOLATION production.json, staging.json'],
+    );
+    assert.ok(!JSON.stringify(found).includes(tag));
+  });
 
   describe('while a payment case is unproven (FIX-COM-006 box 4)', () => {
     const PROVIDER = ['PAYMENT', 'PROVIDER'].join('_');
