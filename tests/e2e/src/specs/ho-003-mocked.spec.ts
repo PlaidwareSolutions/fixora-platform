@@ -4,6 +4,7 @@ import {
   API_ORIGIN,
   FOUR_CATEGORIES,
   TWIN_IDS,
+  WEB_ORIGIN,
   expect,
   test,
   twinBody,
@@ -16,7 +17,7 @@ import {
  * session is the real fixture sign-in. Real-flow specs wait on FIX-HO-002's harness (see the plan).
  */
 const CORS = {
-  'access-control-allow-origin': 'http://127.0.0.1:3101',
+  'access-control-allow-origin': WEB_ORIGIN,
   'access-control-expose-headers': 'x-correlation-id',
 };
 
