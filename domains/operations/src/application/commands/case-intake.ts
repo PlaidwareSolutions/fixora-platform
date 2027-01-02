@@ -149,7 +149,8 @@ export async function intakeSignal(
     found.subjectType,
     found.subjectId,
   );
-  return observed(runtime, `CaseIntake:${name}`, { type: 'OpsCase', id: undefined }, async () => {
+  // a dot, not a colon: the counter refuses a label value with a colon
+  return observed(runtime, `CaseIntake.${name}`, { type: 'OpsCase', id: undefined }, async () => {
     await runtime.cases.lockCaseSubject(tx, entry.kind, subjectType, subjectId);
     if (await runtime.cases.hasSignal(tx, eventId, entry.kind, subjectType, subjectId)) {
       return Object.freeze({ effect: 'skipped' as const, reason: 'ALREADY_RECORDED' as const });
