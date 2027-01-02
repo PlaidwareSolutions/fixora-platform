@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 57,
+  version: 58,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -1392,6 +1392,16 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 57,
       description:
         "The Engagement delivery drill of FIX-VS-010 (plan section 12, ADR-0012 R4): the in-app channel's part when a named administrator makes one waiting in-app notice of the one named test customer fail in Development or Staging. The actor of the send and of the failed answer it records; the administrator has an audit row of their own in the same transaction. It is never on in Production and calls no provider.",
+    }),
+    // G-OPS-003-3: one release before the job that uses it, so that no running worker refuses its events
+    Object.freeze({
+      key: 'operations.manual-action-settlement',
+      actor_id: '21f61a7b-6c15-42d1-afec-0a26b2d00887',
+      kind: 'automation',
+      owner: 'operations',
+      since: 58,
+      description:
+        'The Operations job that settles a manual action whose answer never came (G-OPS-003-3, ADR-0012 R4): asks the owning domain whether the operation was carried out, records the finish the answer proves with its event, and tells staff once when no answer can be had. The actor of those audit rows, of the event and of a case it opens. It never carries an action out.',
     }),
   ]),
 });
