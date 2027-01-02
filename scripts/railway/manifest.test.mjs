@@ -616,7 +616,8 @@ describe('deploy/railway/development.json', () => {
     assert.deepEqual(
       findingsWith((variables) => {
         for (const key of Object.keys(variables)) {
-          if (key.startsWith('DIAGNOSIS_MEDIA_') && !key.includes('PHOTO')) delete variables[key];
+          if (key.startsWith('DIAGNOSIS_MEDIA_') && !key.includes('PHOTO'))
+            Reflect.deleteProperty(variables, key);
         }
       }),
       refused,
