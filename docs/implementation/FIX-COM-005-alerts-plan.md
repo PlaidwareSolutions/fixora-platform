@@ -54,7 +54,7 @@ It changes no amount and no state of a payment or a payout, and it lifts nothing
 | `PROVIDER_CALL_NOT_SENT`, `PROVIDER_NOT_APPLIED`, `WORK_ORDER_NOT_CHARGEABLE` | nothing was sent, or the provider did not take it | the next request | one: no money moved |
 | `SWEEP_ADVANCE_FAILED`, `PAYEE_NOT_READY`, `UNREADABLE_PROVIDER_EVENT` | technical | none | one. The last one closes only on the list that the person read |
 
-Held by `meaningOfItem` and `meaningOfUnmatched` (`alert-settlement.ts`). Which alerts need two follows from the kind and from what the item is about at that moment; nothing is marked. A kind that is always one person's is named in `ONE_PERSON_KINDS`, and a test fails for a new kind that nobody decided on.
+Held by `meaningOfItem` and `meaningOfUnmatched` (`alert-settlement.ts`). Which alerts need two follows from the kind and from what the item is about at that moment; nothing is marked. The commands and the page of staff ask one function (`twoNeededToClose`, `payout-outcome.ts`), so the page offers the way that the server accepts. A kind that is always one person's is named in `ONE_PERSON_KINDS`, and a test fails for a new kind that nobody decided on.
 
 **Closable "on purpose" today, looked at again.** The plan of FIX-COM-005 says about a refund that was sent more than once and refused: "closable on purpose: an open alert stops every further refund of the payment (G-COM-002-14), and the refund keeps counting, so never too much goes back". The reason still holds: such an alert must be able to end. It does not say that ONE person has to be enough. So it can still be closed, by two, and the refund keeps counting. An ordinary decline, a refund that was never sent and one that could not be reached open another kind and stay one person's.
 
