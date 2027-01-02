@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 
 import { TestVersionNote } from './about-app.js';
 import { useArriveOnPage } from './arrival.js';
-import { useServices, useSessionState } from './services.js';
+import { useNotice, useServices, useSessionState } from './services.js';
 import { type GateOutcome, gate } from './gate.js';
 import { useAccess } from './use-access.js';
 import { SecondFactor } from './second-factor.js';
@@ -22,7 +22,9 @@ export function AccessGate({ children }: { readonly children: ReactNode }) {
   const { settings, session } = useServices();
   const state = useSessionState();
   const { access, retry } = useAccess();
-  const outcome = gate({ configured: settings.configured, session: state, access });
+  // a change asked for a recent sign-in: the person is still signed in, and the notice says the rest
+  const confirmOnly = useNotice('recent_sign_in_required');
+  const outcome = gate({ configured: settings.configured, session: state, access, confirmOnly });
   return (
     <GateView
       outcome={outcome}
@@ -38,6 +40,11 @@ export function AccessGate({ children }: { readonly children: ReactNode }) {
     </GateView>
   );
 }
+
+const CONFIRM_ONLY = Object.freeze({
+  title: 'Confirm it is you',
+  body: 'You are still signed in.',
+});
 
 /** The rendering of one gate outcome; the shell (and `children`) only for the shell outcome. */
 export function GateView({
@@ -78,7 +85,7 @@ export function GateView({
             state={outcome.state}
             reference={outcome.reference}
             onRetry={outcome.retry === undefined ? undefined : onRetry}
-            override={profile.copy?.[outcome.state]}
+            override={outcome.confirmOnly === true ? CONFIRM_ONLY : profile.copy?.[outcome.state]}
           />
           {outcome.state === 'second_factor_required' ? (
             // FIX-SEC-004 Part 3: enrol or enter the code; then the server is asked again

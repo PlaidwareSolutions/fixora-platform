@@ -106,6 +106,20 @@ describe('GateView: signed out and session ended (AC-01, AC-04)', () => {
     expect(markup).not.toContain(SECRET);
   });
 
+  it('a change that needs a recent sign-in does not say that the session has ended', () => {
+    const outcome = gate({
+      configured: true,
+      session: { status: 'session_expired' },
+      access: { phase: 'checking' },
+      confirmOnly: true,
+    });
+    const markup = view(outcome);
+    expect(markup).toContain('<h1>Confirm it is you</h1>');
+    expect(markup).toContain('You are still signed in.');
+    expect(markup).not.toContain('Your session has ended');
+    expect(markup).not.toContain(SECRET);
+  });
+
   it('after the person signs out it says so', () => {
     expect(view(screen('signed_out', { signIn: true }))).toContain('You are signed out');
   });

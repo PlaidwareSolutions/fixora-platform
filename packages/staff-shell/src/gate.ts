@@ -34,6 +34,8 @@ export type GateOutcome =
       readonly signIn: boolean;
       /** Show a sign-out button: the person holds a session, so they must be able to end it. */
       readonly signOut?: boolean;
+      /** The person is still signed in: only a change asked for a newer sign-in. */
+      readonly confirmOnly?: true;
       readonly retry?: RetryKind;
       readonly reference?: string;
     };
@@ -50,6 +52,8 @@ export function gate(input: {
   readonly configured: boolean;
   readonly session: SessionState;
   readonly access: AccessState;
+  /** The server asked for a recent sign-in for a change (`recent_sign_in_required`). */
+  readonly confirmOnly?: boolean;
 }): GateOutcome {
   if (!input.configured) return { kind: 'screen', state: 'not_available', signIn: false };
   switch (input.session.status) {
@@ -76,7 +80,13 @@ export function gate(input: {
         signIn: true,
       };
     case 'session_expired':
-      return { kind: 'screen', state: 'session_expired', signIn: true, signOut: true };
+      return {
+        kind: 'screen',
+        state: 'session_expired',
+        signIn: true,
+        signOut: true,
+        ...(input.confirmOnly === true ? { confirmOnly: true as const } : {}),
+      };
     case 'signed_in':
       break;
   }

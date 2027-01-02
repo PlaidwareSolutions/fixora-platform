@@ -40,7 +40,19 @@ export interface SessionState {
    * the first person's data.
    */
   readonly epoch?: number;
+  /**
+   * `true` on a `session_expired` state that only a step asking for a recent sign-in produced. The
+   * person is still signed in, so a screen must not say that the session has ended.
+   */
+  readonly confirmOnly?: boolean;
 }
+
+/**
+ * What a call's answer says of the session: `true` when the credential was refused, and
+ * `'recent_sign_in'` when it was accepted but is too old for this one step (ADR-0014 decision 2):
+ * the person is still signed in and only confirms that it is them.
+ */
+export type ExpiredAnswer = boolean | 'recent_sign_in';
 
 export type SessionListener = (state: SessionState) => void;
 
@@ -59,7 +71,7 @@ export interface BoundSession {
    * renewal resends only while that generation holds. Once it has moved the call is NOT made and
    * `SessionChangedError` is thrown (check `current()` first).
    */
-  withRenewal<T>(call: () => Promise<T>, isExpired: (answer: T) => boolean): Promise<T>;
+  withRenewal<T>(call: () => Promise<T>, isExpired: (answer: T) => ExpiredAnswer): Promise<T>;
   /** `true` while no person change and no sign-out has happened since `bind()` (a function property: pass it as is). */
   readonly current: () => boolean;
 }
@@ -87,8 +99,11 @@ export interface SessionController {
   accountEmail(): string | undefined;
   /** For the API client's credential hook; `undefined` unless signed in. */
   credential(): Promise<string | undefined>;
-  /** Called by the app when the API answers `session_expired`; the screen keeps its input. */
-  markExpired(): void;
+  /**
+   * Called by the app when the API answers `session_expired`; the screen keeps its input.
+   * `'recent_sign_in'`: only a step needs a newer sign-in (`SessionState.confirmOnly`).
+   */
+  markExpired(reason?: 'recent_sign_in'): void;
   /**
    * The session was ended somewhere else, for example by a sign-out in another tab. As `markExpired`,
    * and nothing sent before is sent again: the person who signs in next may be another one.
@@ -103,7 +118,7 @@ export interface SessionController {
    * side), the call is NOT resent: the sign-out cleanups run, the epoch moves on (mounted screens
    * start afresh), the session stays signed in for the new person, and the first answer is returned.
    */
-  withRenewal<T>(call: () => Promise<T>, isExpired: (answer: T) => boolean): Promise<T>;
+  withRenewal<T>(call: () => Promise<T>, isExpired: (answer: T) => ExpiredAnswer): Promise<T>;
   /**
    * G-CMD-RETRY-PERSON-1: binds a run of several calls (one submission and its retries) to the
    * person signed in now. Its `withRenewal` sends every call under the generation of this moment;
@@ -117,7 +132,8 @@ export interface SessionController {
   onSignOut(cleanup: () => void): () => void;
 }
 
-type Renewal = 'same' | 'changed' | 'failed';
+/** `ended`: the provider says that nobody is signed in; `failed`: it could not be renewed or asked. */
+type Renewal = 'same' | 'changed' | 'failed' | 'ended';
 
 export interface SessionControllerOptions {
   readonly provider: SignInProvider;
@@ -146,7 +162,12 @@ export function createSessionController(options: SessionControllerOptions): Sess
   let generation = 0;
   let renewing: Promise<Renewal> | undefined;
 
-  function set(status: SessionStatus, signedOutByUser = false, bump = false): SessionState {
+  function set(
+    status: SessionStatus,
+    signedOutByUser = false,
+    bump = false,
+    confirmOnly = false,
+  ): SessionState {
     if (bump) epoch += 1;
     if (
       bump ||
@@ -157,6 +178,7 @@ export function createSessionController(options: SessionControllerOptions): Sess
         status,
         ...(signedOutByUser ? { signedOutByUser: true } : {}),
         ...(epoch > 0 ? { epoch } : {}),
+        ...(confirmOnly ? { confirmOnly: true } : {}),
       });
       for (const listener of [...listeners]) listener(state);
     }
@@ -203,8 +225,10 @@ export function createSessionController(options: SessionControllerOptions): Sess
     return 'changed';
   }
 
-  function markExpired(): void {
-    if (state.status === 'signed_in') set('session_expired');
+  function markExpired(reason?: 'recent_sign_in'): void {
+    if (state.status === 'signed_in') {
+      set('session_expired', false, false, reason === 'recent_sign_in');
+    }
   }
 
   /**
@@ -223,7 +247,8 @@ export function createSessionController(options: SessionControllerOptions): Sess
           return 'failed';
         }
         // a sign-out (or an expiry) while the provider answered wins: nothing is renewed or resent
-        if (outcome !== 'signed_in' || state.status !== 'signed_in') return 'failed';
+        if (state.status !== 'signed_in') return 'failed';
+        if (outcome !== 'signed_in') return outcome === 'signed_out' ? 'ended' : 'failed';
         // the person changed while the provider answered (a sign-out and sign-in, or a sign-in that
         // was someone else): the change has already run its cleanups; nothing here is the same
         if (generation !== startedAt) return 'changed';
@@ -244,7 +269,7 @@ export function createSessionController(options: SessionControllerOptions): Sess
   async function withRenewalAt<T>(
     sentAs: number,
     call: () => Promise<T>,
-    isExpired: (answer: T) => boolean,
+    isExpired: (answer: T) => ExpiredAnswer,
   ): Promise<T> {
     let answer = await call();
     if (!isExpired(answer)) return answer;
@@ -260,7 +285,10 @@ export function createSessionController(options: SessionControllerOptions): Sess
     // resent, and the new person is not asked to sign in again; the remount discards the caller
     if (renewal === 'changed' || generation !== sentAs) return answer;
     if (renewal === 'same') answer = await call();
-    if (isExpired(answer) && generation === sentAs) markExpired();
+    const expired = isExpired(answer);
+    if (expired !== false && generation === sentAs) {
+      markExpired(expired === true || renewal === 'ended' ? undefined : expired);
+    }
     return answer;
   }
 
@@ -388,15 +416,23 @@ export function createSessionController(options: SessionControllerOptions): Sess
     endedElsewhere() {
       generation += 1;
       markExpired();
+      // it was asked only to confirm, and now the session is gone: the screen says so
+      if (state.confirmOnly === true) {
+        state = Object.freeze({ status: 'session_expired', ...(epoch > 0 ? { epoch } : {}) });
+        for (const listener of [...listeners]) listener(state);
+      }
     },
-    withRenewal<T>(call: () => Promise<T>, isExpired: (answer: T) => boolean) {
+    withRenewal<T>(call: () => Promise<T>, isExpired: (answer: T) => ExpiredAnswer) {
       // the generation the call is sent under: it may be resent only while that one still holds
       return withRenewalAt(generation, call, isExpired);
     },
     bind(): BoundSession {
       const at = generation;
       return Object.freeze({
-        withRenewal<T>(call: () => Promise<T>, isExpired: (answer: T) => boolean): Promise<T> {
+        withRenewal<T>(
+          call: () => Promise<T>,
+          isExpired: (answer: T) => ExpiredAnswer,
+        ): Promise<T> {
           if (generation !== at) return Promise.reject(new SessionChangedError());
           return withRenewalAt(at, call, isExpired);
         },

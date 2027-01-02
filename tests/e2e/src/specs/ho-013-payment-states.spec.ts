@@ -998,7 +998,7 @@ test('AC-4, D-9: a stale sign-in asks to sign in again; after the in-place sign-
   const before = posts(stub, '/authorize/v2').length;
 
   const renewed = await renewPrincipal(owner);
-  const panel = page.getByRole('region', { name: 'Your session has ended' });
+  const panel = page.getByRole('region', { name: 'Confirm it is you' });
   await panel.getByLabel('Test sign-in token (development only)').fill(renewed.token);
   await panel.getByRole('button', { name: 'Sign in' }).click();
   await expect(panel).toHaveCount(0);
@@ -1787,7 +1787,7 @@ test('Part 2, P2-4, P2-6: a hosted-page answer opens nothing and navigates nowhe
   await expect(page.getByTestId('payment-entry')).toHaveCount(0);
   const before = posts(stub, '/payment-entry').length;
   const renewed = await renewPrincipal(owner);
-  const panel = page.getByRole('region', { name: 'Your session has ended' });
+  const panel = page.getByRole('region', { name: 'Confirm it is you' });
   await panel.getByLabel('Test sign-in token (development only)').fill(renewed.token);
   await panel.getByRole('button', { name: 'Sign in' }).click();
   await expect(panel).toHaveCount(0);
@@ -2387,7 +2387,7 @@ test('H-5, D-9: a stale sign-in asks to sign in again; the person asks once more
   await checkAccessibility();
   const before = posts(stub, '/adjust-authorization/v2').length;
   const renewed = await renewPrincipal(owner);
-  const panel = page.getByRole('region', { name: 'Your session has ended' });
+  const panel = page.getByRole('region', { name: 'Confirm it is you' });
   await panel.getByLabel('Test sign-in token (development only)').fill(renewed.token);
   await panel.getByRole('button', { name: 'Sign in' }).click();
   await expect(panel).toHaveCount(0);

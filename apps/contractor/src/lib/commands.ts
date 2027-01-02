@@ -8,7 +8,7 @@ import {
   mayBeCarriedOut,
   runCommand,
 } from '@fixora/api-client';
-import type { BoundSession, SessionController } from '@fixora/auth-client';
+import type { BoundSession, ExpiredAnswer, SessionController } from '@fixora/auth-client';
 
 /**
  * The pure core of a screen's submission (FIX-HO-001 D12): kept out of the React hook so it is
@@ -17,9 +17,16 @@ import type { BoundSession, SessionController } from '@fixora/auth-client';
  * data and never overwrites (AC-10, review 15).
  */
 
-/** Whether an API answer says the credential or session was refused. */
-export function isExpiredAnswer(answer: ApiResult<unknown>): boolean {
-  return !answer.ok && classifyFailure(answer.failure) === 'session_expired';
+/**
+ * Whether an API answer says the credential or session was refused, or only that this step needs a
+ * sign-in from the last 15 minutes (the person is still signed in; `Protected` says which).
+ */
+export function isExpiredAnswer(answer: ApiResult<unknown>): ExpiredAnswer {
+  if (answer.ok || classifyFailure(answer.failure) !== 'session_expired') return false;
+  const { failure } = answer;
+  return failure.kind === 'api' && failure.code === 'AUTH_RECENT_SIGN_IN_REQUIRED'
+    ? 'recent_sign_in'
+    : true;
 }
 
 /**

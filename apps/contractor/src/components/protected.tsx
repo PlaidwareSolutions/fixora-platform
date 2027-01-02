@@ -17,6 +17,8 @@ import { StateView } from './state-view';
  *   on the tab lands on the home screen (review finding C).
  * - Session expired: the screen **stays mounted** with its unsent input, and the person signs in
  *   again in place (review finding A, AC-08); the path is remembered too, in case they reload.
+ *   Where only a step asked for a recent sign-in (`confirmOnly`), the panel says that the person is
+ *   still signed in and confirms that it is them.
  */
 export function Protected({ children }: { readonly children: ReactNode }) {
   const state = useSessionState();
@@ -56,8 +58,14 @@ export function Protected({ children }: { readonly children: ReactNode }) {
             data-state="session_expired"
           >
             <span className="icon-chip" data-icon="lock" aria-hidden="true" />
-            <h2 id="reauth-heading">Your session has ended</h2>
-            <p>Sign in again to continue. What you entered on this page is kept.</p>
+            <h2 id="reauth-heading">
+              {state.confirmOnly === true ? 'Confirm it is you' : 'Your session has ended'}
+            </h2>
+            <p>
+              {state.confirmOnly === true
+                ? 'You are still signed in. For your security, this step needs a sign-in from the last 15 minutes. Sign in once more here. What you entered on this page is kept.'
+                : 'Sign in again to continue. What you entered on this page is kept.'}
+            </p>
             <SignInMethods idPrefix="reauth" />
           </section>
         ) : null}
