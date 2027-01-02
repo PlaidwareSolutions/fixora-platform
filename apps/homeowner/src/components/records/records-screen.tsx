@@ -19,6 +19,7 @@ import {
   correctFormKey,
   formKey,
   newFormKey,
+  withAnswer,
 } from '../../lib/records/confirm';
 import { type FocusTarget, applyFocus } from '../../lib/records/focus';
 import {
@@ -129,8 +130,8 @@ function RecordSection(props: SectionProps) {
   const [editing, setEditing] = useState<Editing | undefined>(undefined);
   const [confirming, setConfirming] = useState<RecordAction | undefined>(undefined);
   const [notice, setNotice] = useState<RecordNotice>(undefined);
-  // the form whose last send may have arrived: it is never said that nothing was sent
-  const [unanswered, setUnanswered] = useState<string | undefined>(undefined);
+  // the forms with a send that may have arrived: of these it is never said that nothing was sent
+  const [unanswered, setUnanswered] = useState<ReadonlySet<string>>(new Set());
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const focus = useRef<FocusTarget>(undefined);
   const alive = useRef(true);
@@ -153,7 +154,8 @@ function RecordSection(props: SectionProps) {
   // D-10: a re-read that no longer shows what the confirm state names closes it, said so; derived,
   // so no send can name an entry the page no longer shows
   const closed =
-    state.phase === 'success' &&
+    // a read that cannot be read shows no change: what is open is kept until one can
+    entries !== undefined &&
     sending.size === 0 &&
     (confirming === undefined
       ? // the form of an entry corrected meanwhile has no place on the page any more
@@ -166,7 +168,7 @@ function RecordSection(props: SectionProps) {
     if (editing?.correcting !== undefined) setEditing(undefined);
     setNotice({
       kind: 'confirm_closed',
-      unclear: editing !== undefined && editing.form === unanswered,
+      unclear: editing !== undefined && unanswered.has(editing.form),
     });
   }
   // and focus moves to the outcome that says so
@@ -277,9 +279,7 @@ function RecordSection(props: SectionProps) {
         settled: (target, result) => {
           const correction = target.correcting !== undefined;
           setNotice({ kind: 'result', result, correction });
-          const form = formKey(target);
-          const unclear = result.kind === 'failed' && result.unclear === true;
-          setUnanswered((now) => (unclear ? form : now === form ? undefined : now));
+          setUnanswered((now) => withAnswer(now, formKey(target), result));
           focus.current = { kind: 'outcome', list };
           if (result.kind === 'failed') {
             // the confirm stays open: Confirm again retries the same body with the same key

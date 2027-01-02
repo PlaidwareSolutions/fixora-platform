@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { confirmHolds, correctFormKey, formHolds, formKey, newFormKey } from './confirm';
+import {
+  confirmHolds,
+  correctFormKey,
+  formHolds,
+  formKey,
+  newFormKey,
+  withAnswer,
+} from './confirm';
 import { HOME_SUBJECT, emptyWarrantyDraft } from './form';
 import { EQ, P, W1, W2, warrantyPage, wireWarranty } from './fixtures.test-support';
 import { parsePage } from './read';
@@ -31,6 +38,17 @@ describe('FIX-HO-016 D-10: the confirm state holds only while the read shows wha
     expect(formHolds(W1, corrected)).toBe(false);
     expect(formHolds(undefined, corrected)).toBe(true);
     expect(formHolds(W1, undefined)).toBe(true);
+  });
+
+  it('a form keeps its send that may have arrived until an entry of it is recorded', () => {
+    const lost = { kind: 'failed', state: 'offline', unclear: true } as const;
+    const both = withAnswer(withAnswer(new Set(), 'a', lost), 'b', lost);
+    expect([...both]).toEqual(['a', 'b']);
+    // another text from the same form, not sent or refused
+    expect(withAnswer(both, 'a', { kind: 'failed', state: 'rate_limited' })).toEqual(both);
+    expect(withAnswer(both, 'a', { kind: 'invalid' })).toEqual(both);
+    expect([...withAnswer(both, 'a', { kind: 'recorded', entry: {} as never })]).toEqual(['b']);
+    expect(withAnswer(new Set(), 'a', { kind: 'refused' }).size).toBe(0);
   });
 
   it('a subject no longer listed closes it; the home itself is always listed', () => {

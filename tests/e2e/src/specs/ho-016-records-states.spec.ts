@@ -367,6 +367,68 @@ test('D-10, D-11: a correction recorded without an answer: the page shows it and
   expect(new Set(stub.sent.map((s) => s.key)).size).toBe(1);
 });
 
+test('D-10, D-11: a correction without an answer, then entries this app cannot read: the confirm is kept and comes back', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  servesMalformedOnPurpose();
+  const stub = await install(page, { write: 'abort' });
+  await open(page);
+  await openCorrection(page);
+  stub.listBody = {
+    property_id: P,
+    warranties: [{ ...warranty(), start_date: '15/01/2024' }],
+    next_after: null,
+  };
+  const section = warranties(page);
+  await section.getByTestId('record-confirm-send').click();
+  await expect(section.getByTestId('records-unreadable')).toBeVisible();
+  const outcome = section.getByTestId('record-outcome');
+  await expect(outcome).toHaveText(
+    'Fixora has not confirmed this entry. Confirm it again here, and do not add it a second time.',
+  );
+  stub.listBody = undefined;
+  stub.write = { status: 201 };
+  await section.getByTestId('records-unreadable').getByRole('button').click();
+  await expect(section.getByTestId('record-confirm')).toContainText('Acme Plans Ltd');
+  await section.getByTestId('record-confirm-send').click();
+  await expect(outcome).toHaveText('Fixora recorded the correction.');
+  expect(new Set(stub.sent.map((s) => s.key)).size).toBe(1);
+  expect(new Set(stub.sent.map((s) => JSON.stringify(s.body))).size).toBe(1);
+});
+
+test('D-10, D-11: a correction recorded without an answer, then another text not taken: it is not said that nothing was sent', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { write: 'lost' });
+  await open(page);
+  await openCorrection(page);
+  stub.readDown = true;
+  const section = warranties(page);
+  const outcome = section.getByTestId('record-outcome');
+  await section.getByTestId('record-confirm-send').click();
+  await expect(outcome).toContainText('Fixora has not confirmed this entry.');
+  await section
+    .getByTestId('record-confirm')
+    .getByRole('button', { name: 'Go back', exact: true })
+    .click();
+  await section.getByTestId('record-provider-input').fill('Another name');
+  await section.getByTestId('record-review').click();
+  stub.write = { status: 429, code: 'API_RATE_LIMITED' };
+  await section.getByTestId('record-confirm-send').click();
+  await expect(outcome).toContainText('Fixora has not confirmed this entry.');
+  expect(new Set(stub.sent.map((s) => s.key)).size).toBe(2);
+  stub.readDown = false;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(outcome).toHaveText(
+    'This page changed before Fixora confirmed what you sent. It may have been recorded. Check the entries here before you send it again.',
+  );
+  await expect(section.getByTestId('record-provider').first()).toHaveText('Acme Plans Ltd');
+});
+
 test('D-6: a read this app cannot read shows no entry at all', async ({ page, signInAs }) => {
   await signInAs('homeowner');
   servesMalformedOnPurpose();

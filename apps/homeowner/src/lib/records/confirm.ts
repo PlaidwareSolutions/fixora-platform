@@ -1,6 +1,6 @@
 import type { SubjectChoice } from './form';
 import { type RecordEntry, isCurrent } from './read';
-import type { RecordAction } from './send';
+import type { RecordAction, RecordResult } from './send';
 
 /**
  * The in-place confirm state (FIX-HO-016 plan D-10; the FIX-HO-012 D-12 precedent): it names the
@@ -26,6 +26,21 @@ export const formHolds = (
   correcting: string | undefined,
   entries: readonly RecordEntry[] | undefined,
 ): boolean => correcting === undefined || entries === undefined || isCurrent(entries, correcting);
+
+/**
+ * The forms with a send that may have arrived, after this answer. Another text sent from the same form
+ * and refused says nothing of the first one, so a form leaves only when an entry of it is recorded.
+ */
+export function withAnswer(
+  forms: ReadonlySet<string>,
+  form: string,
+  result: RecordResult,
+): ReadonlySet<string> {
+  const next = new Set(forms);
+  if (result.kind === 'failed' && result.unclear === true) next.add(form);
+  if (result.kind === 'recorded') next.delete(form);
+  return next;
+}
 
 /** The form an action belongs to: one new-entry form per list, one correction form per entry. */
 export const formKey = (action: Pick<RecordAction, 'draft' | 'correcting'>): string =>
