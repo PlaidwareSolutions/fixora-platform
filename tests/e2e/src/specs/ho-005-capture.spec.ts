@@ -734,6 +734,30 @@ const shownPhoto = (page: Page) =>
       };
     });
 
+/** The bytes of every file the page sends to storage, read in the page: the browser's own request log
+ *  has no body for a file made of several parts. Call before the page is opened. */
+async function filesSent(page: Page): Promise<() => Promise<Buffer[]>> {
+  await page.addInitScript(() => {
+    const sent: Blob[] = [];
+    (window as unknown as { __sent: Blob[] }).__sent = sent;
+    const send = Reflect.get(XMLHttpRequest.prototype, 'send');
+    XMLHttpRequest.prototype.send = function (this: XMLHttpRequest, body) {
+      if (body instanceof Blob) sent.push(body);
+      send.call(this, body);
+    };
+  });
+  return async () => {
+    const bytes = await page.evaluate(() =>
+      Promise.all(
+        (window as unknown as { __sent: Blob[] }).__sent.map(async (blob) =>
+          Array.from(new Uint8Array(await blob.arrayBuffer())),
+        ),
+      ),
+    );
+    return bytes.map((file) => Buffer.from(file));
+  };
+}
+
 /** A JPEG of the page's canvas with a turn and a place written beside the picture, as a phone does. */
 async function phonePhoto(page: Page): Promise<Buffer> {
   const base64 = await page.evaluate(() => {
@@ -763,10 +787,7 @@ test('a photo nobody edited is sent upright and without what the phone wrote bes
   signInAs,
 }) => {
   const { principal, caseId } = await ready(signInAs);
-  const bodies: Buffer[] = [];
-  page.on('request', (request) => {
-    if (request.method() === 'PUT') bodies.push(request.postDataBuffer() ?? Buffer.alloc(0));
-  });
+  const sent = await filesSent(page);
   await page.goto(`/diagnose/capture?case=${caseId}`);
   const input = page.getByLabel('Choose photos or video');
   await expect(input).toBeVisible();
@@ -785,8 +806,44 @@ test('a photo nobody edited is sent upright and without what the phone wrote bes
   await page.getByRole('button', { name: 'Send my case' }).click();
   await expect(page.getByTestId('capture-sent')).toBeVisible();
   expect((await readCase(principal, caseId)).media.filter((m) => m.verified)).toHaveLength(1);
+  const bodies = await sent();
   expect(bodies).toHaveLength(1);
   expect(bodies[0]?.length).toBeGreaterThan(100);
+  expect(bodies[0]?.includes('PLANTED')).toBe(false);
+});
+
+test('a picture whose parts cannot be kept as they are is drawn again and sent so', async ({
+  page,
+  signInAs,
+}) => {
+  const { principal, caseId } = await ready(signInAs);
+  const sent = await filesSent(page);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  const input = page.getByLabel('Choose photos or video');
+  await expect(input).toBeVisible();
+  // a PNG that holds the phone's details in a part of its own, right after its header
+  const plain = await photo(page);
+  const details = Buffer.from('PLANTED PLACE');
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(details.length);
+  const buffer = Buffer.concat([
+    plain.subarray(0, 33),
+    length,
+    Buffer.from('eXIf'),
+    details,
+    Buffer.alloc(4),
+    plain.subarray(33),
+  ]);
+  await input.setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer });
+  await page.getByRole('button', { name: 'Open Photo 1' }).click();
+  await expect.poll(() => shownPhoto(page)).toEqual({ size: [40, 20], corners: ['red', 'blue'] });
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Send my case' }).click();
+  await expect(page.getByTestId('capture-sent')).toBeVisible();
+  expect((await readCase(principal, caseId)).media.filter((m) => m.verified)).toHaveLength(1);
+  const bodies = await sent();
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0]?.length).toBeGreaterThan(50);
   expect(bodies[0]?.includes('PLANTED')).toBe(false);
 });
 
@@ -797,10 +854,7 @@ test('a chosen photo opens, turns, crops and is removed on the device; only what
 }) => {
   const { principal, caseId } = await ready(signInAs);
   const seen = watch(page);
-  const bodies: number[] = [];
-  page.on('request', (request) => {
-    if (request.method() === 'PUT') bodies.push(request.postDataBuffer()?.length ?? 0);
-  });
+  const sent = await filesSent(page);
   await page.goto(`/diagnose/capture?case=${caseId}`);
   const input = page.getByLabel('Choose photos or video');
   await expect(input).toBeVisible();
@@ -847,8 +901,10 @@ test('a chosen photo opens, turns, crops and is removed on the device; only what
   await expect(page.getByTestId('capture-sent')).toBeVisible();
   expect((await readCase(principal, caseId)).media.filter((m) => m.verified)).toHaveLength(1);
   expect(seen.requests.filter((r) => r.url.endsWith('/submit'))).toHaveLength(1);
+  const bodies = await sent();
   expect(bodies).toHaveLength(1);
-  expect(bodies[0]).not.toBe(picture.buffer.length);
+  expect(bodies[0]?.length).toBeGreaterThan(50);
+  expect(bodies[0]?.length).not.toBe(picture.buffer.length);
 });
 
 for (const [shape, viewport] of [
@@ -1184,26 +1240,38 @@ test('a case emptied while it was being sent is not sent without its own confirm
   expect(submits(seen)).toBe(0);
 });
 
-test('a removed file leaves the memory of the page', async ({ page, signInAs }) => {
+test('a removed file leaves the memory of the page, and the chosen original leaves it at once', async ({
+  page,
+  signInAs,
+}) => {
   const { caseId } = await ready(signInAs);
   await page.addInitScript(() => {
-    const held: WeakRef<File>[] = [];
-    (window as unknown as { __held: WeakRef<File>[] }).__held = held;
+    const chosen: WeakRef<File>[] = [];
+    const copies: WeakRef<File>[] = [];
+    (window as unknown as { __held: WeakRef<File>[][] }).__held = [chosen, copies];
     document.addEventListener(
       'change',
       (event) => {
         const files = event.target instanceof HTMLInputElement ? event.target.files : null;
-        for (const chosen of Array.from(files ?? [])) held.push(new WeakRef(chosen));
+        for (const file of Array.from(files ?? [])) chosen.push(new WeakRef(file));
       },
       true,
     );
+    // the page makes one file itself for every photo: the copy it keeps and sends
+    window.File = new Proxy(window.File, {
+      construct: (target, args) => {
+        const made = Reflect.construct(target, args) as File;
+        copies.push(new WeakRef(made));
+        return made;
+      },
+    });
   });
   await page.goto(`/diagnose/capture?case=${caseId}`);
-  const alive = async (): Promise<boolean[]> => {
+  const alive = async (): Promise<boolean[][]> => {
     await page.requestGC();
     return page.evaluate(() =>
-      (window as unknown as { __held: WeakRef<File>[] }).__held.map(
-        (ref) => ref.deref() !== undefined,
+      (window as unknown as { __held: WeakRef<File>[][] }).__held.map((refs) =>
+        refs.map((ref) => ref.deref() !== undefined),
       ),
     );
   };
@@ -1211,10 +1279,16 @@ test('a removed file leaves the memory of the page', async ({ page, signInAs }) 
   const picture = { name: 'a.png', mimeType: 'image/png', buffer: await photo(page) };
   await input.setInputFiles([picture, { ...picture, name: 'b.png' }]);
   await expect(page.getByTestId('asset')).toHaveCount(2);
-  expect(await alive()).toEqual([true, true]);
+  await expect.poll(alive).toEqual([
+    [false, false],
+    [true, true],
+  ]);
   await page.getByRole('button', { name: 'Remove Photo 1' }).click();
   await expect(page.getByTestId('asset')).toHaveCount(1);
-  await expect.poll(alive).toEqual([false, true]);
+  await expect.poll(alive).toEqual([
+    [false, false],
+    [false, true],
+  ]);
 });
 
 test('a file whose confirmation cannot be read is not confirmed; trying again sends no second file', async ({
