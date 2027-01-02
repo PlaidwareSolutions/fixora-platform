@@ -16,7 +16,7 @@ export function whenText(row: ServiceRow): string {
   return `Updated ${formatInstant(row.at, row.home.zone)}`;
 }
 
-const KNOWN_CASE_STATUS = new Set(['SUBMITTED']);
+const KNOWN_CASE_STATUS = new Set(['SUBMITTED', 'CUSTOMER_DECISION']);
 
 /**
  * What a problem with no request yet is called. The list holds the problems of the whole household, so

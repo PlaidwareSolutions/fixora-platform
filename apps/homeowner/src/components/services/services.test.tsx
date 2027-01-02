@@ -122,4 +122,9 @@ describe('a problem with no request yet', () => {
     expect(sent).not.toContain('NEW_STATE');
     expect(sent).toContain('See progress');
   });
+
+  it('says that the result is ready once the server has published it, and not before', () => {
+    expect(show({ open: [row('CUSTOMER_DECISION')] })).toContain('Result ready');
+    expect(show({ open: [row('PRELIMINARY_RESULT_READY')] })).not.toContain('Result ready');
+  });
 });

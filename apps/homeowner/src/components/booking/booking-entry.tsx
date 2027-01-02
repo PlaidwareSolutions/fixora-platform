@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import type { ReactNode } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { type BookingRead, loadBooking } from '../../lib/booking/load';
@@ -14,6 +15,8 @@ import { ROUTES } from '../../lib/routes';
  * result, each linked to its tracking page (no per-result limit: a request already made does not
  * hide the action). Both come from Fulfillment's routes, never from the result response. The client
  * never infers eligibility: no offer, or a failed read, shows no action.
+ * `notice` is the result's own sentence about booking ("if a visit can be booked, you will see it here"):
+ * shown in place of the action, never beside it, and not before the offer was read.
  */
 export const STATE_WORDS: Readonly<Record<Outcome, string>> = {
   matching: 'looking for a technician',
@@ -28,13 +31,17 @@ export const STATE_WORDS: Readonly<Record<Outcome, string>> = {
 export function BookingEntryView({
   caseId,
   read,
+  notice = null,
 }: {
   readonly caseId: string;
   readonly read: BookingRead;
+  readonly notice?: ReactNode;
 }) {
   return (
     <>
-      {read.offer === undefined ? null : (
+      {read.offer === undefined ? (
+        notice
+      ) : (
         <p>
           <Link href={ROUTES.diagnoseBook(caseId)} className="button" data-testid="booking-entry">
             Request a technician
@@ -64,12 +71,19 @@ export function BookingEntryView({
   );
 }
 
-export function BookingEntry({ caseId }: { readonly caseId: string }) {
+export function BookingEntry({
+  caseId,
+  notice,
+}: {
+  readonly caseId: string;
+  readonly notice: ReactNode;
+}) {
   const { api } = useServices();
   const { state } = useRevalidatingLoad(
     (correlationId) => loadBooking(api, caseId, correlationId),
     `booking-entry:${caseId}`,
   );
+  if (state.phase === 'error') return notice;
   if (state.phase !== 'success') return null;
-  return <BookingEntryView caseId={caseId} read={state.data} />;
+  return <BookingEntryView caseId={caseId} read={state.data} notice={notice} />;
 }
