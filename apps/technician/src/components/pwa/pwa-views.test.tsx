@@ -95,11 +95,22 @@ describe('UpdateNoticeView', () => {
     ).toContain('when you leave this page');
   });
 
+  it('a device that cannot be read: the update waits, and nothing is claimed to wait here', () => {
+    const html = renderToStaticMarkup(
+      <UpdateNoticeView notice="ready_unread" onUpdate={noop} onDismiss={noop} />,
+    );
+    expect(html).toContain('cannot show right now whether changes you wrote are waiting');
+    expect(html).toContain('close every tab of the app and open it again');
+    expect(html).not.toContain('sent or removed');
+    expect(html).not.toContain('Update now');
+  });
+
   it('never uses the app-wide state selectors (the FIX-HO-018 battery regression)', () => {
     const notices: UpdateNotice[] = [
       'none',
       'ready',
       'ready_pending',
+      'ready_unread',
       'updated_elsewhere',
       'updated_elsewhere_held',
       'updated_elsewhere_words',

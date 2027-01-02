@@ -34,11 +34,13 @@ import {
 } from '../lib/findings';
 import type { OfflineOperation } from '../lib/offline-queue';
 import {
+  FORGET_NOT_DONE,
   ONLY_BY_TAP,
   draftOfQueued,
   routeAccept,
   routeSave,
   shownAfterReplay,
+  shownAfterSave,
 } from '../lib/offline-findings';
 import type { ReplayResult } from '../lib/offline-replay';
 import { jobSendRefusal, ownerAllows } from '../lib/owner';
@@ -53,7 +55,7 @@ import { ROUTES, briefPath, scopePath } from '../lib/routes';
 import { type TextProblem, textProblem } from '../lib/text-bound';
 import { whenHere } from '../lib/time';
 import { type LoadState, isExpiredAnswer, useLoad } from '../lib/use-load';
-import { type Standing, keptSend } from '../lib/kept-sends';
+import { type Standing, keptSend, refusedForget } from '../lib/kept-sends';
 import { stillStored, storedOutcome } from '../lib/shown-send';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
@@ -409,13 +411,18 @@ function QueuedView({
       <p>
         You saved this finding while this device was offline. It is not a finding until Fixora
         confirms it.{' '}
-        {stands === 'provisional'
+        {stands === 'provisional' || stands === 'suspended'
           ? 'Fixora checks it against the job as it is when it arrives.'
           : 'The app sends it when the connection is back, while this app is open; Fixora then checks it against the job as it is at that moment.'}
       </p>
       {stands === 'provisional' ? (
         <p data-testid="finding-queued-by-tap">
           <strong>{ONLY_BY_TAP}</strong> Press Send now to send it, or forget it.
+        </p>
+      ) : stands === 'suspended' ? (
+        <p data-testid="finding-queued-forget-not-done">
+          <strong>{FORGET_NOT_DONE}</strong> Free some space on this device and forget it again, or
+          press Send now if you want it sent.
         </p>
       ) : stands === 'memory' ? (
         <p data-testid="finding-queued-page-only">
@@ -1305,7 +1312,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
     const answers = await offline.replayer.replay([id]);
     if (!mounted.current || answers.some((answer) => answer.operationId === id)) return;
     const stands = offline.queue.standing(owner, id);
-    if (stands === 'gone') showStored();
+    if (stands === 'gone' || stands === 'missing') showStored();
     else if (stands === 'unsure')
       showStored(offline.replayer.wentOut(id) ? 'unconfirmed' : 'unchecked');
   };
@@ -1370,33 +1377,31 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
           payload: body,
         });
         if (queued.kind === 'refused') return;
-        if (queued.kind === 'unreadable') {
-          say('unchecked');
+        const after = shownAfterSave(queued, (op) =>
+          offline.queue.standing(owner, op.operation_id),
+        );
+        if (after.kind === 'words_stay') {
+          // not known to be kept, sent or forgotten: the words are still in the form
+          if (after.say === 'missing') showStored('missing');
+          else say(after.say);
           return;
         }
         clearNotice();
-        if (queued.kind === 'queued') {
+        if (!after.blocked)
           reporter.report({
             kind: 'funnel',
             name: 'offline_operation_queued',
             route,
-            correlationId: queued.operation.correlation_id,
+            correlationId: after.operation.correlation_id,
           });
-          const gone = offline.queue.standing(owner, queued.operation.operation_id) === 'gone';
-          // words that differ from the ones another tab ended are the person's, and stay
-          if (!gone || queued.operation.payload.description === body.description)
-            setDraft(EMPTY_DRAFT);
-          if (gone) {
-            // another tab sent or forgot it
-            showStored();
-            return;
-          }
-          announce({ kind: 'queued', operation: queued.operation });
-          if (!queued.sure) say('unproven');
-        } else {
-          // review MINOR-4: another tab queued one for this job meanwhile; the new words stay on the page
-          announce({ kind: 'queued', operation: queued.operation, blocked: true });
-        }
+        if (after.empties) setDraft(EMPTY_DRAFT);
+        // review MINOR-4: blocked, another tab queued one for this job meanwhile; the new words stay
+        announce({
+          kind: 'queued',
+          operation: after.operation,
+          ...(after.blocked ? { blocked: true } : {}),
+        });
+        if (after.unproven) say('unproven');
         return;
       }
       const begun = store.begin(requestId, owner, view.workOrderId, 'record', body);
@@ -1453,7 +1458,8 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       if (kept !== undefined && kept.operation_id === shownQueued) {
         if (!offline.queue.forget(kept.operation_id, kept.owner_id)) {
           // the device refused the removal, or cannot say: it is still kept and would still be sent
-          showStored(offline.queue.canRead() ? 'kept' : 'unchecked');
+          const stands = offline.queue.standing(kept.owner_id, kept.operation_id);
+          showStored(refusedForget(stands) === 'kept' ? 'kept_waiting' : 'not_seen');
           return;
         }
         if (draft.text.trim() === '') setDraft(draftOfQueued(kept));
@@ -1469,7 +1475,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       }
       if (!store.forget(requestId, mine.idempotencyKey, mine.ownerId)) {
         // the device refused the removal, or cannot say: the send is still kept, and the page says so
-        showStored(store.canRead() ? 'kept' : 'unchecked');
+        showStored(refusedForget(store.standing(mine.ownerId, mine.idempotencyKey)));
         return;
       }
       if (mine.action === 'record' && draft.text.trim() === '') {

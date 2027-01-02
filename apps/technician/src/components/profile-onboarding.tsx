@@ -347,7 +347,7 @@ export function ProfileOnboarding({
       }
       const sentElsewhere = (why: SendNoticeKind = 'elsewhere'): void => {
         // one that cannot be checked now is still the one this page waits for
-        if (why === 'elsewhere') unanswered.current = undefined;
+        if (why === 'elsewhere' || why === 'missing') unanswered.current = undefined;
         show({ base, sending: false });
         onSentElsewhere?.(why);
         onOwnerChanged?.();

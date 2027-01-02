@@ -34,7 +34,7 @@ import {
 import { useAhead } from '../lib/use-ahead';
 import { type Zone, clockIn, dayIn, deviceZone, zoneOf, zoneSentence } from '../lib/zoned-time';
 import { JobCard, ZonedWindowText } from './my-jobs';
-import { keptSend } from '../lib/kept-sends';
+import { keptSend, refusedForget } from '../lib/kept-sends';
 import { stillStored } from '../lib/shown-send';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
@@ -1213,7 +1213,7 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
         else {
           // whatever was said before is over once the device let it go
           if (store.forget(requestId, ownerRef.current, shownKey)) clearNotice();
-          else say(store.canRead() ? 'kept' : 'unchecked');
+          else say(refusedForget(store.standing(ownerRef.current, shownKey)));
         }
       }
       show({ phase: 'loading' });

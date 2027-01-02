@@ -35,9 +35,11 @@ export interface StoreMemory<T> {
   >;
   /** Answered (or never sent and withdrawn): never shown or sent again by this page. */
   readonly settled: Set<string>;
-  /** Not told as kept, and not seen to be gone: shown from then on, and no second one is made of it. */
+  /** Its keeping was not confirmed, so its words may still be in a form: no second one is made of it unsaid. */
   readonly withheld: Map<string, T>;
-  /** To be forgotten, and the device could not say that it stays gone: not sent by this page. */
+  /** Withheld, or taken by the device, and not there at a later read: nobody here knows why. */
+  readonly missing: Set<string>;
+  /** The person asked to forget it, and the device did not confirm that: this page sends it with a tap only. */
   readonly suspended: Set<string>;
   /** Seen in the earlier builds' record: one of their tabs may write it back. */
   readonly fromRecord: Set<string>;
@@ -59,6 +61,7 @@ export function createPageSends(): PageSends {
         copies: new Map(),
         settled: new Set<string>(),
         withheld: new Map(),
+        missing: new Set<string>(),
         suspended: new Set<string>(),
         fromRecord: new Set<string>(),
       };

@@ -454,7 +454,7 @@ describe('FIX-TECH-016: a finding kept in the offline queue (D-8, D-9)', () => {
   });
 
   it('one the device never confirmed is said to go by a tap only; one on the page alone says so', () => {
-    const shown = (stands: 'stored' | 'provisional' | 'memory') =>
+    const shown = (stands: 'stored' | 'provisional' | 'memory' | 'suspended') =>
       render({ phase: 'ready', view: view() }, EMPTY, { kind: 'queued', operation, stands });
     const byTap = shown('provisional');
     expect(byTap).toContain('data-testid="finding-queued-by-tap"');
@@ -465,7 +465,10 @@ describe('FIX-TECH-016: a finding kept in the offline queue (D-8, D-9)', () => {
     expect(byTap).toContain('data-testid="finding-forget"');
     expect(shown('memory')).toContain('Kept on this page only, not sent yet');
     expect(shown('memory')).toContain('lost if you close this page');
-    expect(shown('stored')).not.toMatch(/finding-queued-(by-tap|page-only)/);
+    expect(shown('suspended')).toContain('You asked to forget this finding');
+    expect(shown('suspended')).toContain('may still send it');
+    expect(shown('suspended')).not.toContain('The app sends it when the connection is back');
+    expect(shown('stored')).not.toMatch(/finding-queued-(by-tap|page-only|forget-not-done)/);
   });
 
   it('a try with no answer says "may or may not"; not taken claims nothing of an earlier try', () => {

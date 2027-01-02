@@ -670,6 +670,16 @@ Not a founder decision. `runCommand` (`packages/api-client/src/command.ts`) retr
 - **The `PAYMENT_PENDING` manual confirmation (W3-C5, wave-3 founder decisions).** Until Commerce ships, FIX-SUP-002's activation gate reads a manual confirmation by a person with authority (actor, reason, time). Wave 5 does not touch it; it is listed so no Wave 5 plan assumes a Commerce answer exists.
 - **FD-14 follow-up F-4** (retention of work-order evidence and device data), **OD-W2-06** (no estimate figures), **FD-09** (suspension thresholds), **FD-11 and FD-12** (Commerce): out of Wave 5.
 
+### G-TECH-017-3 Queued findings can stay on a shared device when it refuses their removal at a sign-out (lead item, privacy; raised by the FIX-TECH-017 plan, section 10.6)
+
+Not a founder decision. A sign-out removes everything of the person from the device. **Now:** when the device refuses a removal in that moment, a finding that was queued offline can stay in its storage. It is not shown to another person and not sent for them; the next sign-out on this build tries again, and its own person can send or forget it. The other stores remove what is left when another person opens one of their screens. **Remedy:** remove queued findings at that point too, without losing the work of a person whose session only ended; owner: the lead.
+
+### G-TECH-017-4 A page opened while the device's storage cannot be read does not know what is kept (lead item, engineering; raised by the FIX-TECH-017 plan, section 10.6)
+
+Not a founder decision. **Now:** the app begins nothing new while storage can be written and not read, holds a waiting update, looks again every 15 seconds and says that it cannot read the storage. When storage is refused for reading and writing, a new page works from its own memory and may make a second entry for the same work; both are shown once the storage answers. **Remedy:** decide how long a page waits for its storage before it works from memory, and whether the update may then go ahead; owner: the lead.
+
+**Known limit, accepted 2027-01-01 (recommended option taken under the part-owner's standing instruction):** a tab that still runs the technician app from before this change does not know what was forgotten in a newer tab, and may show and send it. This ends once no device holds the older build.
+
 ## 4. Ambiguities in the sources the founder may wish to clarify
 
 - A-1: who creates the work order and when, and how its states relate to Fulfillment's (outline A-1, G-8).

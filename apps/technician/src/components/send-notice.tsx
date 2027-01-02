@@ -8,6 +8,14 @@ export type SendNoticeKind =
   | 'elsewhere'
   /** "Forget it" was refused by the device: the send is still kept. */
   | 'kept'
+  /** The same for a finding that the app sends by itself. */
+  | 'kept_waiting'
+  /** After "Forget it": whether it is gone could not be checked right then. */
+  | 'not_seen'
+  /** An earlier try to keep it is not there: nobody here knows whether it was ever kept, sent or forgotten. */
+  | 'missing'
+  /** There was no room to finish keeping a finding, and nothing of it is left. */
+  | 'full'
   /** The device cannot say now what it keeps: nothing was sent, removed or begun. */
   | 'unchecked'
   /** Kept, and the device could not show it again just now: it may still be sent by the app itself. */
@@ -19,6 +27,14 @@ const TEXT: Record<SendNoticeKind, string> = {
   elsewhere:
     'This was answered or forgotten in another tab, so the app stopped here. This page now shows what Fixora and this device hold.',
   kept: 'This device did not let the app remove it, so it is still kept here. Try again, or free some space on this device first.',
+  kept_waiting:
+    'This device did not let the app remove it, so it is still kept here, and the app may still send it. This page does not send it by itself. Free some space on this device, then forget it again.',
+  not_seen:
+    'This device could not show right then whether it was removed. This page shows what is known now. If it is still here, forget it again in a moment.',
+  missing:
+    'An earlier try to keep this is not on this device now. It may never have been kept, or another tab may have sent or forgotten it. Check what this page shows, then do it again if it is missing.',
+  full:
+    'This device has no room to keep this finding, so nothing was sent or kept. Your words are still on this page. Free some space on this device, then save again.',
   unchecked:
     'This device cannot read what it keeps right now, so nothing was sent or removed just now. Anything already kept stays kept. Try again in a moment. If this goes on, close the app and open it again.',
   unproven:

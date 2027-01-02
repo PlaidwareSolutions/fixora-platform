@@ -1,11 +1,15 @@
 import type { FindingIntent } from './finding-intents';
 import type { FindingSettled } from './findings';
-import type { OfflineOperation } from './offline-queue';
+import type { Standing } from './kept-sends';
+import type { Enqueued, OfflineOperation } from './offline-queue';
 import type { ReplayResult } from './offline-replay';
 
 /** Of a finding whose keeping this device never confirmed (a provisional one, FIX-TECH-017 section 10). */
 export const ONLY_BY_TAP =
   'This device did not confirm that it kept this finding, so the app does not send it by itself. It may not have been sent yet. Sending it cannot record it twice.';
+/** Of a finding the person asked to forget, which this device did not confirm. */
+export const FORGET_NOT_DONE =
+  'You asked to forget this finding, and this device did not confirm that. This page does not send it by itself, but another tab, or the app opened again, may still send it.';
 
 /**
  * The findings screen's offline decisions (FIX-TECH-016 D-5, D-6, D-8, D-9; review MINOR-5), as pure
@@ -38,6 +42,39 @@ export function routeSave(input: {
   if (input.held !== undefined) return { kind: 'pending', intent: input.held };
   if (input.queued !== undefined) return { kind: 'blocked', operation: input.queued };
   return input.online ? { kind: 'send' } : { kind: 'queue' };
+}
+
+export type SaveShown =
+  /** Nothing waits that the page could show: the words stay in the form, and this is said. */
+  | { readonly kind: 'words_stay'; readonly say: 'unchecked' | 'full' | 'missing' }
+  | {
+      readonly kind: 'waiting';
+      readonly operation: OfflineOperation;
+      /** Another finding of the job waits; this one was not kept. */
+      readonly blocked: boolean;
+      /** The form is emptied: only when the device just confirmed that it, or this page, keeps them. */
+      readonly empties: boolean;
+      /** The device took it and did not show it again. */
+      readonly unproven: boolean;
+    };
+
+/**
+ * What the screen does after a Save offline. The words leave the form only when they are known to be
+ * somewhere else. In every other case they stay, and the page says what is not known.
+ */
+export function shownAfterSave(
+  queued: Exclude<Enqueued, { kind: 'refused' }>,
+  stands: (operation: OfflineOperation) => Standing,
+): SaveShown {
+  if (queued.kind === 'unreadable')
+    return { kind: 'words_stay', say: queued.full === true ? 'full' : 'unchecked' };
+  const { operation } = queued;
+  if (queued.kind === 'blocked')
+    return { kind: 'waiting', operation, blocked: true, empties: false, unproven: false };
+  const now = stands(operation);
+  if (now === 'missing' || now === 'gone') return { kind: 'words_stay', say: 'missing' };
+  const empties = queued.sure && (now === 'stored' || now === 'memory');
+  return { kind: 'waiting', operation, blocked: false, empties, unproven: !empties };
 }
 
 /** Accepting is not an allowlisted operation: offline, nothing is sent and nothing is kept. */

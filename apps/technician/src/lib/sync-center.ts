@@ -211,7 +211,8 @@ export function forgetUnconfirmed(stores: SyncStores, ownerId: string, key: stri
         ? kept.forget(subjectOf(entry), ownerId, sendKey)
         : kept.forget(subjectOf(entry), sendKey, ownerId);
     if (gone) return 'forgotten';
-    return kept.canRead() ? 'kept' : 'unchecked';
+    const holds = kept.holds(sendKey);
+    return holds === undefined ? 'unchecked' : holds ? 'kept' : 'gone';
   }
   return 'gone';
 }

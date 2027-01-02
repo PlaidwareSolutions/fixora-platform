@@ -14,7 +14,7 @@ import { type PageSends, createPageSends, madeSince } from './shown-send';
  *   the strength of a read that failed;
  * - an entry is written once, by the page that makes the send, and never again once the device took it:
  *   nobody can bring back what another tab removed;
- * - what stands of a send is one of five (`Standing`). A store the app sends from by itself (`byItself`)
+ * - what stands of a send is one of seven (`Standing`). A store the app sends from by itself (`byItself`)
  *   needs a second word of the device for that, the name that says the send is ready; an entry without
  *   it is provisional and goes only when the person says so.
  *
@@ -67,22 +67,34 @@ export interface SendFacts {
  *   only place it is, so nobody else can have answered or forgotten it;
  * - `unsure`: the device holds or held it and cannot be read now. It is shown and kept; it is not sent,
  *   not said to be forgotten, and nothing new is begun in its place;
+ * - `suspended`: the device holds it, and the person asked this page to forget it, which the device did
+ *   not confirm: this page sends it only with a tap, which takes the wish back. Another page does not know;
+ * - `missing`: this page tried to keep it, could not check that, and now it is not there. This page's own
+ *   taking back may have worked after all, or another tab sent or forgot it: nobody here can say which;
  * - `gone`: answered or forgotten, here or in another tab.
  */
-export type Standing = 'stored' | 'provisional' | 'memory' | 'unsure' | 'gone';
+export type Standing =
+  | 'stored'
+  | 'provisional'
+  | 'memory'
+  | 'unsure'
+  | 'suspended'
+  | 'missing'
+  | 'gone';
 
 /** Whether the app may send it by itself. */
 export const mayGoByItself = (standing: Standing): boolean =>
   standing === 'stored' || standing === 'memory';
 /** Whether a tap of the person on this send may send it. */
 export const maySend = (standing: Standing): boolean =>
-  mayGoByItself(standing) || standing === 'provisional';
+  mayGoByItself(standing) || standing === 'provisional' || standing === 'suspended';
 
 /** What is kept for one subject of an owner; `unreadable`: nothing is known, and it cannot be asked. */
 export type Held<T> =
   | { readonly kind: 'held'; readonly send: T }
   | { readonly kind: 'none' }
-  | { readonly kind: 'unreadable' };
+  /** `full`: it can be read, and it refused to finish keeping a new one; nothing of that one is left. */
+  | { readonly kind: 'unreadable'; readonly full?: true };
 
 /** `sure: false`: taken by the device, which did not show it again; `standing` says what it knows. */
 export interface Begun<T> {
@@ -106,7 +118,10 @@ export interface KeptSends<T> {
     owner: string,
     make: () => T,
   ) => Begun<T> | Exclude<Held<T>, { kind: 'none' }>;
-  /** The person wants this one sent: a provisional send becomes ready, if the device takes that. */
+  /**
+   * The person wants this one sent: a provisional send becomes ready, if the device takes that, and an
+   * earlier wish to forget it is taken back.
+   */
   readonly confirm: (owner: string, key: string) => void;
   readonly standing: (owner: string, key: string) => Standing;
   /** The server answered it: never sent or shown again by this page, whatever the device allows. */
@@ -226,7 +241,7 @@ export function createKeptSends<T>(
   const now = options.now ?? (() => Date.now());
   const shown = options.sends ?? new Set<string>();
   const page = options.kept ?? createPageSends();
-  const { copies, settled, withheld, suspended, fromRecord } = page.of<T>(kind.storageKey);
+  const { copies, settled, withheld, missing, suspended, fromRecord } = page.of<T>(kind.storageKey);
   const entries = entriesOf(kind.storageKey);
   const readies = readiesOf(kind.storageKey);
   const marks = marksOf(kind.storageKey);
@@ -419,7 +434,9 @@ export function createKeptSends<T>(
     for (const [id, copy] of copies) if (!fresh(copy.send)) copies.delete(id);
     if (snapshot === undefined) return undefined;
     for (const [id, copy] of copies)
-      if (copy.stored && !snapshot.sends.has(id) && !suspended.has(id)) copies.delete(id);
+      if (copy.stored && !snapshot.sends.has(id)) copies.delete(id);
+    // forgotten after all, or answered: in another tab, or by a removal that could not be checked
+    for (const id of suspended) if (!snapshot.sends.has(id)) suspended.delete(id);
     for (const [id, send] of snapshot.sends) {
       // answered, and the device refused the removal then: asked again
       if (settled.has(id)) {
@@ -484,11 +501,10 @@ export function createKeptSends<T>(
     const snapshot = look();
     if (settled.has(id)) return 'gone';
     const copy = copies.get(id);
-    // the person asked to forget it, and the device could not say that it stays gone
-    if (suspended.has(id)) return 'unsure';
     if (copy !== undefined && !copy.stored) return 'memory';
     if (snapshot !== undefined) {
-      if (copy === undefined) return 'gone';
+      if (copy === undefined) return missing.has(id) ? 'missing' : 'gone';
+      if (suspended.has(id)) return 'suspended';
       return kind.byItself === true && !copy.ready ? 'provisional' : 'stored';
     }
     return copy === undefined && neverAllowed() ? 'gone' : 'unsure';
@@ -519,9 +535,10 @@ export function createKeptSends<T>(
       for (const [id, left] of withheld) {
         const facts = kind.about(left);
         if (facts.subject !== subject || facts.owner !== owner) continue;
-        // one this page could not take back went since, and not here: another tab showed it and sent or
-        // forgot it. It is told (`standing` says `gone`) before anything new is made in its place
+        // one whose keeping could not be checked is not there now. That is told (`standing` says
+        // `missing`) before anything new is made in its place; the next one then is a new one
         withheld.delete(id);
+        missing.add(id);
         return { kind: 'new' as const, send: left, sure: false };
       }
       let send = make();
@@ -539,34 +556,42 @@ export function createKeptSends<T>(
       // was first, so the one that sees the other steps back, and so does one that cannot look: it has
       // not been sent, and the person still has it on the page
       const snapshot = look(owner);
-      // taken and already gone: another tab showed it, and forgot it or sent it. It is no more to be
-      // begun again than one that went a moment later (`standing` says `gone`)
-      if (snapshot !== undefined && !snapshot.sends.has(id))
+      // taken and not there: another tab showed it, and forgot it or sent it, or the device dropped it.
+      // It is not written again, and the person is told (`standing` says `missing`)
+      if (snapshot !== undefined && !snapshot.sends.has(id)) {
+        missing.add(id);
         return { kind: 'new' as const, send, sure: false };
+      }
       const other = own(owner).find(
         (s) => kind.about(s).subject === subject && kind.about(s).key !== key,
       );
-      const kept =
-        snapshot !== undefined && other === undefined && (kind.byItself !== true || makeReady(id));
-      if (kept) {
+      const wanted = snapshot !== undefined && other === undefined;
+      if (wanted && (kind.byItself !== true || makeReady(id))) {
         copies.set(id, { send, stored: true, ready: true, told: true });
         const sure = kind.byItself !== true || look()?.ready.has(id) === true;
+        // its words may still be in a form: if it goes, that is told before they make a second one
+        if (!sure) withheld.set(id, send);
         return { kind: 'new' as const, send, sure };
       }
       removeStored(id);
       // not seen to be gone: it stays this page's too, as what every other page would show. So it gets
       // no second key beside it, and nothing sends it but a tap of the person
-      if (read()?.sends.has(id) === false) copies.delete(id);
+      const left = read()?.sends.has(id) !== false;
+      if (!left) copies.delete(id);
       else {
         copies.set(id, { send, stored: true, ready: false, told: false });
         withheld.set(id, send);
       }
-      return other === undefined
-        ? { kind: 'unreadable' as const }
-        : { kind: 'held' as const, send: other };
+      if (other !== undefined) return { kind: 'held' as const, send: other };
+      // it could be read, and had no room for the second name
+      return wanted && !left
+        ? { kind: 'unreadable' as const, full: true as const }
+        : { kind: 'unreadable' as const };
     },
     confirm(owner: string, key: string) {
-      if (standing(owner, key) === 'provisional') makeReady(idOf(owner, key));
+      const id = idOf(owner, key);
+      if (standing(owner, key) === 'suspended') suspended.delete(id);
+      if (standing(owner, key) === 'provisional') makeReady(id);
     },
     standing,
     settle(owner: string, key: string) {
@@ -579,18 +604,19 @@ export function createKeptSends<T>(
     forget(owner: string, key: string) {
       const id = idOf(owner, key);
       const stands = standing(owner, key);
-      if (stands === 'unsure' && !suspended.has(id)) return false;
-      const copy = copies.get(id);
+      if (stands === 'unsure') {
+        // not done, and not to be sent by this page either when it can be read again
+        if (copies.has(id)) suspended.add(id);
+        return false;
+      }
       if (stands !== 'memory') {
         const ended = removeStored(id);
         const after = look();
-        if (!ended && stands !== 'gone') {
-          // a tab of an earlier build may write it back: not forgotten, and not sent by this page
-          suspended.add(id);
-          if (copy !== undefined) copies.set(id, copy);
-        }
+        // still there, or not known: not forgotten, and not sent by this page without a tap
+        if (after === undefined ? copies.has(id) : after.sends.has(id)) suspended.add(id);
         // only the device's own word, from a read that worked, that it holds the send no more
-        if (after === undefined) return stands === 'gone' && neverAllowed();
+        if (after === undefined)
+          return (stands === 'gone' || stands === 'missing') && neverAllowed();
         if (!ended || after.sends.has(id) || after.listed.has(id)) return false;
       }
       suspended.delete(id);
@@ -648,7 +674,7 @@ export function clearKeptSends(
   page: PageSends,
   now: number = Date.now(),
 ): void {
-  const { copies, withheld, suspended, fromRecord } = page.of(storageKey);
+  const { copies, withheld, missing, suspended, fromRecord } = page.of(storageKey);
   const known = [...copies.keys()].flatMap((id) => [
     entriesOf(storageKey) + id,
     readiesOf(storageKey) + id,
@@ -656,6 +682,7 @@ export function clearKeptSends(
   const ended = new Set([...suspended, ...fromRecord].map(keyIn));
   copies.clear();
   withheld.clear();
+  missing.clear();
   suspended.clear();
   fromRecord.clear();
   if (storage === undefined) return;
@@ -689,6 +716,13 @@ export function clearKeptSends(
   // refused twice: nothing is left of it, and an earlier build's tab could bring it back (the plan, 10.6)
   for (const key of again) leave(key);
 }
+
+/**
+ * What a screen says after "Forget it" was not confirmed: the device still holds the send (`kept`), or
+ * it could not be checked right then (`not_seen`), whatever a later read says.
+ */
+export const refusedForget = (standing: Standing): 'kept' | 'not_seen' =>
+  standing === 'unsure' || standing === 'missing' || standing === 'gone' ? 'not_seen' : 'kept';
 
 /** The names of one store's entries and what each holds. Throws when the storage cannot be read. */
 export function entriesIn(
@@ -725,7 +759,7 @@ export function storeOfEntry(name: string): string | undefined {
  */
 export function keptSend(
   standing: () => Standing,
-  stopped: (why: 'elsewhere' | 'unchecked' | 'unconfirmed') => void,
+  stopped: (why: 'elsewhere' | 'missing' | 'unchecked' | 'unconfirmed') => void,
 ): { readonly still: () => boolean; readonly gone: (tried: boolean) => void } {
   let last: Standing = 'stored';
   return {
@@ -734,7 +768,8 @@ export function keptSend(
       return maySend(last);
     },
     gone: (tried) => {
-      stopped(last !== 'unsure' ? 'elsewhere' : tried ? 'unconfirmed' : 'unchecked');
+      if (last === 'missing') stopped('missing');
+      else stopped(last !== 'unsure' ? 'elsewhere' : tried ? 'unconfirmed' : 'unchecked');
     },
   };
 }

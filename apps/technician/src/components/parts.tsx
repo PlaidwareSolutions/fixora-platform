@@ -52,7 +52,7 @@ import { ROUTES, scopeChangePath, scopePath } from '../lib/routes';
 import { type TextProblem, textProblem } from '../lib/text-bound';
 import { whenHere } from '../lib/time';
 import { isExpiredAnswer } from '../lib/use-load';
-import { keptSend } from '../lib/kept-sends';
+import { keptSend, refusedForget } from '../lib/kept-sends';
 import { stillStored, storedOutcome } from '../lib/shown-send';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
@@ -1563,7 +1563,7 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
       }
       if (!store.forget(requestId, mine.idempotencyKey, mine.ownerId)) {
         // the device refused the removal, or cannot say: the send is still kept, and the page says so
-        showStored(store.canRead() ? 'kept' : 'unchecked');
+        showStored(refusedForget(store.standing(mine.ownerId, mine.idempotencyKey)));
         return;
       }
       if (isEmptyDraft(draft)) {

@@ -96,8 +96,11 @@ export type Enqueued =
   | { readonly kind: 'blocked'; readonly operation: OfflineOperation }
   /** Not an allowlisted type, or not a well-formed payload: nothing is kept. */
   | { readonly kind: 'refused' }
-  /** The device cannot say now whether this job already holds one: nothing is kept. */
-  | { readonly kind: 'unreadable' };
+  /**
+   * The device cannot say now whether this job already holds one, or whether it kept this one. `full`:
+   * it had no room to finish keeping it, and nothing of it is left.
+   */
+  | { readonly kind: 'unreadable'; readonly full?: true };
 
 export interface EnqueueInput {
   readonly type: string;
@@ -122,7 +125,7 @@ export interface OfflineQueue {
    * whether it is gone: it is still kept then, and would still be sent.
    */
   forget(operationId: string, ownerId: string): boolean;
-  /** The person wants a provisional entry sent: from now on it waits like any other, if the device takes that. */
+  /** The person wants this entry sent: a provisional one, or one they had asked to forget. */
   confirm(ownerId: string, operationId: string): void;
   /** What stands of an entry of the owner (`Standing`). */
   standing(ownerId: string, operationId: string): Standing;

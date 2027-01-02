@@ -611,6 +611,40 @@ describe('FIX-TECH-017 S-6: the log of answers the Sync Center lists (memory onl
   });
 });
 
+describe('a tap on a finding that the round under way left out', () => {
+  it('has a round of its own afterwards: each goes out once, the confirmed one first', async () => {
+    const device = testDevice();
+    const maker = createOfflineQueue(device, { now: () => T0, generateId: ids() });
+    const first = enqueue(maker);
+    const second = enqueue(maker, OTHER_REQUEST);
+    // the first one was never confirmed
+    const ready = device
+      .keys()
+      .find((name) => name.startsWith('fixora-technician-ready.') && name.endsWith(first.operation_id));
+    device.removeItem(ready ?? '');
+    const queue = createOfflineQueue(device, { now: () => T0 });
+    const saved = ok({ work_order: { id: WORK_ORDER } });
+    let tap: Promise<unknown> | undefined;
+    const api = scripted([saved, saved], A, {
+      onFind: () => {
+        tap ??= replayer.replay([first.operation_id]);
+      },
+    });
+    const replayer = createReplayer({
+      api: api.api,
+      session: controllable().session as never,
+      queue,
+      command: fast,
+    });
+    await replayer.replay();
+    await tap;
+    expect(api.finds().map((s) => s.input.idempotencyKey)).toEqual([
+      second.operation_id,
+      first.operation_id,
+    ]);
+  });
+});
+
 describe('a finding another tab sent or forgot during a round', () => {
   /** The queue of a round whose first send gets no answer; `during` runs as that send is on its way. */
   const forgottenDuring = async (attempts: number, sends: ApiResult<unknown>[]) => {

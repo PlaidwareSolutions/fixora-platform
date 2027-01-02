@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { type TestDevice, testDevice } from './device.test-support';
 import { clearKeptSends } from './kept-sends';
+import { shownAfterSave } from './offline-findings';
 import { OFFLINE_QUEUE_STORAGE_KEY, createOfflineQueue } from './offline-queue';
 import { createAppReplayGate } from './pwa/replay-gate';
 import { createPageSends } from './shown-send';
@@ -47,6 +48,8 @@ type Step = (typeof STEPS)[number];
 type Fault =
   | 'call'
   | 'outage'
+  /** Nothing can be read; what is written or removed works. */
+  | 'reads'
   | 'writes'
   | 'full'
   | 'other forgets'
@@ -56,6 +59,7 @@ type Fault =
 const FAULTS: readonly Fault[] = [
   'call',
   'outage',
+  'reads',
   'writes',
   'full',
   'other forgets',
@@ -63,7 +67,7 @@ const FAULTS: readonly Fault[] = [
   'sign out',
   'new build',
 ];
-const LASTING: readonly Fault[] = ['outage', 'writes', 'full'];
+const LASTING: readonly Fault[] = ['outage', 'reads', 'writes', 'full'];
 interface Plan {
   readonly steps: readonly Step[];
   /** The first step of the run finds a finding in the list of the earlier build. */
@@ -109,6 +113,12 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
   /** The person asked, whatever the page could say of it. */
   const askedToForget = new Set<string>();
   const answered = new Set<string>();
+  /** What the person had saved when they signed out: it ends there. */
+  const signedOut = new Set<string>();
+  /** The page told that it is not there and that it does not know why: the next Save is a new decision. */
+  const toldMissing = new Set<string>();
+  /** Kept by this page's memory alone when it was told. */
+  const onPageOnly = new Map<string, Page>();
   const tapped = new Set<string>();
   const wentOut = new Map<string, Set<string>>();
   const answers = [...plan.answers];
@@ -127,8 +137,7 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
       if (calls === fault?.at) {
         faultSeen = true;
         if (fault.kind === 'call') throw new Error('SecurityError');
-        if (fault.kind === 'outage' || fault.kind === 'writes' || fault.kind === 'full')
-          outage = fault.kind;
+        if (LASTING.includes(fault.kind)) outage = fault.kind;
         else if (fault.kind === 'new build') for (const each of pages) each.build.stale = true;
         else {
           acting = true;
@@ -153,6 +162,7 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
         }
       }
       if (outage === 'outage') throw new Error('SecurityError');
+      if (outage === 'reads' && !writes) throw new Error('SecurityError');
       if (outage === 'writes' && writes) throw new Error('QuotaExceededError');
       if (outage === 'full' && grows) throw new Error('QuotaExceededError');
     };
@@ -188,6 +198,8 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
     readonly tap: { on: boolean };
     /** The words in the form, kept there as long as the page says that they were not taken. */
     draft: string | undefined;
+    /** "Forget it" was pressed here and not confirmed. */
+    readonly held: Set<string>;
     open: boolean;
   }
 
@@ -196,11 +208,16 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
     if (toldNotKept.has(key) && !byTap && !tapped.has(key))
       say('sent by the app although the person was told that it was not kept');
     if (from.build.stale) say('a request from a replaced build');
-    if (byTap) tapped.add(key);
+    if (from.held.has(key) && !byTap) say('sent by the page that was asked to forget it');
+    if (byTap) {
+      tapped.add(key);
+      from.held.delete(key);
+    }
     const keys = wentOut.get(text) ?? new Set<string>();
     wentOut.set(text, keys.add(key));
-    // after "Forget it" the same words are the person's own new decision
-    if ([...keys].filter((each) => !askedToForget.has(each)).length > 1)
+    // after "Forget it", or after "it is not there, check first", the same words are a new decision
+    const own = [...keys].filter((each) => !askedToForget.has(each) && !toldMissing.has(each));
+    if (own.length > 1)
       say('two keys for one finding');
   };
 
@@ -269,6 +286,7 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
       build,
       tap,
       draft: undefined,
+      held: new Set(),
       open: true,
     };
     return page;
@@ -293,30 +311,32 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
     });
     for (let n = firstId + 1; n <= nextId; n += 1)
       words.set(`aaaaaaaa-aaaa-4aaa-8aaa-${String(n).padStart(12, '0')}`, text);
-    if (made.kind === 'queued') {
+    if (made.kind === 'refused') throw new Error('a well-formed finding was refused');
+    // what the screen does with it is the screen's own function; whether that is right is judged here
+    const shown = shownAfterSave(made, (op) => page.queue.standing(A, op.operation_id));
+    if (shown.kind === 'waiting' && shown.empties) {
+      const key = shown.operation.operation_id;
+      const somewhere =
+        holds(key) || page.queue.standing(A, key) === 'memory' || answered.has(key);
+      // signed out, or ended by the other page, in this very moment
+      const ended = !page.open || askedToForget.has(key);
+      if (words.get(key) !== text) say('the form was emptied for other words');
+      if (!somewhere && !ended) say('the words left the form, and nothing holds them');
+      page.draft = undefined;
+    } else page.draft = text;
+    if (made.kind === 'queued' && shown.kind === 'waiting') {
       const key = made.operation.operation_id;
-      const gone = page.queue.standing(A, key) === 'gone';
-      // as the screen does: what another tab ended is said, and other words stay
-      page.draft = gone && made.operation.payload.description !== text ? text : undefined;
-      if (gone) return;
+      if (!page.open) return;
       toldKept.add(key);
-      // another page may have forgotten or sent it in the last call; the model knows both
-      if (
-        made.sure &&
-        page.open &&
-        !holds(key) &&
-        !forgotten.has(key) &&
-        !answered.has(key) &&
-        outage === undefined
-      )
-        if (page.queue.standing(A, key) !== 'memory') say('said to be kept, and it is not');
+      if (page.queue.standing(A, key) === 'memory') onPageOnly.set(key, page);
       if (made.sure && truth.has(ENTRY + key) && !truth.has(READY + key))
         say('said to be kept, and the app would not send it');
-    } else {
-      page.draft = text;
-      // the ids of this tap: none of them was told as kept
-      for (const [key, its] of words) if (its === text && !toldKept.has(key)) toldNotKept.add(key);
+      return;
     }
+    if (shown.kind === 'words_stay' && shown.say === 'missing')
+      for (const [key, its] of words) if (its === text) toldMissing.add(key);
+    // the ids of these words that were never told as kept
+    for (const [key, its] of words) if (its === text && !toldKept.has(key)) toldNotKept.add(key);
   };
 
   function forget(n: 0 | 1): void {
@@ -325,7 +345,10 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
     if (shown === undefined) return;
     const key = shown.operation_id;
     askedToForget.add(key);
-    if (!page.queue.forget(key, A)) return;
+    if (!page.queue.forget(key, A)) {
+      page.held.add(key);
+      return;
+    }
     if (holds(key)) say('said to be forgotten, and the device holds it');
     if (earlierKeys.has(key) && !truth.has(MARK + key) && !truth.has(ENDED + key))
       say('said to be forgotten, and the earlier build can bring it back');
@@ -334,6 +357,7 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
 
   function signOut(): void {
     const faultBefore = faultSeen;
+    for (const key of toldKept) signedOut.add(key);
     for (const page of pages) {
       page.open = false;
       clearKeptSends(OFFLINE_QUEUE_STORAGE_KEY, page.storage, page.kept, T0);
@@ -416,19 +440,15 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
   acting = true;
   const last = open(0);
   const kept = last.queue.list(A).map((op) => op.operation_id);
-  for (const key of toldKept)
-    if (
-      !kept.includes(key) &&
-      !askedToForget.has(key) &&
-      !answered.has(key) &&
-      !plan.steps.includes('sign out') &&
-      plan.fault?.kind !== 'sign out'
-    ) {
-      // a page that could not store it at all said so, and it is lost with that page
-      const onPage = pages.some((page) => page.queue.list(A).some((op) => op.operation_id === key));
-      if (!onPage && !plan.steps.some((step) => step.startsWith('open')))
-        say('told as kept, and lost');
-    }
+  for (const key of toldKept) {
+    if (kept.includes(key) || askedToForget.has(key) || answered.has(key) || signedOut.has(key))
+      continue;
+    // one that only a page held is lost with that page, and that page had said so
+    const only = onPageOnly.get(key);
+    if (only !== undefined && !pages.includes(only)) continue;
+    if (!pages.some((page) => page.queue.list(A).some((op) => op.operation_id === key)))
+      say('told as kept, and lost');
+  }
   for (const key of kept) if (forgotten.has(key)) say('a forgotten finding is shown again');
   last.queue.list(A);
   for (const name of truth.keys())

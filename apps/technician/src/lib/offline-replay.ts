@@ -282,8 +282,8 @@ export function createReplayer(options: ReplayerOptions): Replayer {
       if (!same() || !mayContinue()) break;
       // asked again: another tab may have sent or forgotten it meanwhile, and a device that cannot be
       // read does not say that it is still wanted (it stays kept for the next round)
-      // a tap of the person settles a finding that the device never confirmed; the app's own round
-      // leaves such a one alone
+      // a tap of the person settles a finding that the device never confirmed, and takes back a wish to
+      // forget it; the app's own round leaves such a one alone
       if (only !== undefined) queue.confirm(ownerId, id);
       const allowed = only === undefined ? mayGoByItself : maySend;
       if (!allowed(queue.standing(ownerId, id))) continue;
@@ -314,7 +314,10 @@ export function createReplayer(options: ReplayerOptions): Replayer {
       // not this tab's to tell: whoever sent or forgot it was told. One that cannot be asked about now
       // is still kept, with what was heard of it
       const unsureAfterTry =
-        sent.stopped !== undefined && sent.stopped !== 'gone' && untold.has(id);
+        sent.stopped !== undefined &&
+        sent.stopped !== 'gone' &&
+        sent.stopped !== 'missing' &&
+        untold.has(id);
       if (sent.stopped !== undefined && !unsureAfterTry) {
         if (sent.stopped === 'stale') break;
         if (sent.stopped === 'gone' && tries.delete(id)) changed();

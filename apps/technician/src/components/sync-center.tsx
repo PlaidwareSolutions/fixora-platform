@@ -9,7 +9,7 @@ import { useServices } from '../lib/app-context';
 import { isOnline } from '../lib/connectivity';
 import { loadFindings } from '../lib/findings';
 import type { Standing } from '../lib/kept-sends';
-import { ONLY_BY_TAP } from '../lib/offline-findings';
+import { FORGET_NOT_DONE, ONLY_BY_TAP } from '../lib/offline-findings';
 import type { OfflineOperation } from '../lib/offline-queue';
 import type { LoggedAnswer, Replayer } from '../lib/offline-replay';
 import type { ClientReporter } from '../lib/reporting';
@@ -90,6 +90,8 @@ export type SendState =
   | 'forgotten'
   /** The device refused the removal: the send is still kept. */
   | 'not_forgotten'
+  /** Whether the removal worked could not be checked. */
+  | 'forget_unchecked'
   | undefined;
 
 export interface SyncHandlers {
@@ -152,6 +154,9 @@ function Waiting({
       <p>
         You saved these while this device was offline. They are not findings until Fixora confirms
         them. The app sends them when the connection is back, or now with Send now.
+        {operations.some((op) => ['provisional', 'suspended'].includes(stands(op)))
+          ? ' One that says so below goes only when you press Send now.'
+          : ''}
       </p>
       <ul className="plain">
         {operations.map((op) => {
@@ -164,7 +169,8 @@ function Waiting({
                     ? 'A finding'
                     : 'A correction of a finding'}
                 </strong>
-                , kept on this device at {when(op.created_at)}
+                , {stands(op) === 'memory' ? 'kept on this page only' : 'kept on this device'} at{' '}
+                {when(op.created_at)}
               </p>
               <p className="finding-text quoted" data-testid="sync-waiting-text">
                 {op.payload.description}
@@ -172,6 +178,14 @@ function Waiting({
               {stands(op) === 'provisional' ? (
                 <p data-testid="sync-waiting-by-tap">
                   {ONLY_BY_TAP} Press Send now to send it, or open the job’s findings to forget it.
+                </p>
+              ) : null}
+              {stands(op) === 'suspended' ? (
+                <p data-testid="sync-waiting-forget-not-done">{FORGET_NOT_DONE}</p>
+              ) : stands(op) === 'memory' ? (
+                <p data-testid="sync-waiting-page-only">
+                  This device did not let the app store it, so it is lost if you close this page
+                  before it is sent.
                 </p>
               ) : null}
               {tried === undefined ? null : <p data-testid="sync-waiting-last-try">{tried}</p>}
@@ -619,7 +633,12 @@ export function toldText(told: SendState): string {
   )
     return resultText(told);
   if (told === 'offline') return 'This device is offline, so nothing was sent.';
-  if (told === 'removed' || told === 'forgotten' || told === 'not_forgotten')
+  if (
+    told === 'removed' ||
+    told === 'forgotten' ||
+    told === 'not_forgotten' ||
+    told === 'forget_unchecked'
+  )
     return resultText(told);
   return '';
 }
@@ -644,6 +663,8 @@ export function resultText(told: SendState): string {
     return 'Forgotten on this device. If Fixora already took it, it stays done.';
   if (told === 'not_forgotten')
     return 'This device did not let the app remove it, so it is still kept here. Nothing was sent. Try again, or free some space on this device first.';
+  if (told === 'forget_unchecked')
+    return 'This device could not show right then whether it was removed. If it is still listed below, forget it again in a moment.';
   return '';
 }
 
@@ -907,7 +928,13 @@ export function SyncCenterScreen() {
       if (now === 'forgotten')
         reporter.report({ kind: 'funnel', name: 'sync_unconfirmed_forgotten', route: ROUTE });
       // `gone`: another tab had already got its answer; either way this device keeps it no more
-      setTold(now === 'kept' ? 'not_forgotten' : now === 'unchecked' ? 'unchecked' : 'forgotten');
+      setTold(
+        now === 'kept'
+          ? 'not_forgotten'
+          : now === 'unchecked'
+            ? 'forget_unchecked'
+            : 'forgotten',
+      );
       setActed((n) => n + 1);
       refresh();
     },

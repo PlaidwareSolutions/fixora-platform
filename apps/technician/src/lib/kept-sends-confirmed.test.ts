@@ -2,6 +2,7 @@ import type { ApiResult } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
 import { type TestDevice, testDevice, testIds } from './device.test-support';
+import { shownAfterSave } from './offline-findings';
 import { OFFLINE_QUEUE_STORAGE_KEY, createOfflineQueue } from './offline-queue';
 import { createAppReplayGate } from './pwa/replay-gate';
 import { connectPendingHold } from './pwa/start';
@@ -110,7 +111,7 @@ describe('a finding that goes between its write and its check', () => {
     if (made.kind !== 'queued') throw new Error('expected queued');
     expect([made.sure, one.queue.standing(A, made.operation.operation_id)]).toEqual([
       false,
-      'gone',
+      'missing',
     ]);
   });
 });
@@ -157,6 +158,134 @@ describe('a finding the device took and could not confirm', () => {
     expect(one.queue.forget(key, A)).toBe(true);
     const again = keep(one, 'Again.');
     expect(keys(page(storage.tab()))).toEqual([again]);
+  });
+});
+
+describe('words whose keeping could not be checked, saved again', () => {
+  const again = (one: Page) => {
+    const made = one.queue.enqueue(finding());
+    if (made.kind === 'refused') throw new Error('not refused');
+    return shownAfterSave(made, (op) => one.queue.standing(A, op.operation_id));
+  };
+
+  it('this page took them back, and the read after it failed: the words stay, and the next Save keeps them', () => {
+    const storage = testDevice();
+    const one = page(storage);
+    storage.state.afterWrite = () => {
+      storage.state.unreadable = true;
+    };
+    expect(again(one)).toEqual({ kind: 'words_stay', say: 'unchecked' });
+    storage.state.unreadable = false;
+    expect(storage.keys()).toEqual([]);
+    // it is told once that the earlier try is not there, without saying why
+    expect(again(one)).toEqual({ kind: 'words_stay', say: 'missing' });
+    expect(again(one)).toMatchObject({ kind: 'waiting', blocked: false, empties: true });
+    expect(keys(page(storage.tab()))).toHaveLength(1);
+  });
+
+  it('another finding of the job appeared, and one read failed: no Save empties the form unless the words are kept', () => {
+    const told = new Set<string>();
+    const elsewhere = testDevice();
+    keep(page(elsewhere), 'Other words.');
+    for (let at = 1; at < 60; at += 1) {
+      const base = testDevice();
+      let reads = 0;
+      const failing = <T>(value: () => T): T => {
+        reads += 1;
+        if (reads === at) throw new Error('SecurityError');
+        return value();
+      };
+      const storage: TestDevice = {
+        ...base,
+        get length() {
+          return failing(() => base.length);
+        },
+        getItem: (name) => failing(() => base.getItem(name)),
+      };
+      const one = page(storage);
+      const theirs = base.tab();
+      const other = page(theirs);
+      base.state.afterWrite = () => {
+        // theirs was written in the same moment, before either page saw the other
+        for (const name of elsewhere.keys()) theirs.setItem(name, elsewhere.getItem(name) ?? '');
+      };
+      again(one);
+      // the other one is finished in its own tab
+      for (const key of keys(other)) other.queue.remove(key, A);
+      for (let tap = 0; tap < 3; tap += 1) {
+        const shown = again(one);
+        told.add(shown.kind === 'words_stay' ? shown.say : shown.kind);
+        if (shown.kind !== 'waiting' || !shown.empties) continue;
+        expect(base.text()).toContain('A worn valve.');
+        break;
+      }
+      expect(base.text(), `read ${String(at)}`).toContain('A worn valve.');
+    }
+    expect(told).toContain('waiting');
+  });
+
+  it('there is no room for the second name: that is said, and nothing is left', () => {
+    const storage = testDevice();
+    const one = page(storage);
+    storage.state.afterWrite = () => {
+      storage.state.full = true;
+    };
+    expect(again(one)).toEqual({ kind: 'words_stay', say: 'full' });
+    expect(storage.keys()).toEqual([]);
+  });
+
+  it('sent in another tab meanwhile: that it is not there is told before a second key is made', async () => {
+    const storage = testDevice();
+    const one = page(storage);
+    storage.state.afterWrite = () => {
+      storage.state.unreadable = true;
+      storage.state.refusesWrites = true;
+    };
+    again(one);
+    storage.state.unreadable = false;
+    storage.state.refusesWrites = false;
+    const other = page(storage.tab());
+    other.during.send = () => ({ ok: true, status: 201, data: {} }) as never;
+    const [key = ''] = keys(other);
+    await other.replayer.replay([key]);
+    expect(other.sent).toEqual([key]);
+    expect(again(one)).toEqual({ kind: 'words_stay', say: 'missing' });
+    expect(keys(one)).toEqual([]);
+  });
+});
+
+describe('"Forget it" that the device did not confirm', () => {
+  const refused = () => {
+    const storage = testDevice();
+    const one = page(storage);
+    const key = keep(one);
+    storage.state.refusesWrites = true;
+    expect(one.queue.forget(key, A)).toBe(false);
+    return { storage, one, key };
+  };
+
+  it('is not followed by this page’s own round; "Send now" takes the wish back', async () => {
+    const { storage, one, key } = refused();
+    storage.state.refusesWrites = false;
+    await one.replayer.replay();
+    expect([one.sent, one.queue.standing(A, key)]).toEqual([[], 'suspended']);
+    await one.replayer.replay([key]);
+    expect(new Set(one.sent)).toEqual(new Set([key]));
+    expect(one.queue.standing(A, key)).toBe('stored');
+  });
+
+  it('a page opened afterwards does not know of it, and its round sends the finding (the plan, 10.6)', async () => {
+    const { storage, key } = refused();
+    storage.state.refusesWrites = false;
+    const later = page(storage.tab());
+    await later.replayer.replay();
+    expect(new Set(later.sent)).toEqual(new Set([key]));
+  });
+
+  it('ends when another tab forgets it: nothing is shown as kept any more', () => {
+    const { storage, one, key } = refused();
+    expect(page(storage.tab()).queue.forget(key, A)).toBe(true);
+    expect([keys(one), one.queue.standing(A, key)]).toEqual([[], 'gone']);
   });
 });
 
@@ -235,9 +364,16 @@ describe('the update hold', () => {
     const fresh = page(storage);
     expect(fresh.queue.hasAny()).toBe(true);
     const held: boolean[] = [];
+    const unread: (boolean | undefined)[] = [];
     const looks: (() => void)[] = [];
     const stop = connectPendingHold(
-      { setPending: (pending) => void held.push(pending), setWordsHeld: () => undefined },
+      {
+        setPending: (pending, unknown) => {
+          held.push(pending);
+          unread.push(unknown);
+        },
+        setWordsHeld: () => undefined,
+      },
       fresh.queue,
       fresh.gate,
       (look: () => void) => {
@@ -245,7 +381,7 @@ describe('the update hold', () => {
         return () => undefined;
       },
     );
-    expect(held).toEqual([true]);
+    expect([held, unread]).toEqual([[true], [true]]);
     storage.state.unreadable = false;
     storage.state.refusesWrites = false;
     expect(page(storage.tab()).queue.forget(key, A)).toBe(true);

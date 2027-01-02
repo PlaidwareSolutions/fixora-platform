@@ -8,7 +8,7 @@ import {
   clearFindingIntents,
   createFindingIntentStore,
 } from './finding-intents';
-import { keptSend, maySend, namesIn } from './kept-sends';
+import { keptSend, maySend, namesIn, refusedForget } from './kept-sends';
 import { OFFLINE_QUEUE_STORAGE_KEY, createOfflineQueue } from './offline-queue';
 import { createReplayer } from './offline-replay';
 import { type OwnerRefusal, ownerAllows, runBound } from './owner';
@@ -139,6 +139,21 @@ describe('the four states and what each allows', () => {
     kept.gone(false);
     kept.gone(true);
     expect(said).toEqual(['unchecked', 'unconfirmed', 'elsewhere', 'elsewhere']);
+  });
+});
+
+describe('what is said after a "Forget it" that was not confirmed', () => {
+  it('"still kept" only while that is known; otherwise that it could not be checked', () => {
+    expect((['stored', 'suspended', 'provisional'] as const).map(refusedForget)).toEqual([
+      'kept',
+      'kept',
+      'kept',
+    ]);
+    expect((['unsure', 'missing', 'gone'] as const).map(refusedForget)).toEqual([
+      'not_seen',
+      'not_seen',
+      'not_seen',
+    ]);
   });
 });
 

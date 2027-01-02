@@ -59,7 +59,7 @@ import { whenHere } from '../lib/time';
 import { isExpiredAnswer } from '../lib/use-load';
 import { type Confirming, confirmedBody, reviewDraft, stillNamed } from '../lib/confirm-state';
 import { NotForRelease, PriceFields, PriceLines, VersionPrice } from './price-fields';
-import { keptSend } from '../lib/kept-sends';
+import { keptSend, refusedForget } from '../lib/kept-sends';
 import { stillStored, storedOutcome } from '../lib/shown-send';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
@@ -1652,7 +1652,7 @@ export function ScopeChangeScreen({ requestId }: { readonly requestId: string })
       }
       if (!store.forget(requestId, mine.idempotencyKey, mine.ownerId)) {
         // the device refused the removal, or cannot say: the send is still kept, and the page says so
-        showStored(store.canRead() ? 'kept' : 'unchecked');
+        showStored(refusedForget(store.standing(mine.ownerId, mine.idempotencyKey)));
         return;
       }
       if (mine.action === 'request' && draft.text.trim() === '') {

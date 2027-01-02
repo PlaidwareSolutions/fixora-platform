@@ -134,7 +134,14 @@ describe('the Sync Center view (FIX-TECH-017)', () => {
     const out = render({ snapshot, stands: () => 'provisional' });
     expect(out).toContain('data-testid="sync-waiting-by-tap"');
     expect(out).toContain('the app does not send it by itself');
-    expect(render({ snapshot })).not.toContain('sync-waiting-by-tap');
+    expect(out).toContain('One that says so below goes only when you press Send now.');
+    const plain = render({ snapshot });
+    expect(plain).not.toContain('sync-waiting-by-tap');
+    expect(plain).not.toContain('One that says so below');
+    const pageOnly = render({ snapshot, stands: () => 'memory' });
+    expect(pageOnly).toContain('kept on this page only');
+    expect(pageOnly).not.toContain('kept on this device at');
+    expect(render({ snapshot, stands: () => 'suspended' })).toContain('may still send it');
   });
 
   it('Send now refused offline says nothing was sent', () => {

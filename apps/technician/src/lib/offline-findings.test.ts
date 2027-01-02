@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import type { FindingIntent } from './finding-intents';
-import { draftOfQueued, routeAccept, routeSave, shownAfterReplay } from './offline-findings';
+import {
+  draftOfQueued,
+  routeAccept,
+  routeSave,
+  shownAfterReplay,
+  shownAfterSave,
+} from './offline-findings';
+import type { Standing } from './kept-sends';
 import type { OfflineOperation } from './offline-queue';
 import type { ReplayResult } from './offline-replay';
 
@@ -122,5 +129,38 @@ describe('M16, MINOR-1: what goes back into the form after a replay', () => {
     expect(shownAfterReplay(result('RETRYABLE_FAILURE', { kind: 'not_delivered' }), EMPTY)).toEqual(
       { kind: 'queued', lastTry: 'not_delivered' },
     );
+  });
+});
+
+describe('after a Save offline', () => {
+  const queued = (sure: boolean) => ({ kind: 'queued' as const, operation, sure });
+
+  it('the form is emptied only for words that are known to be kept', () => {
+    const empties = (
+      sure: boolean,
+      stands: Standing,
+    ) => {
+      const shown = shownAfterSave(queued(sure), () => stands);
+      return shown.kind === 'waiting' && shown.empties;
+    };
+    expect([empties(true, 'stored'), empties(true, 'memory')]).toEqual([true, true]);
+    for (const stands of ['provisional', 'suspended', 'unsure', 'missing', 'gone'] as const)
+      expect(empties(true, stands), stands).toBe(false);
+    for (const stands of ['stored', 'provisional', 'unsure', 'missing', 'gone'] as const)
+      expect(empties(false, stands), stands).toBe(false);
+  });
+
+  it('what is not known is said, whatever the cause', () => {
+    const say = (stands: 'missing' | 'gone') => shownAfterSave(queued(false), () => stands);
+    expect(say('missing')).toEqual({ kind: 'words_stay', say: 'missing' });
+    expect(say('gone')).toEqual({ kind: 'words_stay', say: 'missing' });
+    expect(shownAfterSave({ kind: 'unreadable' }, () => 'gone')).toEqual({
+      kind: 'words_stay',
+      say: 'unchecked',
+    });
+    expect(shownAfterSave({ kind: 'unreadable', full: true }, () => 'gone')).toEqual({
+      kind: 'words_stay',
+      say: 'full',
+    });
   });
 });
