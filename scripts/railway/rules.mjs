@@ -1214,6 +1214,35 @@ function checkCrossField(service, variables) {
   return findings;
 }
 
+const PRODUCTION_SOURCE_KEYS = Object.freeze(['repo', 'rootDirectory', 'branch', 'checkSuites']);
+
+/**
+ * What in a Production service's `source` makes Railway deploy by itself, or cannot be known not to
+ * (G-DEP-008-3): a branch it follows (the empty text too), the wait for that branch's checks unless it
+ * is off, and any key not known here, by name. `null` or an absent source is "not connected". `image`
+ * says that the service runs an image, as a database does. Empty when it deploys only what a person
+ * names.
+ */
+export function automaticDeploySettings(source, { image = false } = {}) {
+  if (source === undefined || source === null) return [];
+  if (typeof source !== 'object' || Array.isArray(source)) return ['source cannot be read'];
+  const problems = [];
+  if (source.branch !== undefined && source.branch !== null) problems.push('source.branch is set');
+  if (![undefined, null, false].includes(source.checkSuites)) {
+    problems.push('source.checkSuites is set');
+  }
+  for (const key of Object.keys(source)) {
+    if (!PRODUCTION_SOURCE_KEYS.includes(key) && !(image && key === 'image')) {
+      problems.push(`source.${key} is not known to be harmless`);
+    }
+  }
+  return problems;
+}
+
+/** The words of a Production source finding, the same in the file and on the live project. */
+export const followsNoBranch = (problem) =>
+  `${problem}: Production follows no branch, a release deploys the approved commit by name (FIX-DEP-008 D-1, G-DEP-008-3)`;
+
 /** The rules of one code service, in manifest shape (the live state is normalised to it). */
 function checkCodeService(service, context) {
   const findings = [];
@@ -1234,10 +1263,16 @@ function checkCodeService(service, context) {
   if (typeof source.repo !== 'string' || !/^[\w.-]+\/[\w.-]+$/.test(source.repo)) {
     fail('RAILWAY_SOURCE', 'source.repo is not an owner/repository name');
   }
-  if (typeof source.branch !== 'string' || source.branch === '') {
-    fail('RAILWAY_SOURCE', 'source.branch is not set');
+  if (context.environment === PRODUCTION) {
+    for (const problem of automaticDeploySettings(source)) {
+      fail('RAILWAY_SOURCE', followsNoBranch(problem));
+    }
+  } else {
+    if (typeof source.branch !== 'string' || source.branch === '') {
+      fail('RAILWAY_SOURCE', 'source.branch is not set');
+    }
+    if (source.checkSuites !== true) fail('RAILWAY_SOURCE', 'source.checkSuites is not true');
   }
-  if (source.checkSuites !== true) fail('RAILWAY_SOURCE', 'source.checkSuites is not true');
   if (source.rootDirectory !== undefined && source.rootDirectory !== null) {
     if (source.rootDirectory !== '/' && source.rootDirectory !== '') {
       fail('RAILWAY_SOURCE', 'source.rootDirectory is not the repository root (D6)');

@@ -81,7 +81,10 @@ import { parseArgs } from 'node:util';
 
 import {
   LIMIT_SETTINGS,
+  PRODUCTION,
   RAILWAY_ENVIRONMENTS,
+  automaticDeploySettings,
+  followsNoBranch,
   productionUnset,
   SEALED_SELECTORS,
   STORAGE_SEALED_NAMES,
@@ -620,7 +623,12 @@ export function readLive(runner, ids, { ingress = true } = {}) {
       tcpProxies: networkingCount(settings?.networking?.tcpProxies) + listed.tcpProxies,
     });
   }
-  return { services: byName, names: services.map((service) => service.name) };
+  return {
+    services: byName,
+    names: services.map((service) => service.name),
+    list: services,
+    config,
+  };
 }
 
 /** The resource ceilings Railway holds, in the manifest's `limits` shape (absent: `undefined`). */
@@ -707,7 +715,7 @@ export function normaliseLive(entry, desired) {
  * The differences the per-service rules do not pin exactly: the resource ceilings (every service),
  * then values, the branch and retries (code services).
  */
-function drift(live, desired) {
+function drift(live, desired, production) {
   const findings = [];
   const fail = (message) =>
     findings.push({ code: 'RAILWAY_DRIFT', service: desired.name, message });
@@ -720,7 +728,10 @@ function drift(live, desired) {
   }
   if (desired.template !== undefined) return findings;
   for (const path of ['source.repo', 'source.branch', 'deploy.restartPolicyMaxRetries']) {
-    if (getPath(live, path) !== getPath(desired, path)) fail(`${path} differs from the manifest`);
+    const [now, wanted] = [getPath(live, path), getPath(desired, path)];
+    // Production's file names no branch, and Railway may answer `null` or leave it out (G-DEP-008-3)
+    if (production && path === 'source.branch' && (now ?? null) === (wanted ?? null)) continue;
+    if (now !== wanted) fail(`${path} differs from the manifest`);
   }
   for (const [key, value] of Object.entries(desired.variables)) {
     if (!Object.hasOwn(live.variables, key)) fail(`variable ${key} is missing`);
@@ -792,11 +803,12 @@ export function sealFirstRefusals(live, manifest) {
 export function verifyLive(live, manifest, context) {
   const scoped = { ...context, environment: manifest.environment.name };
   const findings = checkServiceSet(live.names, scoped);
+  const production = manifest.environment.name === PRODUCTION;
   for (const desired of manifest.services) {
     const entry = live.services.get(desired.name);
     if (entry === undefined) continue;
     const normalised = normaliseLive(entry, desired);
-    findings.push(...checkService(normalised, scoped), ...drift(normalised, desired));
+    findings.push(...checkService(normalised, scoped), ...drift(normalised, desired, production));
   }
   for (const name of live.names) {
     if (!scoped.declared.has(name)) {
@@ -805,6 +817,12 @@ export function verifyLive(live, manifest, context) {
         service: name,
         message: 'is not in the manifest',
       });
+    }
+  }
+  // the whole live answer, where `checkService` sees only the settings the manifest knows
+  for (const { service, message } of selfDeploying(live, manifest)) {
+    if (!findings.some((item) => item.service === service && item.message === message)) {
+      findings.push({ code: 'RAILWAY_SOURCE', service, message });
     }
   }
   return findings;
@@ -962,7 +980,81 @@ function settingActions(live, ids, manifest) {
     );
 }
 
+/**
+ * Every live Production service that Railway would deploy by itself, or whose answer does not show
+ * that it would not (G-DEP-008-3), as `{ service, message }`: the eight code services, the databases,
+ * any other service, and one that only the configuration names (the list was read only in part). An answer that cannot be read is a
+ * problem, never "nothing found". Empty for any other environment, whose services follow `main` by
+ * design (FIX-DEP-007 D1).
+ */
+function selfDeploying(live, manifest) {
+  if (manifest.environment.name !== PRODUCTION) return [];
+  // a new, empty project: no service in the list, and none in the configuration
+  if (isObject(live.config) && (live.config.services ?? null) === null && live.list.length === 0) {
+    return [];
+  }
+  if (!isObject(live.config) || !isObject(live.config.services)) {
+    return [{ service: 'environment', message: 'its configuration cannot be read (G-DEP-008-3)' }];
+  }
+  const settingsOf = live.config.services;
+  const code = new Set(
+    manifest.services.filter(({ template }) => template === undefined).map(({ name }) => name),
+  );
+  const listed = new Set(live.list.map(({ id }) => id));
+  const unlisted = Object.keys(settingsOf)
+    .filter((id) => !listed.has(id))
+    .map((id) => ({
+      service: id,
+      message: 'is in the configuration and not in the service list (G-DEP-008-3)',
+    }));
+  return [
+    ...live.list.flatMap(({ id, name }) => {
+      const settings = settingsOf[id];
+      if (!isObject(settings)) {
+        return [{ service: name, message: 'its settings cannot be read (G-DEP-008-3)' }];
+      }
+      return automaticDeploySettings(settings.source, { image: !code.has(name) }).map(
+        (problem) => ({ service: name, message: followsNoBranch(problem) }),
+      );
+    }),
+    ...unlisted,
+  ];
+}
+
+/** Stops `apply` on a Production service that may deploy by itself; `after` says what was written. */
+function refuseSelfDeploying(live, manifest, after) {
+  const problems = selfDeploying(live, manifest);
+  if (problems.length === 0) return;
+  throw new Refusal(
+    `${problems.map(({ service, message }) => `${service}: ${message}`).join('; ')}. ${SELF_DEPLOYING}; ${after}`,
+    1,
+  );
+}
+
+/**
+ * The code services of Production for which Railway shows no repository, or another one. `apply` never connects one:
+ * `railway service source connect` also creates a deployment trigger (its own help says so), and a
+ * trigger would release without the owner's approval (G-DEP-008-3). A person does it with
+ * FIX-DEP-003 Part 2, on the real project.
+ */
+function sourcesByHand(live, manifest) {
+  if (manifest.environment.name !== PRODUCTION) return [];
+  return manifest.services
+    .filter((service) => service.template === undefined)
+    .filter(
+      (service) =>
+        getPath(live.services.get(service.name)?.settings, 'source.repo') !== service.source.repo,
+    )
+    .map(({ name }) => name);
+}
+
+const BY_HAND =
+  'Railway shows no source: in Production apply connects none, because connecting lets Railway deploy by itself; a person first looks in the dashboard whether one is connected, and only if not connects it without a branch trigger, the workers after fixora-api (FIX-DEP-003 Part 2, G-DEP-008-3)';
+const SELF_DEPLOYING =
+  'A commit could reach Production without the approval: a person disconnects the source (railway service source disconnect --service <name>) or reads what Railway answered, then runs apply again';
+
 function sourceActions(live, ids, manifest) {
+  if (manifest.environment.name === PRODUCTION) return [];
   const actions = [];
   for (const service of manifest.services.filter((entry) => entry.template === undefined)) {
     const settings = live.services.get(service.name)?.settings;
@@ -1088,7 +1180,8 @@ function domainActions(runner, ids, manifest, context, live) {
     .filter((args) => args !== undefined);
 }
 
-function planMode(runner, live, ids, manifest, context, out) {
+/** Exported for the tests: `main` refuses Production before it gets here (FIX-DEP-003 H-4). */
+export function planMode(runner, live, ids, manifest, context, out) {
   const lines = [
     ...createActions(live, manifest).map((args) => displayArgs(args).join(' ')),
     ...settingActions(live, ids, manifest).map(displayEdit),
@@ -1103,7 +1196,15 @@ function planMode(runner, live, ids, manifest, context, out) {
     for (const step of action.steps) lines.push(`${displayStep(step)}${note}`);
   }
   for (const line of lines) out(`${TAG} PLAN ${line}`);
+  const following = selfDeploying(live, manifest);
+  for (const { service, message } of following) out(`${TAG} FAIL ${service}: ${message}`);
+  const byHand = sourcesByHand(live, manifest);
+  if (byHand.length > 0) out(`${TAG} NOTE ${byHand.join(', ')}: ${BY_HAND}`);
   out(`${TAG} plan: ${String(lines.length)} call(s)`);
+  if (following.length > 0) {
+    out(`${TAG} ${SELF_DEPLOYING}; apply would stop before its first write`);
+    return 1;
+  }
   return 0;
 }
 
@@ -1176,10 +1277,14 @@ function apiHealthy(runner, ids) {
   return list.some((deployment) => deployment?.status === 'SUCCESS');
 }
 
-function applyMode(runner, ids, manifest, context, out) {
+/** Exported for the tests, as `planMode`. */
+export function applyMode(runner, ids, manifest, context, out) {
   // Domains and TCP proxies are read once, before the sources: no other step depends on them.
   const reread = () => readLive(runner, ids, { ingress: false });
   let live = reread();
+
+  // G-DEP-008-3: nothing is written to Production while a commit could reach it by itself
+  refuseSelfDeploying(live, manifest, 'nothing was changed');
 
   // FIX-DIAG-009 D-15 (review M5): the switch is written `on` only once the owner's sealed R2
   // credentials are live; every other change applies as usual
@@ -1287,11 +1392,14 @@ function applyMode(runner, ids, manifest, context, out) {
   }
 
   live = reread();
+  // G-DEP-008-3: once more on the last read; what was written above stays
+  refuseSelfDeploying(live, manifest, 'this run may already have written settings');
   const sources = sourceActions(live, ids, manifest);
   const connects = sources.some((action) =>
     action.steps.some((step) => step.args[0] === 'service' && step.args[2] === 'connect'),
   );
-  if (connects) {
+  const byHand = sourcesByHand(live, manifest);
+  if (connects || byHand.length > 0) {
     // D3: no source is connected (no migration runs, no worker starts) while anything undeclared is
     // public. The one read of every service's domains and TCP proxies in apply; a bound custom
     // domain (FIX-DEP-004 D8) is declared.
@@ -1312,6 +1420,10 @@ function applyMode(runner, ids, manifest, context, out) {
         1,
       );
     }
+  }
+  if (byHand.length > 0) {
+    out(`${TAG} INCOMPLETE ${byHand.join(', ')}: ${BY_HAND}`);
+    return 1;
   }
   let healthy;
   const pending = [];

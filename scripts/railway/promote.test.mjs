@@ -130,6 +130,13 @@ describe('promote.mjs check (FIX-DEP-008 D-1, AC-1)', () => {
     assert.match(w.text(), /1\. approval: .* merged by the owner in #700/);
     assert.match(w.text(), /DATABASE_MIGRATION_URL/);
     assert.match(w.text(), /redeploy b{40}/);
+    // G-DEP-008-3: the live project is read before the release, never after it only
+    const verify = w
+      .text()
+      .search(
+        /\d\. verify: node scripts\/railway\/apply\.mjs verify --environment production; it must pass/,
+      );
+    assert.ok(verify > 0 && verify < w.text().search(/\d\. release: /));
     for (const args of w.calls) assert.ok(args[0] === 'auth' || args[2] === 'GET');
   });
 

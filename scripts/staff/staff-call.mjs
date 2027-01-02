@@ -52,9 +52,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, chmodSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+
+import { closeQuietly, openTerminal } from './terminal.mjs';
 
 export const ENVIRONMENTS = Object.freeze(['development', 'staging']);
 export const TOKEN_VARIABLE = 'FIXORA_STAFF_SESSION';
@@ -406,7 +407,7 @@ export function defaultAuditFile(environment, home = homedir()) {
   return join(home, '.local/state/fixora-staff', `audit-${environment}.jsonl`);
 }
 
-function appendAudit(file, record) {
+export function appendAudit(file, record) {
   // private when this script creates the folder; an existing folder keeps its own permissions
   const created = mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   if (created !== undefined) chmodSync(dirname(file), 0o700);
@@ -601,59 +602,14 @@ export async function runCall(options, deps) {
   return answer.ok && recorded ? 0 : 1;
 }
 
-function promptHidden(question) {
-  return new Promise((done, fail) => {
-    const { stdin, stderr } = process;
-    if (!stdin.isTTY) {
-      fail(
-        new StaffCallError(
-          'STAFF_SESSION_MISSING',
-          `set ${TOKEN_VARIABLE} or run in a terminal to type the session at the hidden prompt`,
-        ),
-      );
-      return;
-    }
-    stderr.write(question);
-    stdin.setRawMode(true);
-    stdin.resume();
-    stdin.setEncoding('utf8');
-    let value = '';
-    const finish = (error) => {
-      stdin.setRawMode(false);
-      stdin.removeListener('data', onData);
-      stdin.pause();
-      // anything pasted after the first line is dropped, so it can never answer the confirmation
-      while (stdin.read() !== null);
-      stderr.write('\n');
-      if (error) fail(error);
-      else done(value);
-    };
-    function onData(chunk) {
-      for (const char of chunk) {
-        if (char === '\r' || char === '\n') return finish();
-        if (char === '\u0003') return finish(new StaffCallError('STAFF_USAGE', 'interrupted'));
-        if (char === '\u007f' || char === '\b') value = value.slice(0, -1);
-        else value += char;
-      }
-      return undefined;
-    }
-    stdin.on('data', onData);
-  });
-}
-
-function confirmOnTerminal() {
-  return new Promise((done) => {
-    if (!process.stdin.isTTY) {
-      done(false);
-      return;
-    }
-    const reader = createInterface({ input: process.stdin, output: process.stderr });
-    reader.question('Type yes to send this as the actor above: ', (answer) => {
-      reader.close();
-      done(answer.trim() === 'yes');
-    });
-  });
-}
+const TERMINAL_ERRORS = Object.freeze({
+  usage: () =>
+    new StaffCallError(
+      'STAFF_SESSION_MISSING',
+      `set ${TOKEN_VARIABLE} or run in a terminal to type the session at the hidden prompt`,
+    ),
+  interrupted: () => new StaffCallError('STAFF_USAGE', 'interrupted; the call was not sent'),
+});
 
 const USAGE = [
   'Usage: node scripts/staff/staff-call.mjs list',
@@ -667,6 +623,12 @@ const USAGE = [
 
 export async function main(argv, env = process.env) {
   const print = (line) => process.stdout.write(`${line}\n`);
+  // one terminal for both questions; Control C outside them stays the signal it is without it
+  let terminal;
+  const atTerminal = () =>
+    (terminal ??= openTerminal(process.stdin, process.stderr, TERMINAL_ERRORS, () =>
+      process.kill(process.pid, 'SIGINT'),
+    ));
   try {
     const { values, positionals } = parseArgs({
       args: argv,
@@ -730,6 +692,9 @@ export async function main(argv, env = process.env) {
         return refuse('STAFF_USAGE', 'cannot read --body-file');
       }
     }
+    const typedSession = env[TOKEN_VARIABLE] === undefined || env[TOKEN_VARIABLE] === '';
+    // the echo is off before anything is printed, so a session pasted early is not shown
+    if (typedSession && values['dry-run'] !== true && process.stdin.isTTY) atTerminal();
     const auditFile = values['audit-file'] ?? defaultAuditFile(values.environment);
     return await runCall(
       {
@@ -752,11 +717,13 @@ export async function main(argv, env = process.env) {
         sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
         print,
         audit: (record) => appendAudit(auditFile, record),
-        confirm: confirmOnTerminal,
-        readToken: () =>
-          env[TOKEN_VARIABLE] === undefined || env[TOKEN_VARIABLE] === ''
-            ? promptHidden('Staff session (hidden): ')
-            : Promise.resolve(env[TOKEN_VARIABLE]),
+        confirm: async () =>
+          process.stdin.isTTY === true &&
+          (
+            await atTerminal().ask('Type yes to send this as the actor above', { fresh: true })
+          ).trim() === 'yes',
+        readToken: async () =>
+          typedSession ? atTerminal().ask('Staff session', { hidden: true }) : env[TOKEN_VARIABLE],
       },
     );
   } catch (error) {
@@ -772,6 +739,8 @@ export async function main(argv, env = process.env) {
         : 'staff-call ERROR unexpected failure\n',
     );
     return 2;
+  } finally {
+    closeQuietly(terminal);
   }
 }
 

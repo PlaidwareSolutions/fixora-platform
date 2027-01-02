@@ -1,6 +1,6 @@
 # FIX-VS-013 - Label reading and voice input end-to-end
 
-**Status:** READY
+**Status:** IN PROGRESS (Part 1, the label half only, in CI with a scripted label reader; the voice half waits for its dependencies and Part 2 for Staging; plan `docs/implementation/FIX-VS-013-plan.md`)
 **Wave:** 12 - Low-Typing Input (label reading and voice)
 **Sequence:** 09 of 09 (`docs/execution/wave-12/execution-sequence.md`)
 **Priority:** P1

@@ -139,8 +139,11 @@ function step(setup: PayeeSetupResponse, form: FormProps): ReactNode {
       return (
         <p>
           An open item about this company’s account comes first. Settle it on the{' '}
-          <Link href="/ops/payments">payments page</Link>, under “Company accounts that need a
-          person”. No setup can be started and no address made before that.
+          <Link className="in-text" href="/ops/payments">
+            payments page
+          </Link>
+          , under “Company accounts that need a person”. No setup can be started and no address made
+          before that.
         </p>
       );
     case 'NOT_AVAILABLE':
