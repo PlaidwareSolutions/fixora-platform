@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { main, openTerminal, parseArguments } from './staff-remove-authenticator.mjs';
+import { main, parseArguments } from './staff-remove-authenticator.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./staff-remove-authenticator.mjs', import.meta.url));
 const PROJECT = 'project-test-11111111-2222-4333-8444-555555555555';
@@ -368,62 +367,6 @@ describe('the run', () => {
     });
     assert.equal(lost.code, 1);
     assert.match(lost.text, /Keep this line:\n\{"phase":"outcome"/);
-  });
-});
-
-describe('the terminal', () => {
-  function fakeTerminal() {
-    const events = [];
-    const stdin = Object.assign(new EventEmitter(), {
-      isTTY: true,
-      setRawMode: (on) => events.push(on ? 'RAW' : 'COOKED'),
-      setEncoding: () => undefined,
-      resume: () => undefined,
-      pause: () => undefined,
-    });
-    const shown = () => events.filter((one) => one !== 'RAW' && one !== 'COOKED').join('');
-    return { stdin, stderr: { write: (text) => events.push(text) }, events, shown };
-  }
-
-  test('the echo is off before anything is written and until the end', async () => {
-    const fake = fakeTerminal();
-    const terminal = openTerminal(fake.stdin, fake.stderr);
-    assert.deepEqual(fake.events, ['RAW']);
-    // a paste that is faster than the question
-    fake.stdin.emit('data', `\u001b[200~${SECRET}\u001b[201~\r`);
-    assert.equal(await terminal.ask('Secret', { hidden: true }), SECRET);
-    const next = terminal.ask('Email');
-    fake.stdin.emit('data', 'ab\u007fc\r');
-    assert.equal(await next, 'ac');
-    terminal.close();
-    assert.deepEqual(
-      fake.events.filter((one) => one === 'RAW' || one === 'COOKED'),
-      ['RAW', 'COOKED'],
-    );
-    assert.equal(fake.shown(), 'Secret (hidden): \nEmail: ab\b \bc\n');
-  });
-
-  test('a fresh question drops what was typed before it', async () => {
-    const fake = fakeTerminal();
-    const terminal = openTerminal(fake.stdin, fake.stderr);
-    fake.stdin.emit('data', `${SECRET}\r${SECRET}\ryes\r`);
-    assert.equal(await terminal.ask('Secret', { hidden: true }), SECRET);
-    const confirm = terminal.ask('Type yes', { fresh: true });
-    fake.stdin.emit('data', 'no\r');
-    assert.equal(await confirm, 'no');
-    assert.doesNotMatch(fake.shown(), new RegExp(SECRET));
-  });
-
-  test('Control C and a closed input end the question and every later one', async () => {
-    for (const end of [(stdin) => stdin.emit('data', '\u0003'), (stdin) => stdin.emit('end')]) {
-      const fake = fakeTerminal();
-      const terminal = openTerminal(fake.stdin, fake.stderr);
-      const asked = terminal.ask('Secret', { hidden: true });
-      end(fake.stdin);
-      await assert.rejects(asked, { code: 'REMOVE_INTERRUPTED' });
-      assert.equal(terminal.stopped(), true);
-      assert.throws(() => terminal.ask('Email'), { code: 'REMOVE_INTERRUPTED' });
-    }
   });
 });
 

@@ -21,8 +21,9 @@
  * - The command after `--` must name the environment signed in to, and the child is told which one it
  *   is (FIXORA_STAFF_SESSION_ENVIRONMENT, not a secret): staff-call.mjs refuses another. The helper
  *   cannot tell whether the project id typed is that environment's own; the prompt says so.
- * - It asks for the project id, the project secret (hidden), your work email, the email code
- *   (hidden) and the authenticator code (hidden). Nothing is read from arguments or files, and
+ * - It asks for the project id, the project secret, your work email, the email code and the
+ *   authenticator code, all hidden: the terminal's echo is off from before the first question to the
+ *   last. The project id and the email are shown once they are read. Nothing is read from arguments or files, and
  *   nothing is written: no file, no log line, no audit line of its own (staff-call.mjs keeps the
  *   audit). The secret and the session never appear in an argument, an error or a printed line.
  * - The sign-in is the console's own: the login-only email code, then the authenticator code on that
@@ -38,6 +39,8 @@
 import { spawn } from 'node:child_process';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { closeQuietly, openTerminal } from './terminal.mjs';
 
 export const TOKEN_VARIABLE = 'FIXORA_STAFF_SESSION';
 export const TOKEN_ENVIRONMENT_VARIABLE = 'FIXORA_STAFF_SESSION_ENVIRONMENT';
@@ -183,15 +186,18 @@ export async function signIn({
   stopped = () => false,
   onNotRevoked = () => undefined,
   onMaybeOpen = () => undefined,
+  onEntered = () => undefined,
 }) {
   const goOn = () => {
     if (stopped()) refuse('SIGNIN_INTERRUPTED', 'the sign-in was interrupted');
   };
-  const projectId = checkProjectId(await ask('Stytch TEST project id', false));
+  const projectId = checkProjectId(await ask('Stytch TEST project id', true));
+  onEntered(`Project: ${projectId}`);
   const secret = (await ask('Stytch project secret', true)).trim();
   if (!TOKEN.test(secret)) refuse('SIGNIN_SECRET', 'the project secret is empty or unreadable');
   const context = { fetchImpl, projectId, secret, onCall };
-  const email = checkEmail(await ask('Your staff work email', false));
+  const email = checkEmail(await ask('Your staff work email', true));
+  onEntered(`Signing in as: ${email}`);
 
   // login only: an address the provider does not know creates nothing and sends nothing
   const sent = await call(context, '/v1/otps/email/send', { email, expiration_minutes: 10 });
@@ -285,39 +291,10 @@ export function parseArguments(argv) {
   return { environment, rest: checkChildEnvironment(rest, environment) };
 }
 
-function promptOnTerminal(question, hidden) {
-  return new Promise((done, fail) => {
-    const { stdin, stderr } = process;
-    if (!stdin.isTTY) {
-      fail(new SignInError('SIGNIN_USAGE', 'run this in a terminal: it asks for the codes'));
-      return;
-    }
-    stderr.write(`${question}${hidden ? ' (hidden)' : ''}: `);
-    if (hidden) stdin.setRawMode(true);
-    stdin.resume();
-    stdin.setEncoding('utf8');
-    let value = '';
-    const finish = (error) => {
-      if (hidden) stdin.setRawMode(false);
-      stdin.removeListener('data', onData);
-      stdin.pause();
-      while (stdin.read() !== null);
-      if (hidden) stderr.write('\n');
-      if (error) fail(error);
-      else done(value);
-    };
-    function onData(chunk) {
-      for (const char of chunk) {
-        if (char === '\r' || char === '\n') return finish();
-        if (char === '\u0003') return finish(new SignInError('SIGNIN_USAGE', 'interrupted'));
-        if (char === '\u007f' || char === '\b') value = value.slice(0, -1);
-        else value += char;
-      }
-      return undefined;
-    }
-    stdin.on('data', onData);
-  });
-}
+const TERMINAL_ERRORS = Object.freeze({
+  usage: () => new SignInError('SIGNIN_USAGE', 'run this in a terminal: it asks for the codes'),
+  interrupted: () => new SignInError('SIGNIN_USAGE', 'interrupted'),
+});
 
 const USAGE = [
   'Usage: node scripts/staff/staff-sign-in.mjs --environment <development|staging>',
@@ -327,11 +304,11 @@ const USAGE = [
 ].join('\n');
 
 export async function main(argv, env = process.env, deps = {}) {
-  const ask = deps.ask ?? promptOnTerminal;
   // a closed terminal (SIGHUP) must not stop the revoke
   process.stderr.on('error', () => undefined);
   const print = deps.print ?? ((line) => process.stderr.write(`${line}\n`));
   const root = resolve(join(dirname(fileURLToPath(import.meta.url)), '..', '..'));
+  let terminal;
   let session;
   let endSession;
   let ending = false;
@@ -356,6 +333,13 @@ export async function main(argv, env = process.env, deps = {}) {
   for (const signal of SIGNALS) process.on(signal, onSignal);
   try {
     const { environment, rest } = parseArguments(argv);
+    if (deps.ask === undefined) {
+      // Control C between two questions is the signal it would be without the raw terminal
+      terminal = openTerminal(process.stdin, process.stderr, TERMINAL_ERRORS, () =>
+        process.kill(process.pid, 'SIGINT'),
+      );
+    }
+    const ask = deps.ask ?? ((question, hidden) => terminal.ask(question, { hidden, fresh: true }));
     print(`Signing in to ${environment}: use that environment's own Stytch TEST project.`);
     session = await signIn({
       ask,
@@ -369,7 +353,11 @@ export async function main(argv, env = process.env, deps = {}) {
       stopped: () => ending,
       onNotRevoked: () => print(NOT_REVOKED),
       onMaybeOpen: () => print(MAYBE_OPEN),
+      onEntered: print,
     });
+    // the child takes the terminal
+    terminal?.close();
+    terminal = undefined;
     print(
       rest.length === 0
         ? `Signed in with both factors. ${TOKEN_VARIABLE} is set in this shell only; type exit to end the session at the provider.`
@@ -390,6 +378,7 @@ export async function main(argv, env = process.env, deps = {}) {
     );
     return error instanceof SignInError && error.code === 'SIGNIN_USAGE' ? 2 : 1;
   } finally {
+    closeQuietly(terminal);
     if (session !== undefined) {
       const revoked = await session.revoke();
       print(revoked ? 'The session was revoked at the provider.' : NOT_REVOKED);

@@ -41,6 +41,7 @@ import {
   checkEmail,
   checkProjectId,
 } from './staff-sign-in.mjs';
+import { closeQuietly, openTerminal } from './terminal.mjs';
 
 const TOOL = 'staff-remove-authenticator/1';
 const SECRET = /^[\x21-\x7e]{1,8192}$/;
@@ -70,6 +71,11 @@ export class RemovalError extends Error {
     this.code = code;
   }
 }
+
+export const TERMINAL_ERRORS = Object.freeze({
+  usage: () => new RemovalError('REMOVE_USAGE', 'run this in a terminal: it asks for the secret'),
+  interrupted: () => new RemovalError('REMOVE_INTERRUPTED', 'the run was interrupted'),
+});
 
 const refuse = (code, message) => {
   throw new RemovalError(code, message);
@@ -308,82 +314,6 @@ const known = (error) =>
     ? error
     : new RemovalError('REMOVE_UNEXPECTED', 'the run stopped on an unexpected failure');
 
-/**
- * The terminal for the whole run. Raw mode, so the terminal itself echoes nothing, is on before
- * anything is written and until `close`; this reader shows what may be shown. Input that arrived
- * before a question is kept for it, except for a `fresh` one.
- */
-export function openTerminal(stdin, stderr) {
-  if (!stdin.isTTY) refuse('REMOVE_USAGE', 'run this in a terminal: it asks for the secret');
-  stdin.setRawMode(true);
-  stdin.setEncoding('utf8');
-  let waiting = [];
-  let current;
-  let value = '';
-  let interrupted = false;
-  const settle = (action) => {
-    const asked = current;
-    current = undefined;
-    value = '';
-    stderr.write('\n');
-    action(asked);
-  };
-  const stop = () => {
-    interrupted = true;
-    waiting = [];
-    if (current !== undefined) {
-      settle(({ fail }) => fail(new RemovalError('REMOVE_INTERRUPTED', 'the run was interrupted')));
-    }
-  };
-  const pump = () => {
-    while (current !== undefined && waiting.length > 0) {
-      const key = waiting.shift();
-      if (key === '\r' || key === '\n') {
-        const answer = value;
-        settle(({ done }) => done(answer));
-      } else if (key === '\u007f' || key === '\b') {
-        if (value !== '' && !current.hidden) stderr.write('\b \b');
-        value = value.slice(0, -1);
-      } else if (key >= ' ') {
-        value += key;
-        if (!current.hidden) stderr.write(key);
-      }
-    }
-  };
-  const onData = (chunk) => {
-    // a paste may arrive wrapped in the terminal's own marks
-    const text = chunk.replaceAll('\u001b[200~', '').replaceAll('\u001b[201~', '');
-    if (text.includes('\u0003')) {
-      stop();
-      return;
-    }
-    waiting.push(...text);
-    pump();
-  };
-  stdin.on('data', onData);
-  stdin.on('end', stop);
-  stdin.resume();
-  return {
-    ask(question, { hidden = false, fresh = false } = {}) {
-      if (interrupted) refuse('REMOVE_INTERRUPTED', 'the run was interrupted');
-      if (fresh) waiting = [];
-      stderr.write(`${question}${hidden ? ' (hidden)' : ''}: `);
-      return new Promise((done, fail) => {
-        current = { done, fail, hidden };
-        pump();
-      });
-    },
-    stop,
-    stopped: () => interrupted,
-    close() {
-      stdin.off('data', onData);
-      stdin.off('end', stop);
-      stdin.setRawMode(false);
-      stdin.pause();
-    },
-  };
-}
-
 const SIGNALS = Object.freeze(['SIGINT', 'SIGQUIT', 'SIGTERM', 'SIGHUP']);
 
 export async function main(argv, deps = {}) {
@@ -396,7 +326,7 @@ export async function main(argv, deps = {}) {
   for (const signal of SIGNALS) process.on(signal, onSignal);
   try {
     const environment = parseArguments(argv);
-    terminal = deps.terminal ?? openTerminal(stdin, stderr);
+    terminal = deps.terminal ?? openTerminal(stdin, stderr, TERMINAL_ERRORS);
     return await removeAuthenticator(environment, {
       ask: terminal.ask,
       stopped: terminal.stopped,
@@ -419,11 +349,7 @@ export async function main(argv, deps = {}) {
     print('Nothing was changed.');
     return 1;
   } finally {
-    try {
-      terminal?.close();
-    } catch {
-      // the terminal is gone: there is no echo to turn on again
-    }
+    closeQuietly(terminal);
     for (const signal of SIGNALS) process.off(signal, onSignal);
   }
 }
