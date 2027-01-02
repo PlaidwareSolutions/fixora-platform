@@ -10,12 +10,16 @@ import { RECORD_WORDS } from './words';
  */
 export type RecordNotice =
   | { readonly kind: 'result'; readonly result: RecordResult; readonly correction: boolean }
-  | { readonly kind: 'confirm_closed' }
+  /** `unclear`: it was sent before and not answered, so "nothing was sent" is not true. */
+  | { readonly kind: 'confirm_closed'; readonly unclear: boolean; readonly correction: boolean }
   | undefined;
 
 export function noticeWords(notice: RecordNotice, since: ReadSince = 'landed'): string {
   if (notice === undefined) return '';
-  if (notice.kind === 'confirm_closed') return RECORD_WORDS.confirmClosed;
+  if (notice.kind === 'confirm_closed') {
+    if (notice.unclear) return RECORD_WORDS.confirmClosedUnclear;
+    return notice.correction ? RECORD_WORDS.correctionClosed : RECORD_WORDS.confirmClosed;
+  }
   const { result } = notice;
   switch (result.kind) {
     case 'recorded':
