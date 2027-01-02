@@ -37,6 +37,8 @@ const UPLOAD_FAILURES = [
   'consent_required',
   'safety_denied',
   'limit',
+  'too_large',
+  'type_refused',
   'not_editable',
   'offline',
   'unavailable',

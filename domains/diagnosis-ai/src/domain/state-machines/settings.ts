@@ -158,9 +158,34 @@ export function evidenceReturnAllowed(returnsSoFar: number, settings: DiagnosisS
 export interface MediaLimits {
   /** Lower-case `type/subtype` values a purpose may carry. */
   readonly allowedContentTypes: readonly string[];
+  /** The largest single object, and the most that all videos of one case hold together (OD-W2-02 names one value). */
   readonly maxSizeBytes: number;
+  /**
+   * The largest photo that may be added; absent: a photo has the general limit only. It is asked when the photo is
+   * added, not when it is processed: one that was accepted before is in a case where nobody can replace it.
+   */
+  readonly maxPhotoSizeBytes?: number;
   readonly maxAssetsPerCase: number;
   readonly maxDurationSeconds: number | null;
+}
+
+/** The largest object of this media type (OD-W2-02). */
+export const maxSizeOf = (limits: MediaLimits, contentType: string): number =>
+  contentType.startsWith('image/')
+    ? (limits.maxPhotoSizeBytes ?? limits.maxSizeBytes)
+    : limits.maxSizeBytes;
+
+/** Whether the case has room for one more video of this size. An upload that was asked for holds its room. */
+export function hasRoomForVideo(
+  limits: MediaLimits,
+  /** The uploads that count: those the household sent, without the rejected ones. */
+  held: readonly { readonly contentType: string; readonly sizeBytes: number }[],
+  sizeBytes: number,
+): boolean {
+  const used = held
+    .filter(({ contentType }) => contentType.startsWith('video/'))
+    .reduce((total, asset) => total + asset.sizeBytes, 0);
+  return used + sizeBytes <= limits.maxSizeBytes;
 }
 
 /** The governed values a composition hands the application: the settings and the media limits. */
@@ -255,15 +280,26 @@ export function assertMediaLimits(limits: MediaLimits | null, operation: string)
   ) {
     throw new TypeError(`${operation}: maxDurationSeconds must be null or a positive integer`);
   }
+  const photo = limits.maxPhotoSizeBytes;
+  if (
+    photo !== undefined &&
+    (!Number.isSafeInteger(photo) || photo < 1 || photo > limits.maxSizeBytes)
+  ) {
+    throw new TypeError(
+      `${operation}: maxPhotoSizeBytes must be a positive integer, at most maxSizeBytes`,
+    );
+  }
 }
 
-/** The configured values of the media limits, as a deployable reads them (all four or none). */
+/** The configured values of the media limits, as a deployable reads them (the first four together or none). */
 export interface MediaLimitValues {
   /** Comma-separated lower-case `type/subtype` values. */
   readonly allowedContentTypes: string | undefined;
   readonly maxSizeBytes: number | undefined;
   readonly maxAssetsPerCase: number | undefined;
   readonly maxDurationSeconds: number | undefined;
+  /** Optional, and only beside the others: a release that does not have it yet starts as before. */
+  readonly maxPhotoSizeBytes?: number | undefined;
 }
 
 /**
@@ -274,11 +310,13 @@ export interface MediaLimitValues {
  */
 export function mediaLimitsFromValues(values: MediaLimitValues): MediaLimits | null {
   const { allowedContentTypes, maxSizeBytes, maxAssetsPerCase, maxDurationSeconds } = values;
+  const { maxPhotoSizeBytes } = values;
   if (
     allowedContentTypes === undefined &&
     maxSizeBytes === undefined &&
     maxAssetsPerCase === undefined &&
-    maxDurationSeconds === undefined
+    maxDurationSeconds === undefined &&
+    maxPhotoSizeBytes === undefined
   ) {
     return null;
   }
@@ -289,7 +327,7 @@ export function mediaLimitsFromValues(values: MediaLimitValues): MediaLimits | n
     maxDurationSeconds === undefined
   ) {
     throw new TypeError(
-      'mediaLimitsFromValues: allowedContentTypes, maxSizeBytes, maxAssetsPerCase and maxDurationSeconds are set together or not at all',
+      'mediaLimitsFromValues: allowedContentTypes, maxSizeBytes, maxAssetsPerCase and maxDurationSeconds are set together or not at all, and maxPhotoSizeBytes only beside them',
     );
   }
   const types = allowedContentTypes.split(',').map((type) => type.trim());
@@ -301,6 +339,7 @@ export function mediaLimitsFromValues(values: MediaLimitValues): MediaLimits | n
     maxSizeBytes,
     maxAssetsPerCase,
     maxDurationSeconds,
+    ...(maxPhotoSizeBytes === undefined ? {} : { maxPhotoSizeBytes }),
   });
   assertMediaLimits(limits, 'mediaLimitsFromValues');
   return limits;

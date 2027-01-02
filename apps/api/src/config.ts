@@ -102,6 +102,14 @@ export const apiSection = defineSection('api', {
       owner: 'FIX-VS-002',
     })
     .optional(),
+  DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES: field
+    .integer({
+      min: 1,
+      description:
+        'The largest photo, in bytes (OD-W2-02). Optional beside the other DIAGNOSIS_MEDIA_* keys; while unset, a photo has the general limit only',
+      owner: 'FIX-VS-002',
+    })
+    .optional(),
   DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE: field
     .integer({
       min: 1,
@@ -353,15 +361,30 @@ function mediaLimitsFrom(config: ApiConfig): MediaLimits | null {
       'CONFIG_MISSING',
     );
   }
+  const photo = config.DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES;
+  const general = config.DIAGNOSIS_MEDIA_MAX_SIZE_BYTES;
+  if (photo !== undefined && general === undefined) {
+    refuseSettings(
+      ['DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES'],
+      `is set alone: it stands only beside ${MEDIA_KEYS.join(', ')}`,
+    );
+  }
+  if (photo !== undefined && general !== undefined && photo > general) {
+    refuseSettings(
+      ['DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES'],
+      'must be at most DIAGNOSIS_MEDIA_MAX_SIZE_BYTES',
+    );
+  }
   try {
     return mediaLimitsFromValues({
       allowedContentTypes: config.DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES,
       maxSizeBytes: config.DIAGNOSIS_MEDIA_MAX_SIZE_BYTES,
       maxAssetsPerCase: config.DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE,
       maxDurationSeconds: config.DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS,
+      maxPhotoSizeBytes: config.DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES,
     });
   } catch {
-    // the three numbers are judged by their own fields, so only the list can be refused here
+    // the numbers are judged by their own fields and above, so only the list can be refused here
     return refuseSettings(
       ['DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES'],
       'must be a comma-separated list of distinct lower-case type/subtype values',
