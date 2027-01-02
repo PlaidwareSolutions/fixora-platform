@@ -4,6 +4,7 @@ import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
 import { registerPaymentProviders } from '@fixora/platform-payments';
 import { createStripePaymentProviders } from '@fixora/platform-payments-stripe';
 import { ageTestPaymentCall, lapseTestPaymentCall } from '@fixora/platform-payments/testing';
+import { type OutageProxy, createOutageProxy } from '@fixora/test-utils/outage-proxy';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 
 import { COMMERCE_POLICY_DEFINITIONS } from './composition/commerce.js';
@@ -20,7 +21,6 @@ import {
   startIdentityApi,
   testDatabaseUrl,
 } from './test-support/identity-api.js';
-import { type OutageProxy, createOutageProxy } from './test-support/outage-proxy.js';
 import {
   PROVIDER_FEE,
   type PaymentProviderServer,

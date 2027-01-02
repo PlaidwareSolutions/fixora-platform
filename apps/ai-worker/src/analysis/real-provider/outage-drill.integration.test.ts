@@ -44,7 +44,8 @@ import {
 } from '@fixora/platform-queues';
 import { type TestQueueHarness, createTestQueueHarness } from '@fixora/platform-queues/testing';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { type OutageProxy, createOutageProxy } from '@fixora/test-utils/outage-proxy';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
 import { startAiWorker } from '../../bootstrap.js';
 import { createFakeToolkit, createFakeWriter } from '../../test-support/media-fakes.js';
@@ -60,7 +61,11 @@ import { confirmed } from '../../test-support/safety-statements.js';
  * stand-in, a server on `127.0.0.1`: **no real provider is called**. The safety answer is a scripted
  * `allow`, because no safety policy is active anywhere; the media are records without bytes.
  *
- * What each fault must leave: the case with a person, no analysis, no result anybody could read as
+ * The last two drills cut PostgreSQL and Redis instead (`docs/runbooks/postgresql-unavailable.md`,
+ * `redis-unavailable.md`): only the worker reaches them through the proxies, so the test still reads
+ * what is stored. They publish no time to detect or recover (plan P-6).
+ *
+ * What each fault of the provider must leave: the case with a person, no analysis, no result anybody could read as
  * one, no open job; and after the outage new cases are analysed again.
  */
 function required(name: 'DATABASE_URL' | 'REDIS_URL'): string {
@@ -110,6 +115,10 @@ describe('FIX-PROD-004 Part 2: the AI provider fails', () => {
   let harness: TestQueueHarness | undefined;
   let publisher: EventQueuePublisher | undefined;
   let queue: QueueLike | undefined;
+  let postgres: OutageProxy | undefined;
+  let redis: OutageProxy | undefined;
+  /** What happens while the provider has the request and has not answered yet; nothing by default. */
+  let duringCall: () => Promise<void> = () => Promise.resolve();
   let provider: Provider = 'answering';
   let calls = 0;
   let lateAnswers = 0;
@@ -122,7 +131,9 @@ describe('FIX-PROD-004 Part 2: the AI provider fails', () => {
     else if (mode === 'garbled') {
       response.writeHead(200).end(answerWith('It looks like a worn tap.'));
     } else if (mode === 'answering') {
-      response.writeHead(200).end(answerWith(JSON.stringify(RESULT)));
+      void duringCall().then(() => {
+        response.writeHead(200).end(answerWith(JSON.stringify(RESULT)));
+      });
     } else {
       held.add(response);
       if (mode === 'late') {
@@ -239,6 +250,8 @@ describe('FIX-PROD-004 Part 2: the AI provider fails', () => {
         [model, prompt, rule, randomUUID(), randomUUID()],
       );
     });
+    postgres = await createOutageProxy(required('DATABASE_URL'));
+    redis = await createOutageProxy(required('REDIS_URL'));
     const started = Promise.withResolvers<undefined>();
     running = startAiWorker({
       source: {
@@ -246,8 +259,8 @@ describe('FIX-PROD-004 Part 2: the AI provider fails', () => {
         NODE_ENV: 'test',
         SERVICE_NAME: 'fixora-ai-worker',
         SERVICE_VERSION: 'test',
-        DATABASE_URL: required('DATABASE_URL'),
-        REDIS_URL: required('REDIS_URL'),
+        DATABASE_URL: postgres.url,
+        REDIS_URL: redis.url,
         DIAGNOSIS_AI_PROVIDER: 'anthropic',
         DIAGNOSIS_ANTHROPIC_API_KEY: 'test-key-not-real-0000',
       },
@@ -300,6 +313,8 @@ describe('FIX-PROD-004 Part 2: the AI provider fails', () => {
       server.close();
       await harness?.close();
       await connection?.close();
+      await postgres?.close();
+      await redis?.close();
     } finally {
       try {
         await admin?.tearDown();
@@ -314,6 +329,12 @@ describe('FIX-PROD-004 Part 2: the AI provider fails', () => {
     calls = 0;
     lateAnswers = 0;
     workerLines.clear();
+  });
+
+  afterEach(async () => {
+    duringCall = () => Promise.resolve();
+    await postgres?.restore();
+    await redis?.restore();
   });
 
   /** A submitted case with one derived picture, and its event as the dispatcher sends it. */
@@ -530,4 +551,69 @@ describe('FIX-PROD-004 Part 2: the AI provider fails', () => {
     });
     expect(await facts(lost.caseId, lost.envelope.event_id)).toEqual(WITH_A_PERSON);
   }, 60_000);
+
+  /** The case was finished once: one analysis, nobody asked to look, nothing left open. */
+  const FINISHED_ONCE = {
+    status: 'PRELIMINARY_RESULT_READY',
+    analyses: 1,
+    reviews: 0,
+    jobFailures: 0,
+  };
+  const logged = (message: string): number =>
+    workerLines.records.filter((line) => line.message === message).length;
+
+  test('PostgreSQL is lost while the provider has the case: nothing is half-stored, the worker stays up, and the case is then finished once', async () => {
+    const c = await submitted();
+    duringCall = () => must(postgres).cut();
+    await must(publisher).publish(c.envelope);
+    await expect
+      .poll(() => logged('orchestrator job failed'), { timeout: 30_000 })
+      .toBeGreaterThan(0);
+    // the answer came and could not be stored: no result, and the log says both (the runbook's words)
+    expect(calls).toBe(1);
+    expect(await facts(c.caseId, c.envelope.event_id)).toEqual({
+      status: 'ANALYZING',
+      analyses: 0,
+      reviews: 0,
+      jobFailures: 0,
+      resultEvents: 0,
+    });
+    expect(logged('ai provider call may not be recorded')).toBe(1);
+    expect(logged('database connection lost while in use')).toBeGreaterThan(0);
+
+    duringCall = () => Promise.resolve();
+    await must(postgres).restore();
+    await expect
+      .poll(async () => (await facts(c.caseId, c.envelope.event_id)).status, { timeout: 90_000 })
+      .toBe('PRELIMINARY_RESULT_READY');
+    // the lost answer is asked for once more, and only that
+    await expect.poll(() => logged('orchestrator job processed'), { timeout: 10_000 }).toBe(1);
+    expect(calls).toBe(2);
+    expect(await facts(c.caseId, c.envelope.event_id)).toMatchObject(FINISHED_ONCE);
+  }, 150_000);
+
+  test('Redis is lost while the provider has a case and another waits: the first is stored meanwhile, the second follows when Redis is back, each once', async () => {
+    const [c, waiting] = [await submitted(), await submitted()];
+    duringCall = () => must(redis).cut();
+    const before = (await must(harness).counts('ai-media')).completed ?? 0;
+    await must(publisher).publish(c.envelope);
+    await expect.poll(() => calls, { timeout: 30_000 }).toBe(1);
+    await must(publisher).publish(waiting.envelope);
+    // PostgreSQL is there, so the work in hand is kept; the next job cannot be fetched
+    await expect.poll(() => logged('orchestrator job processed'), { timeout: 10_000 }).toBe(1);
+    expect(logged('redis queue connection error')).toBeGreaterThan(0);
+    expect(calls).toBe(1);
+    expect(await facts(c.caseId, c.envelope.event_id)).toMatchObject(FINISHED_ONCE);
+    expect((await facts(waiting.caseId, waiting.envelope.event_id)).analyses).toBe(0);
+
+    duringCall = () => Promise.resolve();
+    await must(redis).restore();
+    // both jobs end in the queue; should the first one be delivered again, it changes nothing
+    await expect
+      .poll(async () => (await must(harness).counts('ai-media')).completed, { timeout: 120_000 })
+      .toBe(before + 2);
+    expect(calls).toBe(2);
+    expect(await facts(c.caseId, c.envelope.event_id)).toMatchObject(FINISHED_ONCE);
+    expect(await facts(waiting.caseId, waiting.envelope.event_id)).toMatchObject(FINISHED_ONCE);
+  }, 180_000);
 });
