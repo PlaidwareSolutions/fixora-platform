@@ -1,4 +1,4 @@
-import type { Database, Transaction } from '@fixora/platform-database';
+import { AFTER_OUTSIDE, type Database, type Transaction } from '@fixora/platform-database';
 import { AppError, isAppError } from '@fixora/platform-errors';
 
 import {
@@ -444,6 +444,8 @@ async function callPort(runtime: OperationsRuntime, call: ManualActionCall): Pro
  * finish in a transaction of its own: `SUCCEEDED` on an exact `APPLIED`, `REJECTED` on `REFUSED`,
  * `FAILED` on `FAILED`. Anything else leaves the action `EXECUTING` and is logged at error level for
  * a person (reconciliation is G-OPS-003-3). Never throws: the claim is already answered.
+ * The owning domain's work is committed when the finish is recorded, so that transaction waits for a
+ * lock as a job does (G-COM-005-62).
  */
 export async function completeManualActionExecution(
   runtime: OperationsRuntime,
@@ -530,7 +532,7 @@ export async function completeManualActionExecution(
       );
       runtime.counter.add(1, { operation: 'ExecuteManualAction', result: saved.state });
       return saved.state as 'SUCCEEDED' | 'FAILED' | 'REJECTED';
-    });
+    }, AFTER_OUTSIDE);
   } catch (error) {
     // the action stays EXECUTING: a person reconciles it (G-OPS-003-3)
     try {

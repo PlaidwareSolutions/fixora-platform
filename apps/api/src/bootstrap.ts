@@ -35,6 +35,7 @@ import {
   type Transaction,
   createDatabase,
   databaseSection,
+  isWaitLimitFailure,
 } from '@fixora/platform-database';
 import {
   type LogSink,
@@ -67,6 +68,7 @@ import {
 } from '@fixora/domain-marketplace-fulfillment/application';
 import {
   ESCALATION_REASONS,
+  MANUAL_ACTION_PORT_TIMEOUT_MS,
   type ManualActionCall,
   type ManualActionPort,
   type ManualActionPorts,
@@ -1139,11 +1141,16 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
  * - the command returned: `APPLIED` (it committed, or had already committed this operation);
  * - it refused with a stable client error (a 4xx, not retryable) thrown inside its transaction:
  *   `REFUSED`, the owning code as the outcome (the transaction rolled back, so nothing committed);
+ * - a lock was not free in time (G-COM-005-62): the transaction rolled back, so the same call with the
+ *   same key is made again while a whole further wait fits inside the port's time. After the last of them
+ *   `FAILED`: every try was rolled back, nothing was committed, and the action can be proposed again;
  * - anything else (a retryable or server error, a database error that could have reached the
  *   commit, a non-AppError): rethrown, which the command reads as unresolved; the action stays
- *   `EXECUTING` for a person. No adapter answers `FAILED`: none can prove a non-refusal failure
- *   committed nothing.
+ *   `EXECUTING` for a person (G-OPS-003-3).
  */
+
+/** A try that begins before this still ends inside the port's time, half a second to spare. */
+const TRY_AGAIN_BEFORE_MS = MANUAL_ACTION_PORT_TIMEOUT_MS - LOCK_WAIT_MS.API - 500;
 
 export interface ManualActionOwners {
   /** The request pool: every owning command runs in a transaction of its own. */
@@ -1174,23 +1181,19 @@ function isRefusal(error: unknown): error is AppError {
 
 function adapter(run: (call: ManualActionCall) => Promise<unknown>): ManualActionPort {
   return async (call) => {
-    try {
-      await run(call);
-    } catch (error) {
-      if (isRefusal(error)) {
-        return Object.freeze({
-          result: 'REFUSED',
-          outcomeCode: error.code,
-          executionOperationId: call.idempotencyKey,
-        });
+    const answer = (result: 'APPLIED' | 'REFUSED' | 'FAILED', outcomeCode: string) =>
+      Object.freeze({ result, outcomeCode, executionOperationId: call.idempotencyKey });
+    const started = performance.now();
+    for (;;) {
+      try {
+        await run(call);
+        return answer('APPLIED', 'APPLIED');
+      } catch (error) {
+        if (isRefusal(error)) return answer('REFUSED', error.code);
+        if (!isAppError(error) || !isWaitLimitFailure(error)) throw error;
+        if (performance.now() - started >= TRY_AGAIN_BEFORE_MS) return answer('FAILED', error.code);
       }
-      throw error;
     }
-    return Object.freeze({
-      result: 'APPLIED',
-      outcomeCode: 'APPLIED',
-      executionOperationId: call.idempotencyKey,
-    });
   };
 }
 

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { type IdentityApi, type Principal, startIdentityApi } from './test-support/identity-api.js';
+import { holdLock, holdLockFor } from './test-support/held-lock.js';
 import { type Company, SupplyWorld } from './test-support/supply-world.js';
 
 /**
@@ -199,6 +200,57 @@ describe('FIX-OPS-006: manual actions with a recorded input', () => {
       [['SUCCEEDED', { credential_version: credential.version }]],
     );
   });
+
+  /** The credential's row, held by somebody else. */
+  const held = (id: string) => `SELECT 1 FROM supply.credentials WHERE id = '${id}' FOR UPDATE`;
+  const verifyAction = async () => {
+    const technician = await world.technicianAt(company, 'REVIEW');
+    const credential = await world.verifyingCredential(company, technician.id);
+    const opened = await openCase(admin, 'CREDENTIAL', technician.id);
+    const body = {
+      action_kind: 'CREDENTIAL_VERIFY',
+      target_type: 'CREDENTIAL',
+      target_id: credential.id,
+      reason_code: 'DOCUMENT_CHECKED',
+      input: { credential_version: credential.version },
+    };
+    return { credential, opened, body, action: await authorized(admin, opened, body) };
+  };
+
+  test('G-COM-005-62: the credential is held for longer than one wait: Supply is asked again with the same key, and verifies once', async () => {
+    const { credential, action } = await verifyAction();
+    const free = await holdLockFor(a().database, 4000, held(credential.id));
+    expect((await execute(admin, action)).status).toBe(202);
+    await free();
+    expect(await settled(action.id)).toMatchObject({ state: 'SUCCEEDED', outcome_code: 'APPLIED' });
+    expect(await credentialRow(credential.id)).toMatchObject({
+      status: 'VERIFIED',
+      version: credential.version + 1,
+    });
+  }, 30_000);
+
+  test('G-COM-005-62: the credential is never free in time: the action ends FAILED, nothing changed, and it can be proposed again', async () => {
+    const { credential, opened, body, action } = await verifyAction();
+    const before = await credentialRow(credential.id);
+    const release = await holdLock(a().database, held(credential.id));
+    try {
+      expect((await execute(admin, action)).status).toBe(202);
+      await expect
+        .poll(async () => (await actionRow(action.id))?.state, { timeout: 15_000, interval: 250 })
+        .toBe('FAILED');
+    } finally {
+      await release();
+    }
+    expect((await actionRow(action.id))?.outcome_code).toBe('DATABASE_SERIALIZATION_FAILURE');
+    expect(await credentialRow(credential.id)).toEqual(before);
+    const [current] = await a().admin.rows<{ id: string; version: number }>(
+      'SELECT id, version::int AS version FROM operations.ops_cases WHERE id = $1',
+      [opened.id],
+    );
+    const again = await authorized(admin, current ?? opened, body);
+    expect((await execute(admin, again)).status).toBe(202);
+    expect(await settled(again.id)).toMatchObject({ state: 'SUCCEEDED' });
+  }, 40_000);
 
   test('CREDENTIAL_REJECT: Supply rejects it with the action’s reason; a reason outside its list is refused at the proposal', async () => {
     const technician = await world.technicianAt(company, 'REVIEW');

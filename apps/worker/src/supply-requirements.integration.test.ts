@@ -33,7 +33,7 @@ import { createRequirementsPort } from './supply-requirements.js';
  * set while it holds a transaction of its main pool, so the reader must run on a pool of its own. With a
  * decision pool of ONE connection the port answers while the caller holds a main-pool transaction (the
  * read opens two short transactions in turn); a reader wrongly built on the caller's own saturated pool
- * answers `null` within its acquire bound (never a set, never a hang). With no active policy the answer
+ * rejects within its acquire bound (never a set, never a hang). With no active policy the answer
  * is `null`: nothing passes. The credential tokens are opaque fixtures, not credentials (OD-W3-02).
  */
 
@@ -180,19 +180,20 @@ describe('FIX-RISK-013 the worker requirements port on a decision pool of one co
     });
   });
 
-  test('a reader built on the caller’s own saturated pool answers null within the bound, never a set', async () => {
+  test('a reader built on the caller’s own saturated pool rejects within the bound, never a set', async () => {
     const own = open({ max: 1, acquireTimeoutMs: 300 });
     try {
       const port = createRequirementsPort(readerOn(own));
       const ref = { technicianId: randomUUID(), contractorId: randomUUID() };
       const started = Date.now();
-      const answer = await unit(() =>
-        own.transaction(async (tx) => {
-          await tx.query('SELECT 1');
-          return port.requirementsFor(ref);
-        }),
-      );
-      expect(answer).toBeNull();
+      await expect(
+        unit(() =>
+          own.transaction(async (tx) => {
+            await tx.query('SELECT 1');
+            return port.requirementsFor(ref);
+          }),
+        ),
+      ).rejects.toThrow();
       expect(Date.now() - started).toBeLessThan(5000);
     } finally {
       await own.close();

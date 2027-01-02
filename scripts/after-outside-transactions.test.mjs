@@ -5,6 +5,8 @@
  * transactions, how many of them come `after` the call with that longer limit, how many are `other`,
  * and what happens when one reaches the limit. In the two places where money moves the list is
  * complete: a file there that opens a transaction and is not listed fails, and so does a changed count.
+ * It counts words in the code of a file, not places: a longer limit that moves from one transaction of a
+ * file to another leaves both counts as they are. That is for a reviewer and the tests with a held lock.
  * It runs under `pnpm test` through `workspace:test`.
  */
 import { readFileSync, readdirSync } from 'node:fs';
@@ -25,6 +27,11 @@ const CALL_AGAIN =
 
 /** file: [after, other, what happens at the limit] */
 const LISTED = {
+  'apps/api/src/bootstrap.ts': [
+    0,
+    1,
+    'The command of a manual action: rolled back and asked again with the same key inside the port’s ten seconds; after the last try the action is FAILED, with nothing done.',
+  ],
   'apps/api/src/http/pipeline.ts': [
     1,
     1,
@@ -78,6 +85,11 @@ const LISTED = {
     0,
     4,
     'Job, 30 seconds. Before the send: nothing was sent. After it: the run counts a failure, and the attempt is handled as one whose answer was lost.',
+  ],
+  'domains/operations/src/application/commands/manual-action-commands.ts': [
+    1,
+    1,
+    'Before the call to the owning domain: nothing was done. After it: the finish is saved with the longer limit.',
   ],
   'platform/payments/src/calls.ts': [2, 4, CALL_AGAIN],
   'platform/payments/src/closed-calls.ts': [1, 1, CALL_AGAIN],

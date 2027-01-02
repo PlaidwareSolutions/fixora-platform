@@ -1,6 +1,6 @@
 # G-COM-005-62 - Plan (a limit for the time a step waits for a lock)
 
-**Status, 2027-01-01: plan approved by an independent review; built.** Review tier HIGH: it touches every transaction of the API, `fixora-worker` and `fixora-ai-worker`. The register entry comes with the pull request of G-COM-002-26. No migration, no new permission, no new error code.
+**Status, 2027-01-01: plan approved by an independent review; built; the findings of the code review are built in (items 9 and 10 of section 3).** Review tier HIGH: it touches every transaction of the API, `fixora-worker` and `fixora-ai-worker`. The register entry comes with the pull request of G-COM-002-26. No migration, no new permission, no new error code.
 
 ## 1. Why, and what the rules build on
 
@@ -26,9 +26,9 @@ Details that are not public are kept with the lead.
 | LL-6 | `55P03` becomes `DATABASE_SERIALIZATION_FAILURE`. `transaction.ts` adds the SQLSTATE to its own log line, for this class only, and writes a warning of its own for a wait that reached the limit, which can be counted | The log and error tracking would not show it otherwise. No new code for about 25 lists in the apps and the contracts |
 | LL-7 | Constants in `platform/database/src/pools.ts` beside the other technical settings: 3 seconds for the API's request pool, 30 for the main pools of the two workers, and 3 for every decision pool, whose callers hold a connection and locks of their own. Its calls are short reads and two small records of a refusal. The setting is **required in the type** of `createDatabase`, so a deployable without one does not compile; a test or a tool says "none" in words | Not chosen: a source test, which would not see `options.createDatabase ?? createDatabase`. No environment variable: nobody has to tune it, and a variable would amend the deployment specification |
 | LL-8 | The migration runner keeps its own rules. It does not use `Database.transaction` | Its waiting is part of a deploy |
-| LL-9 | **A decision that reaches the limit is "not decided":** the step that asked fails and comes again, or takes the safe answer it already has for a failed read. It is never a yes, and never a lasting no: nothing is written down as refused, and no answer is kept in a cache | The decision pools ask whether something is allowed (rules, blocks, consents, permissions). A late answer says nothing about that |
+| LL-9 | **A decision that reaches the limit is "not decided":** the step that asked fails and comes again, or takes the safe answer it already has for a failed read. It is never a yes, and no answer is kept in a cache. Nothing is written down as refused, with two exceptions that treated every failed read that way before (section 3 item 10): an e-mail whose address cannot be read, and the people of a campaign | The decision pools ask whether something is allowed (rules, blocks, consents, permissions). A late answer says nothing about that |
 
-**Several locks in one transaction (LL-3).** The 3 seconds count for each lock alone. Only a wait that gets its lock before the limit is followed by the next one, so a transaction passes 10 seconds only when several locks in a row are each freed late. It then does its work once or ends at the next lock that is not freed, and the same key never does the work twice. No total is set: PostgreSQL 16 has no limit for a whole transaction (17 has), and one counted in our code would also cut steps that work and do not wait. The pull request names the API steps about money with the most locks.
+**Several locks in one transaction (LL-3).** The 3 seconds count for each lock alone. Only a wait that gets its lock before the limit is followed by the next one, so a transaction passes 10 seconds only when several locks in a row are each freed late. It then does its work once or ends at the next lock that is not freed, and the same key never does the work twice. No total is set: PostgreSQL 16 has no limit for a whole transaction (17 has), and one counted in our code would also cut steps that work and do not wait. The pull request names the API step about money with the most locks.
 
 **What a person sees.** Mostly the same words as today, "could not confirm", because the apps count every 5xx as one that may have been carried out. They come sooner. Where the app repeats by itself and the lock stays held, its three tries take about 10 seconds together. A clearer message ("not done, try again") is a later task of its own (G-COM-005-63); the apps are not changed here.
 
@@ -41,6 +41,7 @@ Details that are not public are kept with the lead.
 3. **Counts of tries that a wait can reach:**
    - *The evaluation of payouts* hands a payout to a person after several failed looks. A wait counts as one of them, as every failure does; the looks that count are spaced in time. At worst a person looks earlier than needed.
    - *The check of the provider's reports:* a wait in its claim uses no try, because the claim is rolled back. A wait after the claim uses one, as any failure there.
+   - *The matching of a request with a professional (Marketplace Fulfillment):* for the job a wait is one of the counted failures, and after the last one a person gets the request. When a staff member starts the matching, the request goes to manual dispatch at once, as after any fact that cannot be read.
 4. **Erasure** waits for the projection that `ComputeMetrics` and the rebuild hold. At the limit the pass counts the person as kept and goes on; the next run deletes.
 5. **Expiry jobs** (`platform/retention`): each batch is one transaction. At the limit it is rolled back, the class is recorded as failed, the run goes on with the next class, and the next run deletes. Most of them take only rows that nobody holds (`SKIP LOCKED`) and never wait.
 6. **Saving an answer** is tried three times. If all fail, the regular check takes over.
@@ -49,7 +50,15 @@ Details that are not public are kept with the lead.
    - *Rules, consents, permissions, the approved price, the facts of other domains* throw, and the step that asked ends.
    - *A feature flag* counts as off, and the failed read is not kept.
    - *The two records of a refusal* (`refused-completion.ts` in Service Execution, `own-household-flag.ts` in Marketplace Fulfillment) log an error, and the person's answer stays the same. In Fulfillment the next refusal writes the flag.
-8. **The API steps about money that take the most locks:** the claim just before a payout is sent. It takes the call's own row, the dispute reports, every request of the payout, and the reports about payouts to the company. When one of them is not free in time, nothing is sent and the request stays open.
+8. **The API step about money that takes the most locks** is the claim just before a payout is sent. When one of them is not free in time, nothing is sent and the request stays open.
+9. **Manual actions of staff (Operations).** The command of the other domain runs in a transaction of its own, and its answer is saved afterwards.
+   - *The other domain's command* reaches the limit: it was rolled back, so the same call with the same key is made again, as long as a whole further wait ends inside the ten seconds the action waits for an answer (three tries of 3 seconds). If the last one is rolled back too, the action ends as `FAILED` with the code of the database, because every try is known to have done nothing. Staff read "Failed: the call to the owning domain did not complete. Check the record before proposing it again.", and the same action can be proposed again on the case.
+   - *Saving the answer* waits up to 30 seconds (LL-5): the other domain's work is done by then.
+   - *What can still stay `EXECUTING`:* a command that waits for several locks in a row and passes the ten seconds, a question to another domain inside it that could not be answered, and a finish that is not free within 30 seconds. Staff then read that the answer is not known yet and that the action must not be proposed again, and it cannot be taken up again in the app. That is the open entry G-OPS-003-3 (with G-OPS-006-5), and its repair is not built here.
+10. **Steps of the worker that wrote a failed read down as a no.** The limit makes a failed read a little more likely, so each was looked at:
+   - *The recalculation of who may work (Marketplace Supply)* stored "not eligible" and closed the request. **Changed here:** when the rules or the blocks could not be read, no decision is stored and the request stays open for the next run. "No rule is published" is an answer and is stored as before. Nobody became eligible by it before, and nobody does now.
+   - *An e-mail whose address cannot be read (Engagement)* ends as failed for good, because no rule for repeating e-mails exists. Not changed: G-ENG-006-4. E-mail is switched off.
+   - *The people of a campaign (Growth):* somebody whose facts cannot be read is left out of that campaign, and a list that cannot be read pauses it. Not changed: G-GROW-005-3. No campaign sends today.
 
 ## 4. Tests
 
@@ -65,10 +74,12 @@ Each on a real database, with a second connection that holds the lock.
 - The log: the SQLSTATE and the warning for a wait that reached the limit, and neither the statement nor a value of it.
 - A job step behind a held lock: counted as failed at the limit, done in the next run. With a short limit in the test, a step that works for longer than the limit without waiting is not cut.
 - LL-9, for each kind of question asked on a decision pool, with the table it reads locked for longer than the limit: nothing is allowed, nothing is recorded as refused, and the same step is decided rightly once the lock is free.
+- A manual action: the other domain's record is held for longer than one wait: done once, with the same key; held for longer than all tries: `FAILED`, nothing changed, and it can be proposed again. The action itself is held when its answer comes: the answer is saved.
+- The recalculation of who may work: rules or blocks that cannot be read store nothing, and the next run decides.
 - A consumer keeps its own limit.
 - The setting does not stay on a pooled connection.
-- Broken by hand, each fails a test: the limit left out; a statement limit instead; LL-5 left out, once for each of its places; `55P03` as a failed statement; the API repeating after a lock; a late decision taken as a yes, and as a no that stays.
+- Broken by hand, each fails a test: the limit left out; a statement limit instead; LL-5 left out, once for each of its places; `55P03` as a failed statement; the API repeating after a lock; a late decision taken as a yes, and as a no that stays; a manual action that is not asked again, or asked again too late; its answer without the longer limit; an unreadable rule stored as a decision.
 
 ## 5. Order and size
 
-One pull request: `platform/database` (the option, the mapping, the log, the constants), the compositions of the three deployables, the API's repeat and its webhook branch, LL-5 in `platform/payments`, Commerce and Diagnosis, tests. The whole API, worker, AI worker, payments and Commerce integration suites have to be green, because every transaction changes.
+One pull request: `platform/database` (the option, the mapping, the log, the constants), the compositions of the three deployables, the API's repeat and its webhook branch, LL-5 in `platform/payments`, Commerce, Diagnosis and Operations, the recalculation in Marketplace Supply, tests. The whole API, worker, AI worker, payments and Commerce integration suites have to be green, because every transaction changes.
