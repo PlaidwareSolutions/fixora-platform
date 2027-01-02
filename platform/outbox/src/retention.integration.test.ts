@@ -103,6 +103,7 @@ describe('FIX-DATA-007 outbox and failure-record retention against a real Postgr
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
       logger: createLogger({
         identity: {

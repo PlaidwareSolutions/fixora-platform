@@ -56,8 +56,9 @@ export const EVENT_REDELIVERY_JOB_NAME = 'event-redelivery';
  * deadlock abort, a commit whose reply was lost: every write here is idempotent, so a repeat is
  * safe). Any other `AppError` is deterministic (`DATABASE_STATEMENT_FAILED`,
  * `DATABASE_CONSTRAINT_VIOLATION`, ...): repeating it would keep the request REQUESTED for ever and
- * block a new request for the pair. The job's own transactions set no statement or lock timeout
- * (only the consumer's does, and `redeliver` answers its failures itself), so none is listed.
+ * block a new request for the pair. A wait for a lock that reached its limit
+ * (G-COM-005-62) is a `DATABASE_SERIALIZATION_FAILURE` too, and the next run tries again. No statement has
+ * a limit here (only the consumer's has one, and `redeliver` answers its failures itself).
  */
 export const REDELIVERY_TRANSIENT_CODES: ReadonlySet<string> = new Set([
   DATABASE_UNAVAILABLE.code,

@@ -79,6 +79,7 @@ describe('FIX-INT-004 D-6: readRecordedEventsOfTypes over PostgreSQL', () => {
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
       logger: createLogger({
         identity: {

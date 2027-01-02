@@ -1,6 +1,6 @@
 import { type Money, money, subtract } from '@fixora/money';
 import { NEVER_CANCELLED, isProviderFailure } from '@fixora/platform-adapters';
-import type { Transaction } from '@fixora/platform-database';
+import { AFTER_OUTSIDE, type Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 import { getContext, runWithContext } from '@fixora/platform-observability';
 import {
@@ -930,7 +930,7 @@ async function askAboutSilentPayout(
       reconciliationItemId: itemId,
       resolved: false,
     });
-  });
+  }, AFTER_OUTSIDE);
 }
 
 /**
@@ -956,7 +956,7 @@ async function tellOfLateRead(
         actor,
       }))
     );
-  });
+  }, AFTER_OUTSIDE);
 }
 
 /** A read the provider did not answer: counted and logged by its stable code, never an id. */
@@ -1014,7 +1014,10 @@ async function readUnknownRelease(
     return recorded;
   }
   if (resolved.kind !== 'RESOLVED' && resolved.kind !== 'NOT_OPEN') return recorded;
-  const saved = await database.transaction((tx) => readUncomparedAnswer(tx, operationId));
+  const saved = await database.transaction(
+    (tx) => readUncomparedAnswer(tx, operationId),
+    AFTER_OUTSIDE,
+  );
   return Object.freeze({
     kind: 'RESULT',
     result: resolved.result,
@@ -1034,8 +1037,9 @@ async function applySettled(
   const database = requireDatabase(runtime);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      return await database.transaction((tx) =>
-        applyPayoutOutcome(runtime, tx, operationId, settled, actor, recordOnly),
+      return await database.transaction(
+        (tx) => applyPayoutOutcome(runtime, tx, operationId, settled, actor, recordOnly),
+        AFTER_OUTSIDE,
       );
     } catch (error) {
       if (!isWriteConflict(error)) throw error;
@@ -1050,5 +1054,5 @@ async function applySettled(
     const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
     if (payout === undefined) throw new Error('payout advance: the intent names no payout');
     return openItem(runtime, tx, intent, payout, 'APPLY_CONFLICT', { resolve: false, actor });
-  });
+  }, AFTER_OUTSIDE);
 }

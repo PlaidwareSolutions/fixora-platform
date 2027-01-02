@@ -142,7 +142,11 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
     inContext(() => db().transaction(work));
 
   beforeAll(async () => {
-    database = createDatabase({ config: { DATABASE_URL: new SecretValue(databaseUrl()) }, logger });
+    database = createDatabase({
+      lockWaitMs: 'none',
+      config: { DATABASE_URL: new SecretValue(databaseUrl()) },
+      logger,
+    });
     admin = createDatabaseTestAdmin(database, {
       applyBundledMigrations: true,
       tables: BUNDLED_MIGRATION_TABLES,

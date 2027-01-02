@@ -60,6 +60,7 @@ describe('commerce-check-report-arrival', () => {
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(databaseUrl()) },
       logger,
     });

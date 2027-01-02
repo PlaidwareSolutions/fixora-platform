@@ -73,7 +73,11 @@ describe('FIX-DATA-001 against a real PostgreSQL', () => {
     await admin.dropOwned([...state.keys()]);
     outsideBefore = (await admin.allSchemaNames()).filter((n) => !isApprovedSchema(n));
 
-    database = createDatabase({ config: { DATABASE_URL: new SecretValue(url) }, logger });
+    database = createDatabase({
+      lockWaitMs: 'none',
+      config: { DATABASE_URL: new SecretValue(url) },
+      logger,
+    });
   });
 
   const ta = (): TestAdmin => {
@@ -152,6 +156,7 @@ describe('FIX-DATA-001 against a real PostgreSQL', () => {
   test('an unreachable PostgreSQL fails explicitly with DATABASE_UNAVAILABLE and leaks nothing', async () => {
     const downSink = createMemorySink();
     const down = createDatabase({
+      lockWaitMs: 'none',
       config: {
         DATABASE_URL: new SecretValue(`postgres://nobody:${NOT_A_REAL_PASSWORD}@127.0.0.1:1/none`),
       },

@@ -154,6 +154,7 @@ describe('FIX-DATA-007 retention expiry job against a real PostgreSQL', () => {
   };
   const connect = () =>
     createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
       logger: createLogger({ identity, sink: createMemorySink() }),
     });

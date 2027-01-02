@@ -43,6 +43,7 @@ describe('FIX-DATA-007 window reading on a real PostgreSQL, in America/Chicago',
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
       logger: createLogger({
         identity: {

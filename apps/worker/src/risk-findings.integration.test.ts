@@ -142,6 +142,7 @@ describe('FIX-RISK-006 the SAFETY_ESCALATED consumer through the worker router',
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(databaseUrl()) },
       logger,
     });

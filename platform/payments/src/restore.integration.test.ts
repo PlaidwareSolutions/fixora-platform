@@ -80,6 +80,7 @@ describe('FIX-COM-004 Part 3: restoreRecordedWebhookFact and the lease-aware rea
       sink: createMemorySink(),
     });
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
       logger,
     });

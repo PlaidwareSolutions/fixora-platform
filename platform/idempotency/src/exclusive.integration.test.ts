@@ -44,6 +44,7 @@ describe('runExclusive against a real PostgreSQL (FIX-DIAG-013)', () => {
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
       logger: createLogger({
         identity: {

@@ -4,7 +4,7 @@ import {
   type ProviderCallContext,
   isProviderFailure,
 } from '@fixora/platform-adapters';
-import type { Transaction } from '@fixora/platform-database';
+import { AFTER_OUTSIDE, type Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 import { getContext } from '@fixora/platform-observability';
 import { type OnboardingAddress, askOnboardingAddress } from '@fixora/platform-payments';
@@ -176,8 +176,9 @@ export async function renewSetupAddress(
     const address: OnboardingAddress | undefined = await ask(() =>
       askOnboardingAddress(providers, { payeeReference }, context),
     );
-    await database.transaction((tx) =>
-      audit(tx, 'payee.onboarding.address-answer', { answered: address !== undefined }),
+    await database.transaction(
+      (tx) => audit(tx, 'payee.onboarding.address-answer', { answered: address !== undefined }),
+      AFTER_OUTSIDE,
     );
     if (address === undefined) throw noAddress();
     return Object.freeze({

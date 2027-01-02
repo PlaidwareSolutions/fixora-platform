@@ -59,6 +59,8 @@ import {
 import { type AppEnvironment, SecretValue } from '@fixora/platform-config';
 import {
   DECISION_POOL_SETTINGS,
+  LOCK_WAIT_MS,
+  type TransactionOptions,
   type Database,
   type DatabasePoolSettings,
   type QueryParam,
@@ -366,7 +368,7 @@ function createFaultableDatabase(recording: RecordingDatabase): FaultableDatabas
     assertSchemas: () => recording.assertSchemas(),
     awaitMigrations: (options) => recording.awaitMigrations(options),
     close: () => recording.close(),
-    transaction<T>(fn: (tx: Transaction) => Promise<T>): Promise<T> {
+    transaction<T>(fn: (tx: Transaction) => Promise<T>, options?: TransactionOptions): Promise<T> {
       if (refusal !== undefined) return Promise.reject(refusal);
       const hook = statementHook;
       const commit = commitHook;
@@ -383,7 +385,7 @@ function createFaultableDatabase(recording: RecordingDatabase): FaultableDatabas
         const value = await fn(wrapped);
         commit?.();
         return value;
-      });
+      }, options);
     },
     unavailable(error: Error | undefined) {
       refusal = error;
@@ -740,12 +742,14 @@ export async function startIdentityApi(
   const databaseUrl = options.databaseUrl ?? testDatabaseUrl();
   const logger = createLogger({ identity: IDENTITY, sink, level: 'debug' });
   const database = createDatabase({
+    lockWaitMs: LOCK_WAIT_MS.API,
     config: { DATABASE_URL: new SecretValue(databaseUrl) },
     logger,
     ...(options.requestPool === undefined ? {} : { pool: options.requestPool }),
   });
   // FIX-HOME-006 D7: the decision pool the consent port reads on (ADR-0011 P1)
   const decisionHandle = createDatabase({
+    lockWaitMs: LOCK_WAIT_MS.DECISION,
     config: { DATABASE_URL: new SecretValue(databaseUrl) },
     logger,
     pool: options.decisionPool ?? DECISION_POOL_SETTINGS,

@@ -89,6 +89,7 @@ describe('FIX-API-003 HTTP idempotency against a real PostgreSQL', () => {
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
       logger: createLogger({
         identity: {

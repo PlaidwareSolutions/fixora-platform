@@ -83,7 +83,11 @@ describe('FIX-PROD-005 plan section 17: requests, jobs and problem reports in th
   beforeAll(async () => {
     const url = process.env.DATABASE_URL;
     if (url === undefined || url === '') throw new Error('DATABASE_URL must be set');
-    database = createDatabase({ config: { DATABASE_URL: new SecretValue(url) }, logger });
+    database = createDatabase({
+      lockWaitMs: 'none',
+      config: { DATABASE_URL: new SecretValue(url) },
+      logger,
+    });
     admin = createDatabaseTestAdmin(database, {
       applyBundledMigrations: true,
       tables: BUNDLED_MIGRATION_TABLES,

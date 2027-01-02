@@ -118,6 +118,7 @@ describe('PostgreSQL drops a connection that is in use', () => {
     await admin.dropOwnedLedger();
     await admin.dropOwned([...(await admin.approvedSchemaState()).keys()]);
     direct = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(url) },
       logger: createLogger({ identity, sink: createMemorySink() }),
     });
@@ -133,6 +134,7 @@ describe('PostgreSQL drops a connection that is in use', () => {
     proxy = await createCuttingProxy(url);
     // two connections and a bounded wait: a leaked one is a failure here, never a hang
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(proxy.url) },
       logger: createLogger({ identity, sink, level: 'debug' }),
       pool: { max: 2, acquireTimeoutMs: 2_000 },

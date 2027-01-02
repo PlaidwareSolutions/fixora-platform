@@ -47,6 +47,7 @@ export function connectTestDatabase(sink: LogSink = createMemorySink()): Databas
     level: 'debug',
   });
   return createDatabase({
+    lockWaitMs: 'none',
     config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
     logger,
   });

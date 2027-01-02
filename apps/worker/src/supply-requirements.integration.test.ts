@@ -53,6 +53,7 @@ describe('FIX-RISK-013 the worker requirements port on a decision pool of one co
   const logger = createLogger({ identity: IDENTITY, sink: createMemorySink(), level: 'debug' });
   const open = (pool?: { max: number; acquireTimeoutMs: number }) =>
     createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(databaseUrl()) },
       logger,
       ...(pool === undefined ? {} : { pool }),

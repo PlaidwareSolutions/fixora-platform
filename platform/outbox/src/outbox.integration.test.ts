@@ -152,7 +152,11 @@ describe('FIX-EVT-002 transactional outbox against a real PostgreSQL', () => {
 
   beforeAll(async () => {
     const url = testDatabaseUrl();
-    database = createDatabase({ config: { DATABASE_URL: new SecretValue(url) }, logger });
+    database = createDatabase({
+      lockWaitMs: 'none',
+      config: { DATABASE_URL: new SecretValue(url) },
+      logger,
+    });
     admin = createDatabaseTestAdmin(database, {
       migrations: [
         migrationSql('0003_outbox-events.sql'),

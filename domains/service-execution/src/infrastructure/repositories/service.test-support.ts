@@ -36,7 +36,11 @@ export function connectTestDatabase(sink: LogSink = createMemorySink()): Databas
     sink,
     level: 'debug',
   });
-  return createDatabase({ config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) }, logger });
+  return createDatabase({
+    lockWaitMs: 'none',
+    config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
+    logger,
+  });
 }
 
 export const newId = (): string => randomUUID();

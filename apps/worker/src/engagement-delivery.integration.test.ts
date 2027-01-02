@@ -111,7 +111,11 @@ describe('FIX-ENG-004: a notice through the worker, and a delivery failure that 
     );
 
   beforeAll(async () => {
-    database = createDatabase({ config: { DATABASE_URL: new SecretValue(databaseUrl()) }, logger });
+    database = createDatabase({
+      lockWaitMs: 'none',
+      config: { DATABASE_URL: new SecretValue(databaseUrl()) },
+      logger,
+    });
     admin = createDatabaseTestAdmin(database, {
       applyBundledMigrations: true,
       tables: BUNDLED_MIGRATION_TABLES,

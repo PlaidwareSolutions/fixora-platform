@@ -147,6 +147,7 @@ describe('FIX-ECO-005: the failure battery through the real router, Redis and th
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(required('DATABASE_URL')) },
       logger,
     });

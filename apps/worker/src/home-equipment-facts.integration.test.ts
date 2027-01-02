@@ -90,6 +90,7 @@ describe('FIX-SVC-008: technician-confirmed equipment facts through the real rou
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(required('DATABASE_URL')) },
       logger,
     });

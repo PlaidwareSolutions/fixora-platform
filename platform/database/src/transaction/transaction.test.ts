@@ -13,7 +13,7 @@ import { type Database, createDatabaseWithDriver } from '../database.js';
 import { DriverQueryError } from '../driver.js';
 import { type FakeDriverOptions, createFakeDriver } from '../test-support/fake-driver.js';
 import { jsonParam } from './params.js';
-import { QUALIFICATION_SQL, type Transaction } from './transaction.js';
+import { QUALIFICATION_SQL, type Transaction, openingSql } from './transaction.js';
 
 const NOT_A_REAL_PASSWORD = 'not-a-real-password';
 
@@ -520,5 +520,35 @@ describe('Database.transaction: the protocol (FIX-DATA-003 S-3, S-4, S-5)', () =
     );
     expect(h.records().length).toBeGreaterThan(1);
     expectNoLeak(h);
+  });
+});
+
+describe('the wait for a lock (G-COM-005-62)', () => {
+  const opened = async (handle: number | 'none', own?: number): Promise<readonly string[]> => {
+    const driver = createFakeDriver();
+    const logger = createLogger({ identity, sink: createMemorySink() });
+    const database = createDatabaseWithDriver(driver, logger, handle);
+    await database.transaction(
+      () => Promise.resolve(),
+      own === undefined ? undefined : { lockWaitMs: own },
+    );
+    return driver.statements;
+  };
+
+  test('is set in the statement that opens the transaction, and only for it', async () => {
+    const limited = `${QUALIFICATION_SQL}; SET LOCAL lock_timeout = 3000`;
+    expect(openingSql(3000)).toBe(limited);
+    expect(await opened(3000)).toEqual(['BEGIN', limited, 'COMMIT']);
+    expect(await opened(3000, 30_000)).toEqual(['BEGIN', openingSql(30_000), 'COMMIT']);
+    expect(await opened('none')).toEqual(['BEGIN', QUALIFICATION_SQL, 'COMMIT']);
+  });
+
+  test('a limit that is not allowed opens nothing', async () => {
+    await expect(opened(3000, 0)).rejects.toThrow(TypeError);
+    await expect(opened(3000, 30_001)).rejects.toThrow(TypeError);
+  });
+
+  test('nothing here limits how long a statement or a transaction works', () => {
+    expect(openingSql(3000)).not.toMatch(/statement_timeout|transaction_timeout|idle/);
   });
 });

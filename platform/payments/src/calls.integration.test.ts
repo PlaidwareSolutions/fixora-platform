@@ -129,6 +129,7 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       sink: createMemorySink(),
     });
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
       logger,
     });
@@ -1410,6 +1411,7 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
 
   test('third review minor 5: isInsideTransaction is true inside, on a second database too, and false after', async () => {
     const other = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
       logger: createLogger({
         identity: {
@@ -3696,6 +3698,114 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       }
       await keep('re_mine');
       expect(await latest(operationId)).toMatchObject({ finding: 'DECLINED' });
+    });
+  });
+
+  /** G-COM-005-62: what the provider answered is known, so saving it waits longer for a lock than other steps. */
+  describe('an answer behind a lock that is held for longer than the limit', () => {
+    let limited: Database | undefined;
+    const ltd = (): Database => {
+      if (limited === undefined) throw new Error('database not initialised');
+      return limited;
+    };
+    beforeAll(() => {
+      limited = createDatabase({
+        lockWaitMs: 200,
+        config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
+        logger: createLogger({
+          identity: {
+            service_name: 'fixora-api',
+            service_version: 'test',
+            environment: 'development',
+          },
+          sink: createMemorySink(),
+        }),
+      });
+    });
+    afterAll(() => limited?.close());
+
+    /** Another step holds the call's row; the promise it answers ends with that step. */
+    async function holdCall(operationId: string): Promise<{ readonly over: Promise<void> }> {
+      let taken: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        taken = resolve;
+      });
+      const over = db().transaction(async (tx) => {
+        await tx.query(
+          'SELECT 1 FROM platform.payment_provider_calls WHERE operation_id = $1 FOR UPDATE',
+          [operationId],
+        );
+        taken();
+        // longer than three tries at the ordinary limit
+        await new Promise((resolve) => setTimeout(resolve, 1_500));
+      });
+      await held;
+      return { over };
+    }
+    const stateOf = (operationId: string) =>
+      db().transaction(async (tx) => (await readPaymentCall(tx, operationId))?.status);
+
+    test('the answer of a call that was just sent is saved, at the first try', async () => {
+      const fake = createScriptedPaymentProvider();
+      const call = capture();
+      const { operationId } = call.input;
+      let holding: { readonly over: Promise<void> } | undefined;
+      const { gateway } = fake;
+      const providers = registerPaymentProviders({
+        gateway: {
+          ...gateway,
+          capture: async (...args) => {
+            holding = await holdCall(operationId);
+            return gateway.capture(...args);
+          },
+        },
+        payouts: fake.payouts,
+      });
+      fake.scripts.capture.script(answer('ch_lock_1', 12_550n));
+      const outcome = await callPaymentProvider(ltd(), providers, call, CONTEXT);
+      expect(outcome).toMatchObject({ kind: 'RESULT', result: { status: 'SUCCEEDED' } });
+      await holding?.over;
+      expect(await stateOf(operationId)).toBe('SUCCEEDED');
+      expect(fake.scripts.capture.callCount).toBe(1);
+    });
+
+    test('the claim before the send keeps the short limit: nothing is sent, and it can be sent afterwards', async () => {
+      const fake = createScriptedPaymentProvider();
+      const call = capture();
+      const intent = call.input.operationId;
+      await db().transaction((tx) =>
+        tx.query('INSERT INTO platform.p37_probe_intent (operation_id) VALUES ($1)', [intent]),
+      );
+      const beforeSend = async (tx: Transaction) => {
+        await tx.query(
+          'SELECT 1 FROM platform.p37_probe_intent WHERE operation_id = $1 FOR UPDATE',
+          [intent],
+        );
+      };
+      let release: () => void = () => undefined;
+      let taken: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        taken = resolve;
+      });
+      const holding = db().transaction(async (tx) => {
+        await beforeSend(tx);
+        taken();
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      });
+      await held;
+      await expect(
+        callPaymentProvider(ltd(), fake.providers, call, CONTEXT, { beforeSend }),
+      ).rejects.toMatchObject({ code: 'DATABASE_SERIALIZATION_FAILURE' });
+      release();
+      await holding;
+      expect(fake.scripts.capture.callCount).toBe(0);
+      expect(await stateOf(intent)).toBeUndefined();
+      fake.scripts.capture.script(answer('ch_lock_2', 12_550n));
+      await callPaymentProvider(ltd(), fake.providers, call, CONTEXT, { beforeSend });
+      expect(fake.scripts.capture.callCount).toBe(1);
+      expect(await stateOf(intent)).toBe('SUCCEEDED');
     });
   });
 });

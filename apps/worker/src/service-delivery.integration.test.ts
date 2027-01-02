@@ -94,6 +94,7 @@ describe('FIX-SVC-005: the Service Execution consumers, duplicate delivery and e
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(required('DATABASE_URL')) },
       logger,
     });

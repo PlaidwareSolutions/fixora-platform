@@ -178,11 +178,13 @@ describe('Wave 1 readiness proof: request to correlated consume on the real plat
 
   beforeAll(async () => {
     apiDatabase = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
       logger: apiLogger,
     });
     // the worker deployable has its own pool, as it does in production
     workerDatabase = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
       logger: workerLogger,
     });

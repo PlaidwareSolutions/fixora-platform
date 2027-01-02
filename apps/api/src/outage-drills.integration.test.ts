@@ -248,6 +248,7 @@ describe('FIX-PROD-004 outage drills: the API and the real worker', () => {
     api = await startIdentityApi({ databaseUrl: postgres.url });
     a().authorizer.useReal();
     direct = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
       logger: createLogger({
         identity: {

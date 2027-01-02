@@ -117,6 +117,7 @@ describe('FIX-EVT-003 outbox dispatch against a real PostgreSQL', () => {
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
       logger,
     });

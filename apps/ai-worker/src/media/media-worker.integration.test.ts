@@ -108,6 +108,7 @@ describe('FIX-DIAG-006 the AI worker takes a media job off the queue', () => {
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(required('DATABASE_URL')) },
       logger,
     });

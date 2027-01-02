@@ -89,6 +89,7 @@ describe('FIX-FUL-005: Fulfillment consumers, duplicate delivery over real Postg
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(required('DATABASE_URL')) },
       logger,
     });

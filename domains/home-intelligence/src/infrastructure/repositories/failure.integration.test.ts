@@ -78,6 +78,7 @@ describe('FIX-HOME-001 AC-10: a failed save commits nothing and logs nothing sen
   test('AC-10: a save through an unreachable database is DATABASE_UNAVAILABLE and the stored property is unchanged', async () => {
     const created = await create();
     const down = createDatabase({
+      lockWaitMs: 'none',
       config: {
         DATABASE_URL: new SecretValue(`postgres://nobody:${NOT_A_REAL_PASSWORD}@127.0.0.1:1/none`),
       },

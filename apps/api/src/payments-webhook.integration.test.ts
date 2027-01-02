@@ -76,6 +76,7 @@ describe('FIX-COM-006 payments webhook ingress against the real database', () =>
   beforeAll(async () => {
     const logger = createLogger({ identity, sink: createMemorySink() });
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
       logger,
     });
@@ -352,7 +353,7 @@ describe('FIX-COM-006 second review B1: concurrent deliveries on a saturated poo
   beforeAll(async () => {
     const logger = createLogger({ identity, sink: createMemorySink() });
     const config = { DATABASE_URL: new SecretValue(testDatabaseUrl()) };
-    adminDatabase = createDatabase({ config, logger });
+    adminDatabase = createDatabase({ lockWaitMs: 'none', config, logger });
     admin = createDatabaseTestAdmin(adminDatabase, {
       applyBundledMigrations: true,
       tables: BUNDLED_MIGRATION_TABLES,
@@ -361,7 +362,7 @@ describe('FIX-COM-006 second review B1: concurrent deliveries on a saturated poo
     await admin.assertDedicated();
     await admin.tearDown();
     await admin.setUp();
-    database = createDatabase({ config, logger, pool: { max: CONNECTIONS } });
+    database = createDatabase({ lockWaitMs: 'none', config, logger, pool: { max: CONNECTIONS } });
     server = createApiServer({
       router: createRouter(
         paymentWebhookRoutes({
@@ -453,7 +454,7 @@ describe('FIX-COM-006 third review: the after-commit settlement', () => {
   beforeAll(async () => {
     const logger = createLogger({ identity, sink });
     const config = { DATABASE_URL: new SecretValue(testDatabaseUrl()) };
-    full = createDatabase({ config, logger });
+    full = createDatabase({ lockWaitMs: 'none', config, logger });
     admin = createDatabaseTestAdmin(full, {
       applyBundledMigrations: true,
       tables: BUNDLED_MIGRATION_TABLES,
@@ -462,7 +463,7 @@ describe('FIX-COM-006 third review: the after-commit settlement', () => {
     await admin.assertDedicated();
     await admin.tearDown();
     await admin.setUp();
-    small = createDatabase({ config, logger, pool: { max: CONNECTIONS } });
+    small = createDatabase({ lockWaitMs: 'none', config, logger, pool: { max: CONNECTIONS } });
     const pool = small;
     // the settlement's database, counted: each after-commit step opens one transaction
     const counted = {

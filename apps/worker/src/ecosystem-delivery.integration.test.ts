@@ -125,6 +125,7 @@ describe('FIX-ECO-004: Ecosystem deliveries through the real router, Redis and t
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(required('DATABASE_URL')) },
       logger,
     });

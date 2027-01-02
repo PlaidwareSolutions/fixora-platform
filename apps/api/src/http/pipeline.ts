@@ -14,7 +14,7 @@ import {
   requireRecentAuthentication,
   requireSessionWithin,
 } from '@fixora/platform-auth';
-import { type Database, readExpectedVersion } from '@fixora/platform-database';
+import { AFTER_OUTSIDE, type Database, readExpectedVersion } from '@fixora/platform-database';
 import { AppError, type ErrorDefinition, toAppError } from '@fixora/platform-errors';
 import {
   IDEMPOTENCY_KEY_HEADER,
@@ -867,10 +867,13 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
         const afterCommit = (hook: () => Promise<void> | void): void => {
           webhookHooks.push(hook);
         };
-        const receiving = database.transaction((transaction) =>
-          receiveOnce(transaction, receipt, () =>
-            handle(Object.freeze({ ...apiRequest, webhook: event, transaction, afterCommit })),
-          ),
+        // G-COM-005-62: the provider may not send its report again, so this waits longer for a lock
+        const receiving = database.transaction(
+          (transaction) =>
+            receiveOnce(transaction, receipt, () =>
+              handle(Object.freeze({ ...apiRequest, webhook: event, transaction, afterCommit })),
+            ),
+          AFTER_OUTSIDE,
         );
         // FIX-COM-006 third review Maj3: the hooks follow the COMMIT, not the answer, so a request
         // deadline that fires while the receipt is still committing never drops them; a rollback or a

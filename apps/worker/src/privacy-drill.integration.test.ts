@@ -685,6 +685,7 @@ describe('FIX-PROD-005: the privacy drill', () => {
 
   beforeAll(async () => {
     const database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(required('DATABASE_URL')) },
       logger,
     });

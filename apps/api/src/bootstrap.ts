@@ -29,6 +29,7 @@ import {
 import { type ConfigSource, loadServerConfig } from '@fixora/platform-config';
 import {
   DECISION_POOL_SETTINGS,
+  LOCK_WAIT_MS,
   type Database,
   REQUEST_POOL_SETTINGS,
   type Transaction,
@@ -379,6 +380,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
   const openDatabase = options.createDatabase ?? createDatabase;
   // ADR-0011 P1 to P3 (FIX-HOME-006 D7): the request pool here; the decision pool once the gate passed
   const database = openDatabase({
+    lockWaitMs: LOCK_WAIT_MS.API,
     config: config.database,
     logger,
     pool: REQUEST_POOL_SETTINGS,
@@ -425,6 +427,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     // FIX-HOME-006 D7, D8 (ADR-0011 P1, S2): the decision pool, on which the cross-domain reads a
     // request makes while it holds a request connection run; its acquire wait is bounded
     decisionDatabase = openDatabase({
+      lockWaitMs: LOCK_WAIT_MS.DECISION,
       config: config.database,
       logger,
       pool: DECISION_POOL_SETTINGS,

@@ -422,7 +422,11 @@ describe('FIX-DIAG-008 the two-phase deletion protocol end to end', () => {
   }
 
   beforeAll(async () => {
-    database = createDatabase({ config: { DATABASE_URL: new SecretValue(databaseUrl()) }, logger });
+    database = createDatabase({
+      lockWaitMs: 'none',
+      config: { DATABASE_URL: new SecretValue(databaseUrl()) },
+      logger,
+    });
     admin = createDatabaseTestAdmin(database, {
       applyBundledMigrations: true,
       tables: BUNDLED_MIGRATION_TABLES,

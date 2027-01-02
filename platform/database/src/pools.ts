@@ -36,6 +36,49 @@ export const DECISION_POOL_SETTINGS: DatabasePoolSettings = Object.freeze({
   acquireTimeoutMs: 2000,
 });
 
+/**
+ * How long a transaction waits for one lock, in milliseconds, before PostgreSQL ends the wait and the
+ * transaction rolls back (G-COM-005-62): `lock_timeout`, set for each transaction where it is opened. It
+ * limits the wait for each lock on its own and never how long a statement or a transaction works, so a
+ * long but healthy job is not cut. Technical settings, as above.
+ *
+ * - `API`: locks are held for milliseconds, and the answer is due after ten seconds.
+ * - `JOB`: the regular jobs and the AI worker, where nobody waits. The same as the consumers' own limit.
+ * - `DECISION`: every decision pool. Its callers hold a connection and locks of their own meanwhile.
+ * - `OUTSIDE`: one transaction that records what already happened outside (a provider's answer or its
+ *   report, a paid reading), in the API too: what is known must not be lost to a short wait.
+ */
+export const LOCK_WAIT_MS = Object.freeze({
+  API: 3_000,
+  JOB: 30_000,
+  DECISION: 3_000,
+  OUTSIDE: 30_000,
+});
+
+/**
+ * The option of `transaction` for a step after something already happened outside: an answer that came, a
+ * report that was sent, a reading that was paid for. Never for a step that only might send.
+ */
+export const AFTER_OUTSIDE = Object.freeze({ lockWaitMs: LOCK_WAIT_MS.OUTSIDE });
+
+/** A limit in milliseconds, or `'none'` in words: only a test or a tool has none. */
+export type LockWait = number | 'none';
+
+export function assertLockWait(value: unknown, name: string): LockWait {
+  if (value === 'none') return value;
+  if (
+    typeof value !== 'number' ||
+    !Number.isInteger(value) ||
+    value < 1 ||
+    value > LOCK_WAIT_MS.OUTSIDE
+  ) {
+    throw new TypeError(
+      `${name} must be 'none' or an integer from 1 to ${String(LOCK_WAIT_MS.OUTSIDE)}`,
+    );
+  }
+  return value;
+}
+
 /** A positive integer number of connections and, when present, a positive integer of milliseconds. */
 export function assertPoolSettings(value: unknown): DatabasePoolSettings {
   if (typeof value !== 'object' || value === null) {

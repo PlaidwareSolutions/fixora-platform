@@ -167,6 +167,7 @@ describe('FIX-PROD-004 Part 2: the AI provider fails', () => {
     });
     address = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/v1/messages`;
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(required('DATABASE_URL')) },
       logger,
     });

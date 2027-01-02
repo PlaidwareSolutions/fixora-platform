@@ -109,6 +109,7 @@ describe('G-COM-002-28: a second, different customer or payee reference', () => 
       sink: createMemorySink(),
     });
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
       logger,
     });

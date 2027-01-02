@@ -4,7 +4,7 @@ import {
   type ProviderCallContext,
   isProviderFailure,
 } from '@fixora/platform-adapters';
-import type { Transaction } from '@fixora/platform-database';
+import { AFTER_OUTSIDE, type Transaction } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
 import { getContext } from '@fixora/platform-observability';
 import { type RegisteredPaymentProviders, readPayeeStatus } from '@fixora/platform-payments';
@@ -95,12 +95,14 @@ export async function readAndStorePayeeStatus(
     { payeeReference: reference.providerPayeeReference },
     context,
   );
-  await database.transaction((tx) =>
-    runtime.payeeStatuses.recordReading(tx, {
-      payeeProviderReferenceId: reference.id,
-      status,
-      askedAt,
-    }),
+  await database.transaction(
+    (tx) =>
+      runtime.payeeStatuses.recordReading(tx, {
+        payeeProviderReferenceId: reference.id,
+        status,
+        askedAt,
+      }),
+    AFTER_OUTSIDE,
   );
   return status;
 }

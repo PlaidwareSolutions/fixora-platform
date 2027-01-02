@@ -27,6 +27,10 @@ describe('the public entry point', () => {
         // FIX-COM-006 review m1
         'isInsideTransaction',
         'DECISION_POOL_SETTINGS',
+        // G-COM-005-62
+        'LOCK_WAIT_MS',
+        'AFTER_OUTSIDE',
+        'isWaitLimitFailure',
         'REQUEST_POOL_SETTINGS',
         'databaseSection',
         'isApprovedSchema',

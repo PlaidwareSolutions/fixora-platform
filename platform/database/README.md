@@ -73,10 +73,14 @@ resource, CI job or release step.
 
 ```ts
 import { loadServerConfig } from '@fixora/platform-config';
-import { createDatabase, databaseSection } from '@fixora/platform-database';
+import { LOCK_WAIT_MS, createDatabase, databaseSection } from '@fixora/platform-database';
 
 const { config } = loadServerConfig({ source: process.env, sections: [databaseSection] });
-const database = createDatabase({ config: config.database, logger }); // no connection yet
+const database = createDatabase({
+  config: config.database,
+  logger,
+  lockWaitMs: LOCK_WAIT_MS.API, // required; JOB in a worker, DECISION on a decision pool
+}); // no connection yet
 await database.ping(); // DATABASE_UNAVAILABLE when the server cannot be reached
 await database.assertSchemas(); // DATABASE_SCHEMA_MISSING until `pnpm db:migrate` has run
 // FIX-DEP-007: DATABASE_MIGRATION_PENDING while the ledger lacks a migration this build carries
@@ -188,6 +192,7 @@ runtime validation and does not prove the rows have that shape; there is no row 
 connect                        DATABASE_UNAVAILABLE when no connection can be obtained
 BEGIN
 SET LOCAL search_path = ''     every object name must be schema-qualified; reverts at COMMIT/ROLLBACK
+SET LOCAL lock_timeout = N     the longest wait for one lock (`lockWaitMs`, G-COM-005-62); reverts the same way
 fn(tx)                         statements through tx.query, each a bound parameterised statement
 COMMIT                         when fn resolved and every statement succeeded
 ROLLBACK                       when fn rejected, or when a statement failed and fn returned anyway

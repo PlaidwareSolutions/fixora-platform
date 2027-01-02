@@ -1,6 +1,6 @@
 import { type Money, compare, equals, isZero, money, subtract } from '@fixora/money';
 import { NEVER_CANCELLED, PROVIDER_REJECTED, isProviderFailure } from '@fixora/platform-adapters';
-import { type Transaction, isInsideTransaction } from '@fixora/platform-database';
+import { AFTER_OUTSIDE, type Transaction, isInsideTransaction } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
 import { getContext, runWithContext } from '@fixora/platform-observability';
 import {
@@ -240,11 +240,12 @@ async function createForCapture(
   );
   if (reading === null) {
     if (!overdue) return 'not_readable_yet';
-    return database.transaction((tx) =>
-      handToPerson(runtime, tx, capture, now, 'handed_unreadable'),
+    return database.transaction(
+      (tx) => handToPerson(runtime, tx, capture, now, 'handed_unreadable'),
+      AFTER_OUTSIDE,
     );
   }
-  return database.transaction((tx) => record(runtime, tx, capture, reading, now));
+  return database.transaction((tx) => record(runtime, tx, capture, reading, now), AFTER_OUTSIDE);
 }
 
 /** The provider's number less Fixora's, when both are one currency; zero otherwise. */

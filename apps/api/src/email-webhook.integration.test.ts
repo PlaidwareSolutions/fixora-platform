@@ -23,6 +23,7 @@ import { UNSELECTED_PROVIDER } from './http/authentication.js';
 import { createRouter } from './http/router.js';
 import { type ApiServer, createApiServer } from './http/server.js';
 import { emailWebhookRoutes } from './routes/email-webhook.js';
+import { holdLockFor } from './test-support/held-lock.js';
 
 /**
  * FIX-ENG-006 acceptance criteria "a duplicate provider callback is applied once; an unsigned or
@@ -156,6 +157,8 @@ describe('FIX-ENG-006: the email delivery webhook over the real pipeline', () =>
   beforeAll(async () => {
     const logger = createLogger({ identity, sink: createMemorySink() });
     database = createDatabase({
+      // one second here, three in the API: a report is saved and applied although it waits longer (G-COM-005-62)
+      lockWaitMs: 1_000,
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
       logger,
     });
@@ -256,6 +259,24 @@ describe('FIX-ENG-006: the email delivery webhook over the real pipeline', () =>
         [seeded.userId],
       ),
     ).toBe(1);
+  });
+
+  test('an event whose attempt is held for longer than the limit is applied once; a second delivery is a duplicate', async () => {
+    const seeded = await seed('em_held_1');
+    const text = event('email.delivered', 'em_held_1');
+    const over = await holdLockFor(
+      db(),
+      1_600,
+      'LOCK TABLE engagement.delivery_attempts IN SHARE MODE',
+    );
+    const started = Date.now();
+    const first = await signed('msg_h1', text);
+    await over();
+    expect(first.status).toBe(202);
+    expect(Date.now() - started).toBeGreaterThan(1_200);
+    expect(await stateOf(seeded.notificationId)).toMatchObject({ state: 'DELIVERED' });
+    const again = await signed('msg_h1', text);
+    expect(await again.json()).toMatchObject({ data: { duplicate: true } });
   });
 
   test('an unknown message is refused retryable and no receipt is kept, so the redelivery is applied', async () => {

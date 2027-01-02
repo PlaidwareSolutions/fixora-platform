@@ -122,6 +122,7 @@ describe('FIX-DIAG-009 route-only orchestration against PostgreSQL', () => {
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(required()) },
       logger: createLogger({ identity, sink: createMemorySink() }),
     });

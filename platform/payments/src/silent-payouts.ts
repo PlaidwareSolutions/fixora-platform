@@ -1,6 +1,11 @@
 import type { Money } from '@fixora/money';
 import { type ProviderCallContext, isProviderFailure } from '@fixora/platform-adapters';
-import { type Database, type Transaction, isInsideTransaction } from '@fixora/platform-database';
+import {
+  AFTER_OUTSIDE,
+  type Database,
+  type Transaction,
+  isInsideTransaction,
+} from '@fixora/platform-database';
 
 import { isProviderReference } from './answers.js';
 import { assertDatabase, assertTransaction, readPaymentCallStanding } from './calls.js';
@@ -130,14 +135,16 @@ export async function readSilentPayout(
   }
   const shown = shownResult(answer, row.provider_reference, asked);
   const finding = shown?.finding ?? 'NOTHING';
-  const kept = await database.transaction((tx) =>
-    tx.query(INSERT_PAYOUT_READ_SQL, [
-      operationId,
-      finding,
-      shown?.occurredAt ?? null,
-      startedAt,
-      startedNo,
-    ]),
+  const kept = await database.transaction(
+    (tx) =>
+      tx.query(INSERT_PAYOUT_READ_SQL, [
+        operationId,
+        finding,
+        shown?.occurredAt ?? null,
+        startedAt,
+        startedNo,
+      ]),
+    AFTER_OUTSIDE,
   );
   if (kept.rowCount !== 1) return NOT_ACCEPTED;
   return Object.freeze({
@@ -315,7 +322,7 @@ async function keepRead(
         readOrder: startedNo,
       }),
     );
-  });
+  }, AFTER_OUTSIDE);
 }
 
 /**

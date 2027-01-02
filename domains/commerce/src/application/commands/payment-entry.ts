@@ -1,5 +1,5 @@
 import { NEVER_CANCELLED, type ProviderCallContext } from '@fixora/platform-adapters';
-import type { Database, Transaction } from '@fixora/platform-database';
+import { AFTER_OUTSIDE, type Database, type Transaction } from '@fixora/platform-database';
 import { AppError, isAppError } from '@fixora/platform-errors';
 import { getContext } from '@fixora/platform-observability';
 import {
@@ -337,7 +337,7 @@ async function handToPerson(
     }
     await openHeldItem(runtime, tx, intent, kind, 'PreparePaymentEntry');
     return held();
-  });
+  }, AFTER_OUTSIDE);
 }
 
 /**
@@ -405,8 +405,9 @@ async function customerReferenceOf(
   }
   const { result } = outcome;
   if (result.status === 'SUCCEEDED' && !outcome.conflict) {
-    return database.transaction((tx) =>
-      recordReference(runtime, tx, actor, payment, operationId, result.providerReference),
+    return database.transaction(
+      (tx) => recordReference(runtime, tx, actor, payment, operationId, result.providerReference),
+      AFTER_OUTSIDE,
     );
   }
   if (result.status === 'NOT_APPLIED') {
@@ -422,7 +423,7 @@ async function customerReferenceOf(
             runtime.clock(),
           );
         }
-      });
+      }, AFTER_OUTSIDE);
     }
     warn(runtime, 'commerce: a customer-reference call was not taken', result.code);
     throw unavailable();

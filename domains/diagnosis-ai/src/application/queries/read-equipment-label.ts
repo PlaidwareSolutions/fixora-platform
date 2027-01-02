@@ -1,5 +1,5 @@
 import { AUTH_FORBIDDEN } from '@fixora/platform-auth';
-import type { Database, Transaction } from '@fixora/platform-database';
+import { AFTER_OUTSIDE, type Database, type Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 import { type Telemetry, defineCounter, defineHistogram } from '@fixora/platform-observability';
 import { isRecord } from '@fixora/shared-types';
@@ -373,7 +373,7 @@ export async function readEquipmentLabel(
         },
         after: { purpose: input.purpose, outcome },
       });
-    });
+    }, AFTER_OUTSIDE);
   }
   switch (answer.kind) {
     case 'READ':

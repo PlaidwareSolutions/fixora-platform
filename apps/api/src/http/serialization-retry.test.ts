@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { DATABASE_SERIALIZATION_FAILURE } from '@fixora/platform-database';
+import { endedWith } from '@fixora/platform-database/testing';
 import { AppError } from '@fixora/platform-errors';
 import { describe, expect, test } from 'vitest';
 
@@ -64,6 +65,22 @@ describe('retryOnSerializationFailure (FIX-FUL-002; lead ruling 2026-11-10)', ()
       }),
     ).rejects.toBeDefined();
     expect(calls).toBe(1);
+  });
+
+  test('G-COM-005-62: a lock that was not free in time has the same code and is not waited for again', async () => {
+    const callsOf = async (sqlstate: string) => {
+      let calls = 0;
+      await expect(
+        retryOnSerializationFailure(2, () => {
+          calls += 1;
+          return Promise.reject(endedWith(sqlstate));
+        }),
+      ).rejects.toMatchObject({ code: 'DATABASE_SERIALIZATION_FAILURE', retryable: true });
+      return calls;
+    };
+    expect(await callsOf('55P03')).toBe(1);
+    expect(await callsOf('40001')).toBe(3);
+    expect(await callsOf('40P01')).toBe(3);
   });
 
   test('the bound cannot be raised', async () => {

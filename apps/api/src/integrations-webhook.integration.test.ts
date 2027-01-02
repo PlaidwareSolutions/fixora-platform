@@ -26,6 +26,7 @@ import {
   type IntegrationWebhookComposition,
   integrationWebhookRoutes,
 } from './routes/integrations-webhook.js';
+import { holdLockFor } from './test-support/held-lock.js';
 
 /**
  * FIX-ECO-006 acceptance criteria on the real pipeline and database: the partner ingress composed for
@@ -72,6 +73,8 @@ describe('FIX-ECO-006 partner webhook ingress against the real database', () => 
   beforeAll(async () => {
     const logger = createLogger({ identity, sink });
     database = createDatabase({
+      // one second here, three in the API: a report is saved and applied although it waits longer (G-COM-005-62)
+      lockWaitMs: 1_000,
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
       logger,
     });
@@ -175,6 +178,21 @@ describe('FIX-ECO-006 partner webhook ingress against the real database', () => 
     expect(await again.json()).toMatchObject({ data: { event_id: 'evt_dup', duplicate: true } });
     expect(await rows('acme', 'evt_dup')).toEqual([{ event_type: 'catalog.updated' }]);
     expect(await markers('acme', 'evt_dup')).toHaveLength(1);
+  });
+
+  test('a callback whose record is held for longer than the limit is applied once; a second delivery is a duplicate', async () => {
+    clock = START;
+    if (database === undefined) throw new Error('no database');
+    const over = await holdLockFor(database, 1_600, `LOCK TABLE ${PROBE} IN SHARE MODE`);
+    const started = Date.now();
+    const first = await deliver('acme', partners.acme.callback(event('evt_held')));
+    await over();
+    expect(first.status).toBe(202);
+    expect(Date.now() - started).toBeGreaterThan(1_200);
+    expect(await rows('acme', 'evt_held')).toHaveLength(1);
+    const again = await deliver('acme', partners.acme.callback(event('evt_held')));
+    expect(await again.json()).toMatchObject({ data: { duplicate: true } });
+    expect(await rows('acme', 'evt_held')).toHaveLength(1);
   });
 
   test('a captured delivery replayed inside the timestamp tolerance is refused as a duplicate', async () => {

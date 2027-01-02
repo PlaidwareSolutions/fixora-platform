@@ -1,4 +1,4 @@
-import type { Transaction } from '@fixora/platform-database';
+import { AFTER_OUTSIDE, type Transaction } from '@fixora/platform-database';
 import { NEVER_CANCELLED, isProviderFailure } from '@fixora/platform-adapters';
 import { AppError } from '@fixora/platform-errors';
 import { getContext } from '@fixora/platform-observability';
@@ -217,5 +217,5 @@ export async function runDisputeCheck(
       id: askedByUserId,
     });
     return finding;
-  });
+  }, AFTER_OUTSIDE);
 }

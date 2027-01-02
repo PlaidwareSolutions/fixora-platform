@@ -5,12 +5,14 @@ import { systemActorId } from '@fixora/platform-events';
 import { isAppError } from '@fixora/platform-errors';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
-import { CONSUMED_EVENT_TYPES } from '../../contracts/events.js';
+import { CONSUMED_EVENT_TYPES, OPERATIONAL_EVENT_COUNTS } from '../../contracts/events.js';
 import type { ErasureIntent } from '../../domain/aggregates/model.js';
 import { erasureRepository } from '../../infrastructure/repositories/erasure-repository.js';
 import { evaluationLinkRepository } from '../../infrastructure/repositories/evaluation-link-repository.js';
 import { evaluationRepository } from '../../infrastructure/repositories/evaluation-repository.js';
+import { projectionRepository } from '../../infrastructure/repositories/projection-repository.js';
 import {
+  connectTestDatabase,
   newId,
   newPrediction,
   rejection,
@@ -236,6 +238,38 @@ describe('FIX-INT-004: the ADR-0017 erasure participant', () => {
       await erase(C.cleared, { ...p.cleared(), event_id: newId() }),
     ]).toEqual(['skipped', 'skipped', 'skipped']);
     expect((await intentOf(p)).phase).toBe('DELETED');
+  });
+
+  test('G-COM-005-62: a pass that waits too long for the projection counts the person as kept, and the next pass deletes', async () => {
+    h.now = START;
+    const p = person();
+    const held = await records(p);
+    await erase(C.erasureRequested, p.requested());
+    await erase(C.cleared, p.cleared());
+    const limited = connectTestDatabase(undefined, 200);
+    const job = composeWorkerFor(limited, { now: new Date(WINDOW_ENDS.getTime() + 1) });
+    const limitedPass = () =>
+      withContext(() => job.worker.runErasureHardDeletePass({ batchSize: 100 }));
+    try {
+      const projection = await run(
+        async (tx) =>
+          (await projectionRepository.findProjection(tx, OPERATIONAL_EVENT_COUNTS)) ??
+          (await projectionRepository.createProjection(tx, {
+            projectionKey: OPERATIONAL_EVENT_COUNTS,
+          })),
+      );
+      // as `ComputeMetrics` and a rebuild hold it
+      await run(async (tx) => {
+        await projectionRepository.lockProjection(tx, projection.id, 'UPDATE');
+        expect(await limitedPass()).toMatchObject({ erased: 0, retained: 1 });
+      });
+      expect(await held.count()).toEqual({ evaluations: 1, link: true });
+      expect((await intentOf(p)).phase).toBe('CLEARED');
+      expect(await limitedPass()).toMatchObject({ erased: 1, retained: 0 });
+      expect(await held.count()).toEqual({ evaluations: 0, link: false });
+    } finally {
+      await limited.close();
+    }
   });
 
   test('the account request may arrive first: it opens the tombstone and the later due event finds it', async () => {

@@ -71,6 +71,7 @@ import { type ConfigSource, loadServerConfig } from '@fixora/platform-config';
 import { AppError } from '@fixora/platform-errors';
 import {
   DECISION_POOL_SETTINGS,
+  LOCK_WAIT_MS,
   type Database,
   createDatabase,
   databaseSection,
@@ -532,7 +533,11 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
     identity,
     sink: options.sink ?? createStdoutSink(),
   });
-  const database = (options.createDatabase ?? createDatabase)({ config: config.database, logger });
+  const database = (options.createDatabase ?? createDatabase)({
+    lockWaitMs: LOCK_WAIT_MS.JOB,
+    config: config.database,
+    logger,
+  });
   // FIX-OBS-002: the Day-1 sink is the log at debug until the owner selects a vendor
   const telemetry = createTelemetry({
     identity,
@@ -554,6 +559,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
         refuseAhead: config.runtime.APP_ENV === 'production',
       });
       decisionDatabase = (options.createDatabase ?? createDatabase)({
+        lockWaitMs: LOCK_WAIT_MS.DECISION,
         config: config.database,
         logger,
         pool: DECISION_POOL_SETTINGS,

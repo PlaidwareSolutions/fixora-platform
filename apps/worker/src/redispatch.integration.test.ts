@@ -321,6 +321,7 @@ describe('FIX-EVT-003B redispatch sweep against real PostgreSQL and Redis', () =
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(required('DATABASE_URL')) },
       logger,
     });

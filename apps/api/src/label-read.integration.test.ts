@@ -5,6 +5,7 @@ import { connect, createServer } from 'node:net';
 import type { LabelReadingComposition } from '@fixora/domain-diagnosis-ai/application';
 import { createApiClient, runCommand } from '@fixora/api-client';
 import { SecretValue } from '@fixora/platform-config';
+import { LOCK_WAIT_MS } from '@fixora/platform-database';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import { type RedisStore, createRedisStore, redisSection } from '@fixora/platform-queues';
 import { type RateLimiter, createRateLimiter } from '@fixora/platform-security';
@@ -22,6 +23,7 @@ import {
 } from './test-support/identity-api.js';
 import { ROOM_FOR_THE_DAY, createScriptedLabelReader } from './test-support/label-reader.js';
 import { LABEL_RUNS_AS, activateLabelRollout } from './test-support/label-rollout.js';
+import { holdLockFor } from './test-support/held-lock.js';
 import { type Company, type Person, SupplyWorld } from './test-support/supply-world.js';
 
 /**
@@ -742,6 +744,28 @@ describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
       expect(await cost()).toEqual([calls + 1, spent + 5000]);
     }
     expect(sent).toHaveLength(2);
+  });
+
+  test('what a paid read cost is saved although its table is held for longer than the limit, and nobody pays twice (G-COM-005-62)', async () => {
+    let over: (() => Promise<void>) | undefined;
+    answer = async () => {
+      over = await holdLockFor(
+        a().database,
+        LOCK_WAIT_MS.API + 600,
+        'LOCK TABLE diagnosis.ai_provider_calls IN SHARE MODE',
+      );
+      return READING;
+    };
+    const before = await everyRow(a());
+    const got = await readHome();
+    await over?.();
+    expect(got.status, JSON.stringify(got.body)).toBe(200);
+    expect(sent).toHaveLength(1);
+    expect(changed(before, await everyRow(a()))).toEqual({
+      'platform.audit_events': 1,
+      'diagnosis.label_read_calls': 1,
+      'diagnosis.ai_provider_calls': 1,
+    });
   });
 
   test('only so many reads hold a photo at once, both purposes together; the next is refused before its photo is received', async () => {

@@ -4,7 +4,12 @@ import {
   type ProviderCallContext,
   isProviderFailure,
 } from '@fixora/platform-adapters';
-import { type Database, type Transaction, isInsideTransaction } from '@fixora/platform-database';
+import {
+  AFTER_OUTSIDE,
+  type Database,
+  type Transaction,
+  isInsideTransaction,
+} from '@fixora/platform-database';
 
 import { isProviderReference } from './answers.js';
 import { assertDatabase, assertTransaction } from './calls.js';
@@ -439,7 +444,7 @@ export async function readClosedCall(
     });
     await whenKept(tx, read);
     return read;
-  });
+  }, AFTER_OUTSIDE);
 }
 
 export interface ClosedCallRead {

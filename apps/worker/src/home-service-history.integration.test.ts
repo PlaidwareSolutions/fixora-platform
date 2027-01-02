@@ -107,6 +107,7 @@ describe('FIX-HOME-008: a forced projection failure leaves the work order untouc
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(required('DATABASE_URL')) },
       logger,
     });

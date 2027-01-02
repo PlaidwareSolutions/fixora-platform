@@ -3,9 +3,15 @@ import { type LogFields, type Logger, describeError } from '@fixora/platform-obs
 
 import type { Driver, DriverConnection } from '../driver.js';
 import { DATABASE_UNAVAILABLE } from '../errors.js';
+import type { LockWait } from '../pools.js';
 import { elapsedMs, now } from '../timing.js';
 import { DATABASE_COMMIT_UNKNOWN, DATABASE_STATEMENT_FAILED } from './errors.js';
-import { normalizeCommitFailure, normalizeStatementFailure } from './normalize.js';
+import {
+  normalizeCommitFailure,
+  normalizeStatementFailure,
+  LOCK_NOT_AVAILABLE,
+  serializationSqlstate,
+} from './normalize.js';
 import { type QueryParam, prepareParams } from './params.js';
 
 /**
@@ -13,7 +19,8 @@ import { type QueryParam, prepareParams } from './params.js';
  * one pooled connection, with the only data-access entry the package offers. The protocol is
  * connect, `BEGIN`, the transaction-local qualification setting, the callback, then `COMMIT` or
  * `ROLLBACK`, then release (or discard, when the connection's state cannot be trusted). There is
- * no nesting, savepoint, isolation option, read-only option, timeout or retry.
+ * no nesting, savepoint, isolation option, read-only option, statement timeout or retry; only the wait
+ * for a lock has a limit (G-COM-005-62).
  *
  * Invariants:
  * - a `Transaction` is usable only inside its callback; once the callback settles the handle is
@@ -61,6 +68,12 @@ export interface Transaction {
  */
 export const QUALIFICATION_SQL = "SET LOCAL search_path = ''";
 
+/** The same statement with the limit of the wait for a lock, which ends with the transaction too. */
+export const openingSql = (lockWaitMs: LockWait): string =>
+  lockWaitMs === 'none'
+    ? QUALIFICATION_SQL
+    : `${QUALIFICATION_SQL}; SET LOCAL lock_timeout = ${String(lockWaitMs)}`;
+
 export const OPERATION = 'database.transaction';
 
 export type TransactionResult = 'committed' | 'rolled-back' | 'failed' | 'commit-unknown';
@@ -80,6 +93,7 @@ export async function runTransaction<T>(
   driver: Driver,
   log: Logger,
   fn: (tx: Transaction) => Promise<T>,
+  lockWaitMs: LockWait = 'none',
 ): Promise<T> {
   if (typeof fn !== 'function') throw new TypeError('transaction needs a callback function');
   const started = now();
@@ -87,7 +101,7 @@ export async function runTransaction<T>(
 
   /** Logging never fails the transaction: the logger contract is non-throwing, and this is belt and braces. */
   const emit = (
-    level: 'debug' | 'info' | 'error',
+    level: 'debug' | 'info' | 'warn' | 'error',
     message: string,
     result: TransactionResult,
     fields: LogFields = {},
@@ -103,6 +117,20 @@ export async function runTransaction<T>(
     } catch {
       // deliberately swallowed
     }
+  };
+
+  /** Error tracking gets no failure that may be repeated, so a wait that reached its limit is its own line. */
+  const noteLockWait = (failure: AppError): void => {
+    if (serializationSqlstate(failure) !== LOCK_NOT_AVAILABLE) return;
+    emit('warn', 'database lock wait reached its limit', 'failed', {
+      ...(lockWaitMs === 'none' ? {} : { lock_wait_ms: lockWaitMs }),
+      sqlstate: LOCK_NOT_AVAILABLE,
+    });
+  };
+  /** Which of the three it was; `describeError` leaves the cause out on purpose. */
+  const sqlstateField = (error: unknown): LogFields => {
+    const sqlstate = serializationSqlstate(error);
+    return sqlstate === undefined ? {} : { sqlstate };
   };
 
   let connection: DriverConnection;
@@ -153,6 +181,7 @@ export async function runTransaction<T>(
         } catch (error) {
           const failure = normalizeStatementFailure(error);
           remembered ??= failure;
+          noteLockWait(failure);
           throw failure;
         }
       })();
@@ -185,7 +214,7 @@ export async function runTransaction<T>(
   try {
     try {
       await connection.query('BEGIN');
-      await connection.query(QUALIFICATION_SQL);
+      await connection.query(openingSql(lockWaitMs));
     } catch (error) {
       discard = true; // BEGIN may have succeeded: the session's state is unknown
       const failure = normalizeStatementFailure(error);
@@ -204,6 +233,7 @@ export async function runTransaction<T>(
       if (!(await rollback())) discard = true;
       emit('info', 'database transaction rolled back', 'rolled-back', {
         ...describeError(outcome.error),
+        ...sqlstateField(outcome.error),
         ...discardedField(),
       });
       throw outcome.error;
@@ -217,6 +247,7 @@ export async function runTransaction<T>(
         'failed',
         {
           ...describeError(remembered),
+          ...sqlstateField(remembered),
           ...discardedField(),
         },
       );
@@ -237,8 +268,11 @@ export async function runTransaction<T>(
           { ...describeError(failure), ...discardedField() },
         );
       } else {
+        // a check that waits for the commit can wait for a lock too
+        noteLockWait(failure);
         emit('error', 'database transaction failed at commit', 'failed', {
           ...describeError(failure),
+          ...sqlstateField(failure),
           ...discardedField(),
         });
       }
