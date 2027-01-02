@@ -38,7 +38,9 @@ only module of the repository that imports the Stripe server SDK (`src/transport
 
 - `capture` without `platformFee`, `createCustomerReference` without `payeeReference`, and a status
   read by operation id without `accountReference` (the port on `main` lacks them; see the plan).
-- `onboardPayee` until the connected-account configuration is decided (P2-O4). It creates the account
+- `onboardPayee` and `createOnboardingAddress` where the environment has no connected-account
+  configuration: everywhere but Staging, which has one for test money only since 2026-12-31. For real
+  money it is not decided (P2-O4). `onboardPayee` creates the account
   through Accounts v2 (`POST /v2/core/accounts`), the one request sent with a newer API version; no
   name and no email is sent (ADR-0021, amendment of 2026-12-29).
 - No hosted page is given to a company before Stripe has confirmed the manual payout schedule of its
@@ -50,10 +52,11 @@ only module of the repository that imports the Stripe server SDK (`src/transport
 
 `PAYMENT_ENVIRONMENTS` (`src/environments.ts`) is code, never configuration.
 
-| Environment          | May select a provider                                 | Key it takes | Onboarding, payouts, raises |
-| -------------------- | ----------------------------------------------------- | ------------ | --------------------------- |
-| Development, Staging | yes                                                   | test only    | withheld                    |
-| Production           | no, until a reviewed change names the decision record | none today   | withheld                    |
+| Environment | May select a provider                                 | Key it takes | Onboarding          | Payouts, raises |
+| ----------- | ----------------------------------------------------- | ------------ | ------------------- | --------------- |
+| Development | yes                                                   | test only    | withheld            | withheld        |
+| Staging     | yes                                                   | test only    | on, test money only | withheld        |
+| Production  | no, until a reviewed change names the decision record | none today   | withheld            | withheld        |
 
 A service that is set otherwise refuses to start. It names the setting, never its value.
 

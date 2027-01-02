@@ -31,8 +31,9 @@ export { paymentsSection };
  * the key, never its value). Production refuses to start with `stripe`, with a test key too, until a
  * reviewed change names its approval record. Otherwise:
  *
- * - `providers`: the registered Stripe ports Commerce calls (test mode only; onboarding, payouts and
- *   raising a hold withheld by code until P2-O4, G-COM-002-8 and G-HO-013-H5-2);
+ * - `providers`: the registered Stripe ports Commerce calls (test mode only; payouts and raising a hold
+ *   withheld by code until G-COM-002-8 and G-HO-013-H5-2; onboarding on in Staging only, for test
+ *   money, and withheld elsewhere until P2-O4);
  * - `webhook(recorder, database, payeeChanged)`: the `/webhooks/payments/stripe` route's composition with
  *   the Stripe verifier, Commerce's recorder and Commerce's question about a changed account;
  * - `publishableKey`: the non-secret key the payment entry is opened with (P2-D9). The API serves it

@@ -161,7 +161,7 @@ command and label it names was looked up in the code. Three things were wrong or
 
 | What | Where it comes from |
 | --- | --- |
-| Raising a hold and setting up companies are withheld as well, not only payouts. A refused higher hold is no outage | `PAYMENT_ENVIRONMENTS` (`platform/payments-stripe/src/environments.ts`), G-HO-013-H5-2 |
+| Raising a hold and setting up companies are withheld as well, not only payouts. A refused higher hold is no outage. *Since 2026-12-31 setting up companies is on in the row of Staging, for test money only: a setup that fails there can be an outage once a provider is selected* | `PAYMENT_ENVIRONMENTS` (`platform/payments-stripe/src/environments.ts`), G-HO-013-H5-2 |
 | Reports that Fixora refuses (a wrong webhook secret, another API version) had no steps in the guide | `platform/payments-stripe/src/verifier.ts`, `platform/webhooks/src/errors.ts`; the resend limits of `payment-webhook-resend.md` |
 | One label was quoted in words the page no longer uses | `apps/operations/src/lib/payments/labels.ts` |
 
