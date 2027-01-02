@@ -129,6 +129,6 @@ Unit, typecheck, lint and `test:architecture` for `platform-outbox`, `platform-q
 ## Security review by hand, 2027-01-02
 
 The code on `main` at `929c2453a` was reviewed by hand. This was not a run of the `/security-review`
-command, and no box is ticked for it. The sweep, the consumer router and migration 0022 were read. A
-false job under the id of a lost event was tried against a real database and queue. No finding of
-medium severity or higher.
+command, and no box is ticked for it. The sweep, the consumer router and migration 0022 were read.
+The recovery of a lost event was tried against a real database and queue. No finding of medium
+severity or higher.

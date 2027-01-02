@@ -272,6 +272,6 @@ Battery on this tree, all 16 steps exit 0: lint, format, typecheck, architecture
 ## Security review by hand, 2027-01-01
 
 The code on `main` at `929c2453a` was reviewed by hand. This was not a run of the `/security-review`
-command, and no box is ticked for it. The server side of the scope was read. Attacks on household
-ownership, the access grant and repeated requests were tried against the running API. No finding of
-medium severity or higher.
+command, and no box is ticked for it. The server side of the scope was read; the browser part was
+not reviewed. Attacks on household ownership, the access grant and repeated requests were tried
+against the running API. No finding of medium severity or higher.
