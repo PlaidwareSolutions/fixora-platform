@@ -77,7 +77,7 @@ written acceptance, per finding, with its date). Owner is the role that closes i
 | FIX-DIAG-009 L-1, the media worker's reach and confinement (`FIX-DIAG-009-plan.md` section 3a) | TM-I-04 | Owner decision before processing is on in Production; fails closed until then |
 | H-13 item 19 of the beta entry checklist (`diagnosis-slice.md`) | TM-I-03, TM-I-04, TM-I-12 | Carried into FIX-PROD-007's checklist (W11-C9) |
 | H-16 staff access, ADR-0015 rule R-1 | TM-I-12 | FIX-SEC-005 and OD-W8-13; fails closed until then |
-| The open `/security-review` boxes of earlier requirements (section 4a) | TM-I-19 | The pass runs before the invited homeowner beta, as the progress report already says for three of them |
+| The open `/security-review` boxes of earlier requirements (section 4a) | TM-I-19 | The pass runs before the invited homeowner beta. The progress report says so for three of them; this table applies it to the rest |
 
 ### 4a. The open `/security-review` boxes
 
@@ -86,12 +86,16 @@ Fifteen requirement files of Waves 1 and 2 hold an unticked box. Each was read a
 
 | What the record shows | Requirements | What is left |
 | --- | --- | --- |
-| A security review ran, and its findings were closed or there were none. Only the box stayed open | FIX-DIAG-004, FIX-DIAG-005, FIX-DIAG-006, FIX-DIAG-007, FIX-ID-006, FIX-OPSW-001, FIX-OPSW-005, FIX-VS-002 | Nothing for this item. The reviews of FIX-DIAG-005 and FIX-DIAG-006 ran before the last fixes |
+| A security review ran, and its findings were closed or there were none. Only the box stayed open | FIX-DIAG-004, FIX-DIAG-005, FIX-DIAG-006, FIX-DIAG-007, FIX-ID-006, FIX-OPSW-001, FIX-OPSW-005, FIX-VS-002 | Nothing for this item. Some of these reviews ran before the last fixes: FIX-DIAG-005, FIX-DIAG-006, FIX-OPSW-005 and FIX-VS-002. The one of FIX-VS-002 covers its Part 2; Part 1 had a STANDARD review |
 | An independent review with a security part ran, and its findings were closed. The separate pass has no record | FIX-HO-001, FIX-HO-002, FIX-HOME-002, FIX-HOME-005, FIX-HOME-006 | The pass (TM-I-19) |
 | An independent review ran and its findings were closed. Its record names no security part, and no pass ran or is named | FIX-DIAG-002, FIX-VS-001 | The pass (TM-I-19) |
 
-FIX-DIAG-003 and FIX-HO-003 (both STANDARD) have no such box, and their records say that the pass did not run. They belong to
-TM-I-19 as well. That makes nine requirements.
+FIX-DIAG-003, FIX-HO-003 and FIX-EVT-003B have no such box, and their records say that the pass did not run. They
+belong to TM-I-19 as well: ten requirements.
+
+**This is not a complete count.** Twenty other finished requirements of Waves 1 and 2 have no such box either, and
+their records were not read for this table. Still to do before the invited homeowner beta: read those records and
+decide which of them need the pass. Nobody is named for it yet.
 
 ## 5. The application half: the merged journeys
 

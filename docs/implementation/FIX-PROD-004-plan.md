@@ -94,7 +94,7 @@ No drill ended with an ambiguous outcome recorded as success. A cut `COMMIT` is 
 | Drill | Fault | Expected | Observed |
 | --- | --- | --- | --- |
 | 17. PostgreSQL, the AI worker | Cut while the AI provider has a case | Nothing half-stored, the worker stays up, and the case is finished once afterwards | As expected. The answer that could not be stored is lost, so the provider is asked once more: that call is paid twice. The log says `ai provider call may not be recorded` |
-| 18. Redis, the AI worker | Cut while the provider has one case and another waits | The case in hand is not lost; the other follows by itself; each is analysed once | As expected. The first case is stored during the outage, because that needs only PostgreSQL |
+| 18. Redis, the AI worker | Cut while the provider has one case and another waits | The case in hand is not lost; the other follows by itself; each is analysed once | As expected. The first case is stored during the outage, because that needs only PostgreSQL. Not shown: whether the first job was delivered a second time |
 | 6, a third upload. Completion photos | The store takes the question and never answers | The requests end, no photo counts as proof, no connection is kept; the same requests then succeed | As expected (G-PROD-004-1, fourth row) |
 
 For these, one rule at a time was broken in the code and the drill failed: a failed job counted as done (17),
