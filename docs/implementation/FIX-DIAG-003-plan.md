@@ -211,3 +211,10 @@ An independent STANDARD review ran at `c269721`: approve with fixes. The eight i
 
 - **Lifecycle.** The requirement file is marked DONE on this branch, with the proven boxes ticked; the progress report is not edited here, and its DONE comes after merge through reconciliation.
 - **After merge.** No migration and no new Railway variables. The smoke check must pass on Development and Staging.
+
+## Security review by hand, 2027-01-01
+
+The code on `main` at `929c2453a` was reviewed by hand. This was not a run of the `/security-review`
+command, and no box is ticked for it. The scope and its code were read. Illegal moves, late results
+and concurrent reviewers were tried against the running application. No finding of medium severity
+or higher.
