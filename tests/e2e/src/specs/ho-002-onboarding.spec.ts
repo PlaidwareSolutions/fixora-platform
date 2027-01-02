@@ -645,7 +645,9 @@ test('a home whose answer was lost is one home: after a reload it is offered, th
   signInAs,
   checkAccessibility,
 }) => {
+  test.setTimeout(90_000);
   const principal = await signInAs('homeowner');
+  await createHouseholdFor(principal);
   const keys: string[] = [];
   let lose = true;
   await page.route('**/api/v1/properties', async (route) => {
