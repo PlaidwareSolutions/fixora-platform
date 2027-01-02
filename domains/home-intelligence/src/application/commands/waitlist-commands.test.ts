@@ -67,6 +67,7 @@ function harness(options: { served?: boolean; existing?: boolean } = {}) {
       calls.push('find');
       return Promise.resolve(options.existing === true ? entry : undefined);
     },
+    renewWaitlistEntry: () => Promise.resolve(undefined),
     insertWaitlistEntry: () => {
       calls.push('insert');
       return Promise.resolve({ entry, created: true });
