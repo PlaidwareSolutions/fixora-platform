@@ -6,21 +6,18 @@
  */
 import { registerHooks } from 'node:module';
 
-import type * as WebServerErrors from '../web-server-errors.js';
-
+// Node runs the sources themselves, and they name each other as they are after the build
 registerHooks({
   resolve: (name, context, next) =>
     next(
-      name.startsWith('./') && context.parentURL?.endsWith('.ts') === true
+      /^\.{1,2}\//.test(name) && context.parentURL?.endsWith('.ts') === true
         ? name.replace(/\.js$/, '.ts')
         : name,
       context,
     ),
 });
 
-const { installWebServerErrorOutput } = (await import(
-  new URL('../web-server-errors.ts', import.meta.url).href
-)) as typeof WebServerErrors;
+const { installWebServerErrorOutput } = await import('../web-server-errors.js');
 
 const PLANTED = 'planted sentence about a kitchen';
 const failure = (): Error =>
