@@ -45,7 +45,7 @@ export const CREDENTIAL_TONE: Readonly<
 };
 
 export const CREDENTIAL_KIND: Readonly<Record<SupplyCredentialResponse['kind'], string>> = {
-  LICENSE: 'Licence',
+  LICENSE: 'License',
   INSURANCE: 'Insurance',
   OTHER: 'Other',
 };

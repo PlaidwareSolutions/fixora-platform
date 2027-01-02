@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
 import { registerPaymentProviders } from '@fixora/platform-payments';
 import { createStripePaymentProviders } from '@fixora/platform-payments-stripe';
+import { readAuditEvents } from '@fixora/platform-audit/testing';
 import { ageTestPaymentCall, lapseTestPaymentCall } from '@fixora/platform-payments/testing';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 
@@ -512,6 +513,19 @@ describe('FIX-PROD-004 Part 3: the payment provider fails', () => {
       { error: { details: { reason: 'SECOND_PERSON_NEEDED' } } },
     ]);
     ok(await end(secondStaff));
+    // G-COM-005-10: the refused try of the same person left one row, and nothing else of that request
+    const tries = async (who: Person) =>
+      (await readAuditEvents(a().database, { actorId: who.userId })).filter(
+        (row) => row.action.endsWith('second-person.refused') && row.resource_id === job.paymentId,
+      );
+    expect(await tries(secondStaff)).toEqual([]);
+    expect(await tries(staff)).toMatchObject([
+      {
+        action: 'payment.second-person.refused',
+        reason: null,
+        after_summary: { request: 'reconcilePayment', rule: 'SECOND_PERSON_NEEDED' },
+      },
+    ]);
     expect(await homeownerSees(job)).toBe('AUTH_FAILED');
     expect(await openItems(job)).toEqual([]);
     await newPayment(job);

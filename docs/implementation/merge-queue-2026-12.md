@@ -80,12 +80,12 @@ Properties:
 - The tree that lands passed the pull request's CI, which keeps the affected scope of
   `scripts/ci-prepare.mjs`; the push to `main` after each merge still runs everything, the next merge
   waits for that run, and Railway still deploys only a green `main` commit.
-- Throughput one at a time is about one pull request per CI run; batches (below) land up to three
+- Throughput one at a time is about one pull request per CI run; batches (below) land up to six
   per run.
 
 ### 2.1 Batches (amended 2026-12-01, owner go-ahead to make the queue faster)
 
-`scripts/merge-queue-batch.mjs`. When the first two or three entries in queue order are each
+`scripts/merge-queue-batch.mjs`. When the first two to six entries in queue order are each
 _batchable_ (not a draft, this repository, CI passed on its own head, `mergeable_state` clean,
 behind, unstable or dirty, and no unresolved review conversation, counted through GraphQL), the
 queue builds one combined head instead of updating the first entry: `main`, then each entry merged
@@ -123,6 +123,12 @@ their heads and the `main` it was built on. CI runs once on that pull request.
 - **Could not be built** (fewer than two members merge together, or any fault: fetch, push, opening
   the pull request): the head entry goes one at a time in the same run, so a lasting fault slows the
   queue to one at a time but never stalls it.
+
+**Groups of up to six since 2027-01-01** (three before): recommended option taken under the
+part-owner's standing instruction; the checks are unchanged. The price is a failed group: its members
+go one at a time, so six of them take about twice as long as three did. If groups fail often, the
+smallest better rule is to test a failed group again in halves (three and three) before going one at
+a time. That is not built.
 
 Only one batch is open at a time, and nothing else advances while it is. Lane branches are never
 written by a batch: the batch branch belongs to the queue. Checked by hand on 2026-12-01: built from

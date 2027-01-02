@@ -3,17 +3,18 @@ import type { AppEnvironment } from '@fixora/platform-config';
 import { AppError, type ErrorDefinition } from '@fixora/platform-errors';
 import { type Logger, describeError } from '@fixora/platform-observability';
 import { isRecord } from '@fixora/shared-types';
-import { Queue } from 'bullmq';
+import { type Job, Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
 
 import { QUEUE_PUBLISH_FAILED, normalizeRedisFailure } from './errors.js';
 import type { QueueConnection } from './queue-connection.js';
+import { MAX_STALLED_COUNT } from './event-worker.js';
 import { EVENT_DISPATCH_JOB, type QueueName, queuePrefix, queuesFor } from './topology.js';
 
 /** The two things the publisher needs from a queue; the BullMQ `Queue` satisfies it, a test stand-in too. */
 export interface QueueLike {
   add(name: string, data: unknown, options: { readonly jobId: string }): Promise<unknown>;
-  /** The job with this id in any state, or `undefined` when Redis holds none (FIX-EVT-003B). */
+  /** The BullMQ job with this id in any state, or `undefined` when Redis holds none (FIX-EVT-003B). */
   getJob(jobId: string): Promise<unknown>;
   close(): Promise<void>;
 }
@@ -30,6 +31,15 @@ export interface BullmqEventPublisherOptions {
   readonly logger: Logger;
   /** The queue constructor; BullMQ's `Queue` by default, a stand-in under test. */
   readonly createQueue?: QueueFactory;
+}
+
+/** A job that ended as failed in Redis: nobody takes it again. Names and numbers, never a payload. */
+export interface FailedQueueJob {
+  /** How often it was started, at least 1. */
+  readonly attempts: number;
+  /** Whether it lost its worker more often than the stall limit allows. */
+  readonly stalled: boolean;
+  readonly failedAt: Date;
 }
 
 /** The `EventPublisher` of `@fixora/platform-outbox` over BullMQ, plus the close the bootstrap calls. */
@@ -53,6 +63,12 @@ export interface EventQueuePublisher {
    * `false`.
    */
   hasJob(envelope: EventEnvelope, queue: QueueName): Promise<boolean>;
+  /**
+   * The job of `envelope` on `queue` if it ended as failed, otherwise `undefined` (also when Redis
+   * holds none). Read-only, with the errors of `hasJob`. Such a job is never delivered again, so its
+   * failure record has to exist.
+   */
+  findFailedJob(envelope: EventEnvelope, queue: QueueName): Promise<FailedQueueJob | undefined>;
   close(): Promise<void>;
 }
 
@@ -183,6 +199,24 @@ export function createBullmqEventPublisher(
       try {
         const job = await queue(on).getJob(envelope.event_id);
         return job !== undefined && job !== null;
+      } catch (error) {
+        throw normalizeRedisFailure(error);
+      }
+    },
+    async findFailedJob(envelope, on) {
+      if (closed) throw new TypeError('findFailedJob: the publisher is closed');
+      assertEnvelopeIdentity(envelope, 'findFailedJob');
+      assertRouted(envelope, on, 'findFailedJob');
+      try {
+        const job = (await queue(on).getJob(envelope.event_id)) as Job | null | undefined;
+        if (job === undefined || job === null || (await job.getState()) !== 'failed') {
+          return undefined;
+        }
+        return Object.freeze({
+          attempts: Math.max(job.attemptsStarted, 1),
+          stalled: job.stalledCounter > MAX_STALLED_COUNT,
+          failedAt: new Date(job.finishedOn ?? job.timestamp),
+        });
       } catch (error) {
         throw normalizeRedisFailure(error);
       }

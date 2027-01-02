@@ -92,18 +92,17 @@ export const COUNTED_FACTORS: readonly AuthFactor[] = Object.freeze([
 ]);
 
 /**
- * The authenticator kinds: a factor bound to a device the person holds (an authenticator-app code,
- * or a passkey). `'multi'` needs at least one (FIX-SEC-004 HIGH review M-B, lead ruling 2026-11-07,
- * founder ratification queued; ADR-0014 decision 3 note of 2026-11-07).
+ * The authenticator kinds of a staff session, of which `'multi'` needs at least one: the
+ * authenticator app. A passkey joins them when the staff applications themselves offer passkeys
+ * (ADR-0014 notes of 2026-11-07 and 2027-01-01).
  */
-export const AUTHENTICATOR_FACTORS: readonly AuthFactor[] = Object.freeze(['totp', 'passkey']);
+export const AUTHENTICATOR_FACTORS: readonly AuthFactor[] = Object.freeze(['totp']);
 
 /**
- * ADR-0014 decision 3, as tightened on 2026-11-07: `'multi'` is satisfied when the session shows two
- * distinct counted factor kinds, at least one of them an authenticator kind. So an email code plus a
- * TOTP code, or a passkey plus an email code, pass; an email code plus a password, an email code
- * plus OAuth, a passkey alone and anything involving only `other` are refused. A passkey still counts
- * as one factor (engineering's default, an open founder decision in the ADR).
+ * ADR-0014 decision 3, as tightened on 2026-11-07 and 2027-01-01: `'multi'` is satisfied when the
+ * session shows two distinct counted factor kinds, at least one of them an authenticator kind. So an
+ * authenticator-app code plus any other counted kind passes; two kinds without it, and one kind
+ * alone, are refused. Only staff rules ask for `'multi'`.
  */
 export function requireMultiFactor(principal: AuthenticatedPrincipal): void {
   const kinds = new Set(

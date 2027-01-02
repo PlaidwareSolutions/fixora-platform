@@ -3,6 +3,7 @@
  * server's `AppointmentResponse` and a total table from the server's state to an outcome. The
  * client holds no number, no rule and no time of its own: the window is the server's, shown as it
  * arrived; an unknown state is neutral; an action exists only when the server's answer lists it.
+ * The one thing read from the device's clock is that a window is over (`isOver`), for the words only.
  */
 export type AppointmentOutcome =
   | 'unscheduled'
@@ -42,6 +43,10 @@ export interface ArrivalWindow {
   readonly startsAt: string;
   readonly endsAt: string;
 }
+
+/** The window has ended by the device's clock. It changes words only: the visit stays as the server says. */
+export const isOver = (window: ArrivalWindow | undefined, now: number = Date.now()): boolean =>
+  window !== undefined && Date.parse(window.endsAt) <= now;
 
 /**
  * The actions the server's answer allows. PROVISIONAL (hand-off H-1): `AppointmentResponse` does not

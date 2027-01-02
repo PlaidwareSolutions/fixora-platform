@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { readBookingOffer, windowId } from '../../lib/booking/offer';
 import { CASE, at, rawOffer, resultWith } from '../../lib/booking/fixtures.test-support';
 import type { ClosedByFixora, Outcome } from '../../lib/booking/request-view';
+import { CANCEL_FREE } from '../../lib/tracking/cancel-words';
 import type { VisitStage } from '../../lib/tracking/visit-stage';
 import { BookingEntryView } from './booking-entry';
 import {
@@ -15,6 +16,7 @@ import {
   RefusalView,
   RequestOutcomeView,
   SentView,
+  type TimesPassed,
 } from './booking-views';
 
 const noop = () => undefined;
@@ -54,6 +56,20 @@ describe('the entry action (FIX-HO-008 D1; FIX-FUL-006 D-9)', () => {
           <BookingEntryView caseId={CASE} read={{ offer: readBookingOffer(none), requests: [] }} />,
         ),
       ).toBe('');
+    }
+  });
+
+  it('shows the sentence about booking only where there is no action', () => {
+    for (const offer of [undefined, readBookingOffer(resultWith(rawOffer()))]) {
+      const shown = renderToStaticMarkup(
+        <BookingEntryView
+          caseId={CASE}
+          read={{ offer, requests: [{ id: REQUEST, state: 'SCHEDULED' }] }}
+          notice={<p>SERVER BOOKING</p>}
+        />,
+      );
+      expect(shown.includes('SERVER BOOKING')).toBe(offer === undefined);
+      expect(shown.includes('data-testid="booking-entry"')).toBe(offer !== undefined);
     }
   });
 
@@ -224,6 +240,48 @@ describe('outcomes and refusals', () => {
     expect(text('assigned', false)).not.toMatch(/visit time|not confirmed/);
     for (const o of outcomes.filter((x) => x !== 'assigned'))
       expect(text(o, true)).toBe(text(o, false));
+  });
+  it('times that are over: the page says so and what to do, instead of waiting for a visit time', () => {
+    const text = (
+      o: Outcome,
+      timesPassed: TimesPassed | undefined,
+      visitStage: VisitStage = 'planned',
+    ) =>
+      renderToStaticMarkup(
+        <RequestOutcomeView
+          outcome={o}
+          noVisit
+          timesPassed={timesPassed}
+          visitStage={visitStage}
+          stale={false}
+          onRetry={noop}
+        />,
+      );
+    const mine = { mayCancel: true, caseId: 'c-1' };
+    for (const html of [text('assigned', mine), text('scheduled', mine, 'cancelled')]) {
+      expect(html).toContain('The times you gave us have passed, and no visit is booked.');
+      expect(html).toContain('cancel this request and send a new one');
+      expect(html).toContain(CANCEL_FREE);
+      expect(html).toContain('href="/diagnose/result?case=c-1"');
+      expect(html).toContain('If that is not possible, start a new diagnosis.');
+      expect(html).not.toMatch(/Once it is|If a new time is set|No visit time is set/);
+    }
+    // a member of the household cannot cancel it: they are told who can, and nothing about a charge
+    const member = text('assigned', { mayCancel: false, caseId: 'c-1' });
+    expect(member).toContain(
+      'The times given for this request have passed, and no visit is booked.',
+    );
+    expect(member).toContain('The person who made the request can cancel it');
+    expect(member).not.toMatch(/charged|href="\/diagnose/);
+    expect(text('assigned', { mayCancel: true, caseId: undefined })).not.toContain('your result');
+    // the cancelled visit itself is not read yet: no visit is called scheduled meanwhile
+    expect(text('scheduled', mine)).toContain('No visit is planned now');
+    expect(text('scheduled', mine)).not.toContain('Your appointment');
+    // a visit that began or is over, or a request that is something else, keeps its words
+    for (const stage of ['begun', 'done'] as const)
+      expect(text('scheduled', mine, stage)).toBe(text('scheduled', undefined, stage));
+    for (const o of outcomes.filter((x) => x !== 'assigned' && x !== 'scheduled'))
+      expect(text(o, mine)).toBe(text(o, undefined));
   });
   it('a visit begun, cancelled or done is no longer called scheduled; no other state changes its words', () => {
     const text = (o: Outcome, visitStage: VisitStage) =>

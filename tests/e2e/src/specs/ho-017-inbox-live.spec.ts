@@ -191,4 +191,9 @@ test('AC-1: a person with nothing delivered reads an empty inbox and no number',
   await expect(page.getByTestId('notifications-link')).toHaveAttribute('data-unread', '0');
   await expect(page.getByTestId('notifications-link')).toHaveAccessibleName('Notifications');
   await checkAccessibility();
+  // and why none came: the real server says service updates is off, and the choice is one press away
+  const note = page.getByTestId('inbox-updates-off');
+  await expect(note).toContainText('Service updates are switched off for you.');
+  await note.getByRole('link', { name: 'Notification preferences' }).click();
+  await expect(page).toHaveURL(/\/account\/preferences$/);
 });

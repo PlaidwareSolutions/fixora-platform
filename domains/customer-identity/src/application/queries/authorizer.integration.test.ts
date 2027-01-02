@@ -282,23 +282,48 @@ describe('FIX-ID-005 the Customer & Identity Authorizer against a real PostgreSQ
     expect(await decide(pending.identity, 'consent.read')).toBe('allow');
   });
 
-  test('FIX-ID-010: a person who lost every role still withdraws an own consent, and nothing more', async () => {
+  test('FIX-ID-010, Z-131: a person who lost every role still reads and withdraws an own consent, and nothing more', async () => {
     const person = await userAt(h(), 'ACTIVE');
     await db().transaction((tx) =>
       tx.query('UPDATE identity.role_assignments SET revoked_at = now() WHERE user_id = $1', [
         person.userId,
       ]),
     );
-    expect(await decide(person.identity, 'consent.withdraw')).toBe('allow');
-    expect(await decide(person.identity, 'consent.withdraw', user(person.userId))).toBe('allow');
-    expect(await decide(person.identity, 'consent.withdraw', user(administrator))).toBe('deny');
-    expect(
-      await decide(person.identity, 'consent.withdraw', { type: 'property', id: randomUUID() }),
-    ).toBe('deny');
-    for (const key of ['consent.grant', 'consent.read', 'account.close', 'household.create']) {
+    for (const key of ['consent.withdraw', 'consent.read']) {
+      // allowed as one's own, and no role is named
+      expect(await decision(person.identity, key), key).toEqual({ kind: 'allow' });
+      expect(await decide(person.identity, key, user(person.userId)), key).toBe('allow');
+      // somebody else, known or not, is the same answer
+      expect(await decide(person.identity, key, user(administrator)), key).toBe('deny');
+      expect(await decide(person.identity, key, user(randomUUID())), key).toBe('deny');
+      for (const type of ['property', 'household', 'market', 'organization']) {
+        expect(await decide(person.identity, key, { type, id: randomUUID() }), key).toBe('deny');
+      }
+      const inOrganization = {
+        principal: authenticatedPrincipal(person.identity),
+        permission: perm(key),
+        organizationId: randomUUID(),
+      };
+      expect((await az().decide(inOrganization)).kind, key).toBe('deny');
+      expect(await decide(newIdentity(), key), key).toBe('deny'); // nobody registered
+    }
+    for (const key of ['consent.grant', 'account.close', 'household.create', 'permission.list']) {
       expect(await decide(person.identity, key), key).toBe('deny');
     }
-    expect(await decide(newIdentity(), 'consent.withdraw')).toBe('deny'); // nobody registered
+  });
+
+  test('Z-131: a suspended or closed account without a role reads no consent', async () => {
+    const closed = await userAt(h(), 'CLOSED');
+    const suspended = await userAt(h(), 'SUSPENDED', administrator);
+    await sql(
+      'UPDATE identity.role_assignments SET revoked_at = now() WHERE user_id IN ($1, $2) AND revoked_at IS NULL',
+      [closed.userId, suspended.userId],
+    );
+    for (const person of [closed, suspended]) {
+      expect(await decide(person.identity, 'consent.read')).toBe('deny');
+      expect(await decide(person.identity, 'consent.read', user(person.userId))).toBe('deny');
+    }
+    expect(await decide(suspended.identity, 'consent.withdraw')).toBe('allow');
   });
 
   test('D3, R18: CLOSED keeps only its own context; SUSPENDED keeps the recovery keys (AC-08)', async () => {
@@ -696,7 +721,7 @@ describe('FIX-ID-005 the Customer & Identity Authorizer against a real PostgreSQ
       'UPDATE identity.role_assignments SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL',
       [holder.userId],
     );
-    expect(await decide(holder.identity, 'consent.read')).toBe('deny');
+    expect(await decide(holder.identity, 'consent.grant')).toBe('deny');
     expect(await decide(holder.identity, 'account.read')).toBe('allow');
   });
 

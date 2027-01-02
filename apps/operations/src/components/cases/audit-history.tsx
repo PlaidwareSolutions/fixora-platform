@@ -1,5 +1,6 @@
 'use client';
 
+import { MoreButton, ReadButton } from '@fixora/staff-shell';
 import type { OpsCaseViewResponse, OpsManualActionHistoryResponse } from '@fixora/api-client';
 import { useState } from 'react';
 
@@ -189,11 +190,11 @@ export function AuditTrail({
       className="audit-trail"
     >
       <p>
-        <button type="button" className="secondary" disabled={busy || offline} onClick={readFirst}>
+        <ReadButton reading={busy} off={offline} onPress={readFirst}>
           {state.phase === 'idle' || state.phase === 'reading'
             ? `Show the audit trail of ${label}`
             : `Read the audit trail of ${label} again`}
-        </button>
+        </ReadButton>
       </p>
       {state.phase === 'reading' ? <Loading>Reading the audit trail.</Loading> : null}
       {state.phase === 'failed' ? (
@@ -232,18 +233,16 @@ export function AuditTrail({
               withAction={state.refusal.effect === 'second_factor'}
             />
           )}
-          {state.nextAfter === null ? null : (
-            <button
-              type="button"
-              className="secondary"
-              disabled={busy || offline}
-              onClick={readOlder}
-            >
-              {state.reading
-                ? `Reading older records of ${label}`
-                : `Show older records of ${label}`}
-            </button>
-          )}
+          <MoreButton
+            more={state.nextAfter !== null}
+            reading={busy}
+            failed={state.refusal !== undefined}
+            off={offline}
+            counted
+            onMore={readOlder}
+          >
+            {state.reading ? `Reading older records of ${label}` : `Show older records of ${label}`}
+          </MoreButton>
         </>
       ) : null}
     </div>

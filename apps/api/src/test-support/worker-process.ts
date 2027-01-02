@@ -62,7 +62,7 @@ export interface WorkerProcess {
 }
 
 /** The configuration source: short intervals so the suite is quick, the production keys and shapes. */
-function sourceFor(options: WorkerProcessOptions): NodeJS.ProcessEnv {
+export function workerSource(options: WorkerProcessOptions): NodeJS.ProcessEnv {
   return {
     PATH: process.env.PATH,
     APP_ENV: 'development',
@@ -152,7 +152,7 @@ export function createWorkerProcess(options: WorkerProcessOptions): WorkerProces
       const before = lines.length;
       const started = spawn(process.execPath, [WORKER_ENTRY], {
         cwd: repositoryRoot,
-        env: sourceFor(options),
+        env: workerSource(options),
         stdio: ['ignore', 'pipe', 'pipe'],
       });
       child = started;

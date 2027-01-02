@@ -23,6 +23,8 @@ export interface PriceListData {
   readonly versions: readonly PricedVersion[];
   readonly trades: readonly TradeName[];
   readonly markets: readonly { readonly id: string; readonly label: string }[] | undefined;
+  /** The markets were asked for and could not be read. */
+  readonly marketsUnread: boolean;
   /** Names of markets and service regions, by id. */
   readonly places: ReadonlyMap<string, string>;
 }
@@ -86,13 +88,14 @@ export function usePriceList(withMarkets: boolean): ScreenRead<PriceListData, Po
             active: trade.retired_at === null,
           })),
           markets: offered?.map((market) => ({ id: market.market_id, label: market.display_name })),
+          marketsUnread: markets?.ok === false,
           places,
         },
       };
     },
     [withMarkets],
   );
-  return useScreenRead(read, REPORT);
+  return useScreenRead(read, REPORT, (list) => list.marketsUnread);
 }
 
 /** The pilot trade a manager may not know by its code. */

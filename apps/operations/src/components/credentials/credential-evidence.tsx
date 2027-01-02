@@ -1,5 +1,6 @@
 'use client';
 
+import { ReadButton, Told } from '@fixora/staff-shell';
 import type { CredentialEvidenceReadResponse } from '@fixora/api-client';
 import { useEffect, useState } from 'react';
 
@@ -37,7 +38,7 @@ export type State =
 const MAX_TIMER_MS = 2_147_483_647;
 
 const TYPED_FIELDS = [
-  ['license_number', 'Licence number'],
+  ['license_number', 'License number'],
   ['issuing_authority', 'Issuing authority'],
   ['jurisdiction', 'Jurisdiction'],
   ['carrier_name', 'Insurance carrier'],
@@ -53,7 +54,7 @@ export function TypedDetail({ detail }: { readonly detail: Answer['typed_detail'
   if (shown.length === 0) {
     return (
       <p data-testid="typed-detail-none">
-        No licence or policy detail is shown: the company typed none for this kind of credential, or
+        No license or policy detail is shown: the company typed none for this kind of credential, or
         no document is confirmed yet.
       </p>
     );
@@ -179,16 +180,11 @@ export function CredentialEvidence({
 
   return (
     <div className="evidence" data-evidence={credentialId}>
-      <button
-        type="button"
-        className="secondary"
-        disabled={degraded !== undefined || state.phase === 'loading'}
-        onClick={show}
-      >
+      <ReadButton reading={state.phase === 'loading'} off={degraded !== undefined} onPress={show}>
         {state.phase === 'ready' || state.phase === 'expired'
           ? 'Show documents and typed detail again'
           : 'Show documents and typed detail'}
-      </button>
+      </ReadButton>
       {state.phase === 'idle' ? (
         <p className="hint">
           Reading them is recorded by Fixora and issues short-lived links. Do not copy a link, a
@@ -204,6 +200,7 @@ export function CredentialEvidence({
       ) : null}
       {state.phase === 'ready' ? (
         <div data-testid="evidence-answer">
+          <Told answer={state.answer}>The documents and the typed detail are shown below.</Told>
           <TypedDetail detail={state.answer.typed_detail} />
           <DocumentList evidence={state.answer.evidence} origin={settings.evidenceOrigin} />
         </div>

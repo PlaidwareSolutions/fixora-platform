@@ -37,10 +37,10 @@ export type AuthFactor = (typeof AUTH_FACTORS)[number];
 
 /**
  * ADR-0014 decision 1: what the provider says about how and when the session was authenticated.
- * `authenticatedAt` is the latest factor time (ISO 8601 UTC, `Z`), `factors` the distinct factor
- * kinds, `emailVerified` whether the provider verified the person's email address, and the optional
- * `sessionStartedAt` when the session began (amendment of 2026-11-07). Authentication
- * metadata only: no business rule may treat it as identity or authority.
+ * `authenticatedAt` is the latest time of a named factor kind, never of `other` (ISO 8601 UTC,
+ * `Z`), `factors` the distinct factor kinds, `emailVerified` whether the provider verified the
+ * person's email address, and the optional `sessionStartedAt` when the session began (amendment of
+ * 2026-11-07). Authentication metadata only: no business rule may treat it as identity or authority.
  */
 export interface AuthenticationFacts {
   readonly authenticatedAt: string;

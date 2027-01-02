@@ -132,5 +132,12 @@ export type {
   TestQueueJob,
 } from './test-queue-harness.js';
 
+export { createTestHostedProcess } from './test-hosted-process.js';
+export type {
+  TestHostedProcess,
+  TestHostedProcessOptions,
+  TestJobPlant,
+} from './test-hosted-process.js';
+
 export { createTestRedisProxy } from './test-redis-proxy.js';
 export type { TestRedisProxy, TestRedisState } from './test-redis-proxy.js';

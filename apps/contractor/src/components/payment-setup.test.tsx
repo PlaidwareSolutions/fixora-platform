@@ -6,6 +6,7 @@ import {
   PAYMENT_SETUP_SAFETY,
   PAYMENT_SETUP_WORDS,
   type PaymentSetupState,
+  wordsOf,
 } from '../lib/payment-setup';
 import { PaymentSetupCard, type PaymentSetupDisplay } from './payment-setup';
 
@@ -24,9 +25,10 @@ const answered = { at: '2026-12-30T10:00:00.000Z', text: 'Dec 30, 2026, 10:00 AM
 describe('the payment setup card (FIX-CON-013)', () => {
   it('every state: its words, the safety line, marked as a draft, and no control while the server offers no step', () => {
     for (const state of Object.keys(PAYMENT_SETUP_WORDS) as PaymentSetupState[]) {
-      const markup = card({ kind: 'known', setup: { state, step: null, answered: undefined } });
-      expect(markup, state).toContain(PAYMENT_SETUP_WORDS[state].title);
-      expect(markup, state).toContain(PAYMENT_SETUP_WORDS[state].text);
+      const setup = { state, step: null, answered: undefined };
+      const markup = card({ kind: 'known', setup });
+      expect(markup, state).toContain(wordsOf(setup).title);
+      expect(markup, state).toContain(wordsOf(setup).text);
       expect(markup, state).toContain(PAYMENT_SETUP_SAFETY);
       expect(markup, state).toContain('(Placeholder)');
       expect(markup, state).not.toMatch(/<button|<form|<input/);

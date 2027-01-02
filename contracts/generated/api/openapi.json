@@ -5879,7 +5879,7 @@
       "get": {
         "operationId": "getEffectiveConsent",
         "summary": "Own effective consents",
-        "description": "GetEffectiveConsent: the effective status of each FD-14 consent type on the account scope; NOT_GRANTED where no record exists. Permission consent.read.",
+        "description": "GetEffectiveConsent: the effective status of each FD-14 consent type on the account scope; NOT_GRANTED where no record exists. Permission consent.read; also open to a signed-in person who holds no role with it (Z-131).",
         "security": [
           {
             "bearerAuth": []
@@ -5946,7 +5946,7 @@
       "get": {
         "operationId": "getVoiceInputConsent",
         "summary": "Own voice input consent",
-        "description": "GetVoiceInputConsent (FIX-ID-010): whether the consent to voice input is offered, the wording version a grant has to name, and the own state. An app offers voice input only when it is offered. Permission consent.read.",
+        "description": "GetVoiceInputConsent (FIX-ID-010): whether the consent to voice input is offered, the wording version a grant has to name, and the own state. An app offers voice input only when it is offered. Permission consent.read; also open to a signed-in person who holds no role with it (Z-131).",
         "security": [
           {
             "bearerAuth": []
@@ -6902,7 +6902,7 @@
       "get": {
         "operationId": "getConsentHistory",
         "summary": "Own consent history",
-        "description": "GetConsentHistory (FIX-ID-006): every grant and withdrawal recorded for the acting user, oldest first, from the append-only ledger. Withdrawal never rewrites the past. Permission consent.read.",
+        "description": "GetConsentHistory (FIX-ID-006): every grant and withdrawal recorded for the acting user, oldest first, from the append-only ledger. Withdrawal never rewrites the past. Permission consent.read; also open to a signed-in person who holds no role with it (Z-131).",
         "security": [
           {
             "bearerAuth": []
@@ -60806,6 +60806,11 @@
               }
             }
           },
+          "times_passed": {
+            "description": "Sent, and true, only while a technician has the job, no visit is booked and every time the homeowner gave has ended, by the clock of the server: no visit can be set for this request any more. New times need a new request.",
+            "type": "boolean",
+            "const": true
+          },
           "question": {
             "description": "Sent only to the person who made the request and may cancel it, and only while it is open: staff ask if Fixora should go on looking (G-ID-009-4). Answer it with answerHomeownerQuestion, or cancel the request. Nobody has to answer.",
             "type": "object",
@@ -61085,6 +61090,7 @@
             ]
           },
           "reason": {
+            "description": "The recorded reason code. ASSIGNED_TIMES_PASSED is worked out when it is read: a technician has the job, no visit is booked and every time the homeowner gave has ended. A client shows a code it does not know as it is.",
             "type": [
               "string",
               "null"

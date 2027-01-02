@@ -565,7 +565,9 @@ The references come from the repository:
 - across every manifest of this directory (FIX-DEP-002 D4, D9): `RAILWAY_ISOLATION` refuses a file
   whose `environment.name` is not its file name or not `development`, `staging` or `production`, a
   `requirement` other than the environment's owner (`FIX-DEP-001`, `FIX-DEP-002`, `FIX-DEP-003`), any shared-variable Railway
-  reference, and one project ID, environment ID or project name in two files; `RAILWAY_BUDGET`
+  reference, one project ID, environment ID or project name in two files, and a staff-access audience
+  tag of Production that another file holds too (Development and Staging share theirs, P3b-D2 of
+  FIX-SEC-005); `RAILWAY_BUDGET`
   refuses a `shared` list that does not name its own environment, names one with no manifest, or
   manifests of one shared budget whose budgets differ. Findings name the files, never an ID.
 - a code service's `sealedVariables` (FIX-HO-001 D8): `RAILWAY_VARIABLE_SEALED` refuses a name the

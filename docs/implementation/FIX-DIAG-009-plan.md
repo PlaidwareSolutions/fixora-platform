@@ -141,6 +141,8 @@ Development first, as the rehearsal, then Staging. The owner's steps need no dep
 | L-3 | D-14: the containers and the 1080p reading, engineering readings pending the founder | lead |
 | H-4 | Railway: `RAILPACK_DEPLOY_APT_PACKAGES` and the 512 MiB peak with a real phone clip, at the first Development apply | lead, at activation |
 | H-5 | The Staging run sheet: the staff `route-to-review` step is no longer needed | FIX-VS-004 Part 2 |
+| H-6 | 2027-01-01, small, blocks nothing. The check of the media tools at start must fit into one `DIAGNOSIS_PROCESSING_STEP_TIMEOUT_MS` as a whole. When it runs out of time, the refusal says that the self-test failed and that FFmpeg 5.1 or later is required, so a slow computer reads like a wrong tool. To do: say that the time ran out. Seen in tests only, with the limit at one second; an environment has three minutes | Engineering |
+| H-7 | 2027-01-01, small, blocks nothing. The redispatch sweep knows the stall limit of 3 and not a worker's number of attempts. With a setting below 3 attempts it can record a job that lost its worker as `UNKNOWN`; the record itself is written. To do: give the sweep the worker's limit | Engineering |
 
 ## 9. What CI runs, and what is not verified here
 

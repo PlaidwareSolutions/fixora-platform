@@ -28,6 +28,7 @@ Requirement: `docs/requirements/wave-6/FIX-CON-013.md`. Decision: `docs/01-busin
 - **D-10, what the company is told.** An open item about the account and a setting of the account both read `COMMERCE_PAYEE_SETUP_BEING_PREPARED`. The staff routes keep their own codes.
 - **D-11, where setup is withheld.** The company's request is refused before anything is recorded or sent. The staff commands are unchanged.
 - **D-12, the page.** One button, one request per press, never repeated by itself. The window moves to the address at once; only `https` is accepted, and the address is not shown, kept or reported. After any other end the page says what came of it and reads the state again.
+- **D-12a, an account whose setup is withheld here (2026-12-31).** The server answers `DETAILS_NEEDED` and offers no step. The page then says that payment setup is not open just now, and no longer sends the company to a page it cannot open. Draft words, as all of them.
 - **D-13, the way back.** The provider sends the person to `/payouts?setup=back` or `/payouts?setup=expired`. Neither proves anything: the page shows the last stored answer. These addresses belong to `payeeOnboarding`; no environment value changes here.
 
 ## Part 3: a notice to every administrator
@@ -48,6 +49,20 @@ Taken for test money under the part-owner's standing instruction; D-14 to D-17 s
 - **D-25, the administrator's notices from elsewhere.** The server answers and counts all notices of the account together. The list shows them all, so the number in the menu always fits it. One that is not about this company (their own home, another company) is plain text, says so, and has no link. Leaving them out would need a filter in the server's list and count, or a number that the page cannot explain. To be decided again if the notice templates ever get variables: today a text is the same for everybody and names no person, address or time. An administrator of two companies sees no page of this app at all, this one included, because the app cannot switch between companies (FIX-CON-001 D-2). They get the notice, and find it only in the Homeowner app.
 
 **Release order: the new `fixora-worker` before the new `fixora-api`**, and the worker is not rolled back below it while that API runs. An older worker refuses the event and no notice is made; how to repair it is in `docs/runbooks/staff-script.md`.
+
+## The acceptance boxes on 2026-12-31
+
+Short names: **own** `payee-own-setup.integration.test.ts`, **status** `payee-onboarding.integration.test.ts` (section "for the company itself"), both in `domains/commerce/src/application/commands/`; **matrix** `commerce-matrix.integration.test.ts` and **notices** `payee-setup-notices.integration.test.ts` in `apps/api/src/`; **real** `con-013-payment-setup.spec.ts` (browser, Fixora's real server, scripted provider) and **mocked** `con-013-payment-setup-states.spec.ts` in `tests/e2e/src/specs/`.
+
+| Box | State | What proves it |
+| --- | --- | --- |
+| 1. How far, the time of the answer, never an account number | Met | **status**: every state, the newest answer and its time, and the closed list of fields. **real**: not started, details needed, being prepared, finished with the time, and the account is not in the page |
+| 2. Start and new address with a recent sign-in; the provider's page; address not stored, logged or audited | Met | **real**: a sign-in of 16 minutes ago makes nothing, a new one leads to the address the provider gave. **notices**: the server refuses the old sign-in on both routes, and neither address is in an event, an audit record, a notice, the log of the API or the log of the worker. **own**: in no table and no kept provider answer. **mocked**: not in the browser's storage. The provider's page is a stand-in here; the real one is box 7 |
+| 3. Never a second account | Met | **own**: a second start, two administrators and a double press at once, the company and staff at once (both orders), a call that was not taken, a lost answer |
+| 4. Refused: technician, another company's administrator, homeowner, staff | Met | **matrix**: each on the read and on both commands. **real**: the same four on the three routes |
+| 5. Withheld or an open item: said, and no button | Met | **own** and **status**: refused before anything is written or sent; no step is offered, with and without an account. **real**: the open item. **mocked**: the withheld setup, without an account and with one. The company reads of an open item only that Fixora is working on its setup (D-5) |
+| 6. Browser specs, mocked and unmocked | Met | **mocked** (each answer is checked against the contract) and **real**. A withheld setup is a fact of the whole environment, so the browser shows it only mocked |
+| 7. One company finishes the setup in test mode on Staging | **Open** | Needs the account settings (P2-O4), the Staging row of `PAYMENT_ENVIRONMENTS` and the provider switched on |
 
 ## Open before live keys
 

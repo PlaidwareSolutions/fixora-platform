@@ -156,6 +156,7 @@ const CODE_REFUSALS = [
   'otp_expired',
   'totp_code_not_found',
   'totp_code_expired',
+  'unable_to_auth_totp_code',
 ];
 
 interface Operation {

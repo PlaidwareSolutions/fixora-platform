@@ -1,5 +1,6 @@
 'use client';
 
+import { MoreButton } from '@fixora/staff-shell';
 import type { CaseTimeline } from '../../lib/cases/use-case-data';
 import { eventLabel, producerLabel } from '../../lib/cases/timeline';
 import { readableCode } from '../../lib/words';
@@ -72,16 +73,16 @@ export function TimelineSection({ timeline }: { readonly timeline: CaseTimeline 
           {moreRefusal === undefined ? null : (
             <CaseNotice refusal={moreRefusal} reads="unsaid" withAction={false} />
           )}
-          {hasMore ? (
-            <button
-              type="button"
-              className="secondary"
-              disabled={loadingMore || read.busy || read.offline}
-              onClick={showMore}
-            >
-              {loadingMore ? 'Reading later entries' : 'Show later entries'}
-            </button>
-          ) : null}
+          <MoreButton
+            more={hasMore}
+            reading={loadingMore || read.busy}
+            failed={moreRefusal !== undefined}
+            off={read.offline}
+            counted
+            onMore={showMore}
+          >
+            {loadingMore ? 'Reading later entries' : 'Show later entries'}
+          </MoreButton>
         </>
       ) : null}
     </section>

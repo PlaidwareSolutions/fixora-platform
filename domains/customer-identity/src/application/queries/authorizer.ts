@@ -29,6 +29,7 @@ import {
   DATA_EXPORT_READ,
   DATA_EXPORT_REQUEST,
 } from '../commands/privacy-export.js';
+import { CONSENT_READ } from './consents.js';
 import { ACCOUNT_READ } from './current-user.js';
 import type { Permission } from '../../domain/aggregates/role-catalog.js';
 import type { UserStatus } from '../../domain/aggregates/user-account.js';
@@ -84,10 +85,11 @@ import { ACCOUNT_REGISTER } from '../commands/register-user.js';
  * an active `OrganizationMembership` there and an active assignment of a role linked to the key
  * (R8). A `market` assignment still grants nothing (R9).
  *
- * **Withdrawing one's own consent needs no role** (FIX-ID-010; ADR-0012 note of 2026-12-29): the
- * `homeowner` role links `consent.withdraw`, and a person may lose that role after granting. When no
- * grant allows it, `consent.withdraw` on no resource or on `user:<own id>` is still allowed to a
- * mapped, not erased account in every status but `CLOSED`. Granting and reading keep needing the role.
+ * **Withdrawing and reading one's own consent need no role** (FIX-ID-010, Z-131; ADR-0012 notes of
+ * 2026-12-29 and 2027-01-01): the `homeowner` role links both keys, and a person may lose that role
+ * after granting. When no grant allows it, `consent.withdraw` or `consent.read` on no resource or on
+ * `user:<own id>` is still allowed to a mapped, not erased account whose status passed step 4: never
+ * `CLOSED`, and `SUSPENDED` only for withdrawing (R18). Granting keeps needing the role.
  *
  * Any failure (a database error, a malformed row) is thrown as `AUTH_AUTHORIZER_UNAVAILABLE`, so
  * `authorize` answers 503 with that code and nothing is written (ADR-0011 S6). Nothing is logged
@@ -282,6 +284,12 @@ async function resourceDecision(
   return staff === undefined ? DENY : allowedBy(staff); // a user-typed key reaches only (b)
 }
 
+/** One's own consents: allowed without a role too (FIX-ID-010, Z-131). */
+const OWN_CONSENT_KEYS: ReadonlySet<string> = new Set([
+  CONSENT_WITHDRAW.permission.key,
+  CONSENT_READ.permission.key,
+]);
+
 /** One decision over current rows, in the given transaction (D2 to D4). */
 export async function decideInTransaction(
   tx: Transaction,
@@ -307,7 +315,7 @@ export async function decideInTransaction(
   );
   if (
     decision.kind === 'deny' &&
-    key === CONSENT_WITHDRAW.permission.key &&
+    OWN_CONSENT_KEYS.has(key) &&
     request.organizationId === undefined &&
     isOwnOrNoResource(request.resource, resolved.id)
   ) {

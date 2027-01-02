@@ -30,7 +30,7 @@ export function AgreementView({
 }) {
   if (evidence.state === 'unread') {
     return (
-      <p className="notice" data-testid={`${testId}-unread`}>
+      <p className="notice" role="status" data-testid={`${testId}-unread`}>
         {UNREAD_TEXT}
         {evidence.reference === undefined ? null : <> Reference: {evidence.reference}.</>}
       </p>
@@ -71,7 +71,7 @@ export function CostView({ evidence }: { readonly evidence: Evidence<AiCostRespo
     <section aria-labelledby="ai-cost">
       <h2 id="ai-cost">AI cost this month</h2>
       {words === undefined ? (
-        <p className="notice" data-testid="cost-unread">
+        <p className="notice" role="status" data-testid="cost-unread">
           {COST_UNREAD_TEXT}
           {evidence.state === 'read' || evidence.reference === undefined ? null : (
             <> Reference: {evidence.reference}.</>

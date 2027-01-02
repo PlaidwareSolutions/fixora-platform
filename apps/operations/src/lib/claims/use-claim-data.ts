@@ -1,6 +1,7 @@
 'use client';
 
 import type { ClaimDetailResponse, ClaimListResponse } from '@fixora/api-client';
+import { usePageRead } from '@fixora/staff-shell';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useServices } from '../app-context';
@@ -113,15 +114,15 @@ export function useRead<T>(
     });
   }, [deps, read, tick, reporter, report]);
 
-  return {
-    state: held !== undefined && held.of === read ? held.loaded : { phase: 'loading' },
-    refresh,
-    busy:
-      deps !== undefined &&
-      read !== undefined &&
-      !(answered?.of === read && answered.tick === tick),
-    offline,
-  };
+  const state: Loaded<T> =
+    held !== undefined && held.of === read ? held.loaded : { phase: 'loading' };
+  const busy =
+    deps !== undefined && read !== undefined && !(answered?.of === read && answered.tick === tick);
+  usePageRead(
+    busy,
+    state.phase === 'failed' || (state.phase === 'ready' && state.stale !== undefined),
+  );
+  return { state, refresh, busy, offline };
 }
 
 /** The claims in one state (the Trust & Risk staff list). */

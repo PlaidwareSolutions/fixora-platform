@@ -1,5 +1,6 @@
 'use client';
 
+import { oncePerPress } from '@fixora/staff-shell';
 import type { PolicyPreviewResponse, PreviewPolicyRequest } from '@fixora/api-client';
 import { type SyntheticEvent, useState } from 'react';
 
@@ -180,7 +181,7 @@ export function PreviewPanel({
         records nothing and decides nothing. It cannot evaluate a draft or a version that is not yet
         active: to see a draft&apos;s effect, validate it and read its values.
       </p>
-      <form onSubmit={onSubmit}>
+      <form onKeyDown={oncePerPress} onSubmit={onSubmit}>
         <div className="fields">
           {FIELDS.map(([name, label]) => (
             <div key={name}>
