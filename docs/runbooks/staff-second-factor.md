@@ -54,11 +54,64 @@ There is no self-service recovery screen (FIX-SEC-004 D13).
 1. The staff member tells their administrator (today: the engineering lead and the owner).
 2. The administrator confirms who the person is by a channel other than the console (for example a
    call to a known number). Never by the email address alone.
-3. The owner, in the identity provider dashboard (Users), finds the user and removes their TOTP
-   registration. No Fixora table holds it.
-4. The owner records the reset (date, who asked, who checked, who removed it) in the operations log
-   that OD-W2-05 uses for audited manual steps.
+3. The owner removes the TOTP registration through the provider's API, as below. The provider's
+   dashboard (Users) shows the TOTP ID read only and has no button for it (seen 2027-01-01). No
+   Fixora table holds the registration.
+4. The owner records the reset (date, environment, who asked, who checked, who removed it) in the
+   operations log that OD-W2-05 uses for audited manual steps. No secret goes in it.
 5. The staff member signs in and enrols again (section 2). Old recovery codes no longer work.
+
+### Removing the registration (the owner only)
+
+The call is the provider's [Delete a TOTP](https://stytch.com/docs/api/delete-user-totp):
+`DELETE /v1/users/totps/{totp_id}`, with the project ID and the project secret. The project secret
+can change every user of that environment, so:
+
+- Only the owner runs these steps, in their own terminal, with nobody watching the screen and no
+  recording or screen sharing.
+- The secret is pasted only at curl's hidden password prompt. Never put it on the command line (so
+  never write `--user <project ID>:<secret>`), in a variable, a file, a chat or a ticket.
+- Use an existing secret the owner holds. Do not rotate or delete one the services use.
+
+These steps are for Development and Staging. Both use the provider's test tier, so a `test` ID alone
+does not say which of the two it is. Production is not covered: stop and ask the engineering lead.
+
+1. **Right environment.** In the dashboard, open the Fixora project and the environment of the console
+   the person could not enter. Copy its project ID; it starts with `project-test-`. Anything else:
+   stop.
+2. **Right person.** In the same environment, under Users, find the person by their work email and copy
+   their user ID (`user-test-...`).
+3. **Look before changing anything.** Put the two IDs in, run it, and paste the secret when curl asks
+   for the password; nothing is shown while you paste:
+
+   ```sh
+   curl -qsS --user '<project ID>' 'https://test.stytch.com/v1/users/<user ID>' |
+     jq '{status_code, error_type, user_id, emails: [.emails[]?.email], totps: [.totps[]? | {totp_id, verified}]}'
+   ```
+
+   Go on only if `status_code` is 200, `user_id` is the one you copied, `emails` shows exactly the
+   person confirmed in step 2 of the support path, and `totps` has an entry. An empty `totps` with
+   status 200 means there is nothing to remove. An empty `totps` with any other status means nothing:
+   the call failed.
+4. **Remove.** Take the `totp_id` from that answer, not from a message. Enter the secret again:
+
+   ```sh
+   curl -qsS --request DELETE --user '<project ID>' 'https://test.stytch.com/v1/users/totps/<TOTP ID>' |
+     jq '{status_code, error_type, user_id}'
+   ```
+
+   Expect `status_code` 200 and the same `user_id`. Repeat for each entry if there was more than one.
+   Use only this path: a `DELETE` on `/v1/users/<user ID>` deletes the whole user.
+5. **Check after.** Run the command of step 3 again. Expect `status_code` 200, the same person, and
+   `totps` empty (`[]`). If there was no answer to step 4, this check tells you whether it worked.
+6. Clear the clipboard (copy any other text) and close the terminal window.
+
+**Follow-up (recommended, not built):** a command of its own in `scripts/staff`, beside
+`staff-sign-in.mjs`, which already asks for the same project ID and hidden secret. Steps done by hand
+can hit the wrong person or environment. The command should ask for the secret once, accept the test
+tier only, take one person per run by work email and stop unless exactly one user matches, show what
+it found and wait for a typed `yes`, remove only TOTP entries, check afterwards, and write the local
+audit lines without the secret or the email. Until it exists, the steps above are the supported path.
 
 A recovery code may be accepted by the provider, but the console does not offer a recovery-code
 screen; using one is not a supported path until a requirement adds it.
