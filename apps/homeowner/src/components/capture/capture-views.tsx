@@ -486,6 +486,15 @@ export function CaptureView({
               }}
             />
           </p>
+          <p className="help">
+            A photo is sent without the place, time and phone details your phone saved in it.
+          </p>
+          {accept.includes('video/') ? (
+            <p className="help" data-testid="video-details">
+              A video you choose here is sent as your phone saved it, and it may hold the place and
+              time.
+            </p>
+          ) : null}
           <p role="status" data-testid="preparing">
             {preparing ? 'Getting your files ready. This can take a few seconds.' : ''}
           </p>

@@ -28,7 +28,7 @@ type). Never edit the generated files and never hand-write a path, type or DTO.
 **Photos (`photoCopy(file, allowed)`).** The copy of a chosen photo that may be sent: the picture
 without what the phone wrote beside it. A JPEG or PNG keeps its picture byte for byte and how it is
 turned (a colour profile is left out as well); any other picture is drawn again as a type of
-`allowed`; a file that is not a picture comes back as it is, a video with what the phone wrote in it.
+`allowed`; a file that is not a picture comes back as it is (video: G-HO-005-1).
 `undefined` means the details could not be taken out: the person is told, and the original is never
 sent. Call it before the size and type of a file are declared to the server.
 

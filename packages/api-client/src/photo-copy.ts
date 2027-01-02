@@ -3,7 +3,7 @@ import { photoParts, photoTypeOf } from './photo-parts.js';
 /**
  * The copy of a chosen photo that may leave this device: the picture alone, without what the phone
  * wrote beside it (place, time, device). A JPEG or PNG keeps its picture byte for byte; any other
- * picture (HEIC, for one) is drawn again as JPEG or PNG. A file that is not a picture (a PDF, a video) goes through as it is.
+ * picture (HEIC, for one) is drawn again as JPEG or PNG. A file that is not a picture (a PDF, a video: G-HO-005-1) goes through as it is.
  * Every app that sends a photo takes this one copy, before its size and type are declared.
  */
 
