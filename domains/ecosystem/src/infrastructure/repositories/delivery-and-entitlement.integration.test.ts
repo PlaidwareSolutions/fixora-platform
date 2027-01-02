@@ -371,7 +371,10 @@ describe('FIX-ECO-001: entitlements and webhook deliveries', () => {
         (error: unknown) => error,
       );
     });
-    expect(blocked).toMatchObject({ cause: { cause: { sqlstate: '55P03' } } });
+    expect(blocked).toMatchObject({
+      definition: { code: 'DATABASE_SERIALIZATION_FAILURE' },
+      cause: { sqlstate: '55P03' },
+    });
     // once the reader has committed, the same revocation goes through
     await expect(revoke()).resolves.toMatchObject({ version: 2 });
   });
