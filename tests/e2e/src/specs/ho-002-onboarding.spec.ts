@@ -640,6 +640,57 @@ test('AC-11: out of area without joining, the address is saved with no market an
   );
 });
 
+test('a home whose answer was lost is one home: after a reload it is offered, the same address is the same request, another one is asked about', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  const principal = await signInAs('homeowner');
+  const keys: string[] = [];
+  let lose = true;
+  await page.route('**/api/v1/properties', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    keys.push(route.request().headers()['idempotency-key'] ?? '');
+    if (!lose) return route.continue();
+    await route.fetch();
+    return route.abort('connectionreset');
+  });
+  const homes = async () =>
+    (await api<{ properties: unknown[] }>(principal, 'GET', '/properties')).body.data?.properties
+      .length ?? -1;
+  const before = await homes();
+  const notice = page.getByTestId('unanswered-home');
+  await fillAddress(page, FIXTURE_ZIPS.open[0]);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(notice).toContainText('A new home can take a moment to appear');
+  await drainOutbox();
+  await page.reload();
+  await expect(notice.getByTestId('unanswered-home-recent')).toContainText(FIXTURE_ADDRESS.line1);
+  await checkAccessibility();
+  // another address is not added by itself
+  lose = false;
+  await fillAddress(page, FIXTURE_ZIPS.open[0]);
+  await page.getByLabel('Street address').fill('77 Another Street');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  const question = page.getByTestId('another-home');
+  await expect(question).toContainText('Is this another home?');
+  await checkAccessibility();
+  await drainOutbox();
+  expect(await homes()).toBe(before + 1);
+  await question.getByRole('button', { name: 'Go back' }).click();
+  await expect(question).toHaveCount(0);
+  // the same address is the same request
+  await page.getByLabel('Street address').fill(FIXTURE_ADDRESS.line1);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByTestId('created')).toBeVisible();
+  await drainOutbox();
+  expect(await homes()).toBe(before + 1);
+  expect(new Set(keys).size).toBe(1);
+  await page.goto('/property/onboard');
+  await expect(page.getByLabel('Street address')).toBeVisible();
+  await expect(notice).toHaveCount(0);
+});
+
 test('AC-09: a household member is refused creation and the screen says so', async ({
   page,
   signInAs,

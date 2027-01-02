@@ -34,6 +34,7 @@ import {
   createReporter,
   silentSink,
 } from './reporting';
+import { propertyStores } from './property/stores';
 import type { ClientSettings } from './settings';
 import { startPwa } from './pwa/start';
 import { observeApi, startPageTelemetry } from './telemetry/field-telemetry';
@@ -128,6 +129,8 @@ function build(settings: ClientSettings): AppServices {
     },
   });
   if (typeof window !== 'undefined') wireKeptReads(session, kept);
+  // what they keep in this tab ends with the person on every page, not only on the property pages
+  propertyStores(session, () => storage);
   return {
     settings,
     provider,

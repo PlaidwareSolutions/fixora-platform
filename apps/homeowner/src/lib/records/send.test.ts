@@ -1,6 +1,7 @@
 import type { ApiFailure, CommandOutcome, Intent } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
+import { createKeyedServer, createPresses } from '../onboarding-property/keyed-server.test-support';
 import { HOME_SUBJECT, emptyMaintenanceDraft, emptyWarrantyDraft } from './form';
 import { C, M1, P, W1, wireMaintenance, wireWarranty } from './fixtures.test-support';
 import {
@@ -38,7 +39,7 @@ const failed = (state: string, failure: ApiFailure): CommandOutcome<unknown> =>
 
 describe('FIX-HO-016 D-11: one write per confirmed action, sent to the right operation', () => {
   it('names one step per form and one payload per body', () => {
-    expect(actionStep(warranty)).toBe(`warranty:new:${P}`);
+    expect(actionStep(warranty)).toBe(`warranty:new:${P}:${actionPayload(warranty)}`);
     expect(actionStep(correction)).toBe(`warranty:correct:${W1}`);
     expect(actionStep({ ...maintenance, correcting: M1 })).toBe(`maintenance:correct:${M1}`);
     expect(actionPayload(warranty)).toBe(
@@ -49,6 +50,28 @@ describe('FIX-HO-016 D-11: one write per confirmed action, sent to the right ope
         end_date: null,
       }),
     );
+  });
+
+  it('a new entry whose answer was lost is one entry, also when another was sent in between', async () => {
+    const server = createKeyedServer('');
+    const commands = createPresses();
+    const record = (action: RecordAction) =>
+      commands.run(actionStep(action), actionPayload(action), (sent) =>
+        server.send(sent, actionPayload(action)),
+      );
+    server.next.push('lost', 'lost', 'lost');
+    expect((await record(warranty)).ok).toBe(false);
+    expect((await record(maintenance)).ok).toBe(true);
+    const other: RecordAction = {
+      propertyId: P,
+      draft: { ...emptyWarrantyDraft(HOME_SUBJECT), providerName: 'Other' },
+    };
+    expect((await record(other)).ok).toBe(true);
+    expect((await record(warranty)).ok).toBe(true);
+    expect(server.done).toEqual([warranty, maintenance, other].map(actionPayload));
+    // answered: the same words are another entry from now on
+    expect((await record(warranty)).ok).toBe(true);
+    expect(server.done).toHaveLength(4);
   });
 
   it('calls each of the four operations with the key and the body', async () => {

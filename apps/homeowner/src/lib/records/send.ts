@@ -21,10 +21,14 @@ export interface RecordAction {
   readonly correcting?: string;
 }
 
-/** One intent per form (the step) and per body confirmed (the payload) (D-11). */
+/**
+ * One intent per form (the step) and per body confirmed (the payload) (D-11). A new entry is a step for
+ * each body: the server takes a second entry with the same words, so one whose answer was lost keeps its
+ * code until it is answered, also when another entry was sent in between.
+ */
 export function actionStep(action: RecordAction): string {
   return action.correcting === undefined
-    ? `${action.draft.kind}:new:${action.propertyId}`
+    ? `${action.draft.kind}:new:${action.propertyId}:${actionPayload(action)}`
     : `${action.draft.kind}:correct:${action.correcting}`;
 }
 
