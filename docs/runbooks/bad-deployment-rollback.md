@@ -97,6 +97,9 @@ service that does not start, or work that waits and is not done.
 - `/health/ready` is 200 on `fixora-api` and `fixora-worker`, and `/health` on the five web apps. The AI worker
   has neither: its deployment is `SUCCESS`, and its logs show the start line and no `failed to start`.
 - Each backend's start line carries that commit.
+- The old worker has logged `fixora-worker stopped` or `fixora-ai-worker stopped`. Once the waiting time of
+  `deploy/railway/README.md` is applied, it gets 45 seconds on Development and Staging, so it may still run for
+  that long beside the new one. Without that line it was cut off: a job it held is delivered again by itself.
 - The function that failed works again, tried once by a person.
 - The outbox backlog falls back (`worker-queue-backlog.md`).
 
