@@ -832,8 +832,8 @@ export interface CaptureStanding {
 }
 
 /**
- * How long the chosen provider keeps a card hold (ADR-0021: 7 days, and a raise does not extend it).
- * A fact about the provider, not a business rule.
+ * How long a card hold counts as kept while the provider's own time for it is not known (ADR-0021: 7 days, and a raise
+ * does not extend it). A fact about the provider, not a business rule.
  */
 export const HOLD_VALIDITY_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -882,16 +882,55 @@ export const UNCHARGED_BASES = Object.freeze(['HOLD_GONE', 'NEVER_SENT_AND_LAPSE
 export type UnchargedBasis = (typeof UNCHARGED_BASES)[number];
 
 /**
- * Whether the provider keeps the latest hold no longer (`HOLD_VALIDITY_MS`). A raise does not extend it, so it
- * is as old as the first row with its reference; a hold that took the place of another starts anew.
+ * When this hold was made, in milliseconds. A raise does not extend it, so it is as old as the first row with its
+ * reference; a hold that took the place of another starts anew.
+ */
+export const holdMadeAt = (
+  authorizations: readonly PaymentAuthorization[],
+  hold: PaymentAuthorization | undefined,
+): number =>
+  Math.min(
+    ...authorizations
+      .filter((a) => a.providerReference === hold?.providerReference)
+      .map((a) => a.authorizedAt.getTime()),
+  );
+
+/**
+ * Whether the provider keeps the latest hold no longer: its own record showed that it ended, or the time it named has
+ * passed (G-COM-006-1). Only while no such time is known, `HOLD_VALIDITY_MS` after the hold was made.
  */
 export function isHoldLapsed(authorizations: readonly PaymentAuthorization[], now: Date): boolean {
-  const reference = latestHold(authorizations)?.providerReference;
-  const since = authorizations
-    .filter((a) => a.providerReference === reference)
-    .map((a) => a.authorizedAt.getTime());
-  return !(now.getTime() - Math.min(...since) < HOLD_VALIDITY_MS);
+  const hold = latestHold(authorizations);
+  if (hold?.holdEnded === true) return true;
+  const endsAt = hold?.holdEndsAt ?? null;
+  return endsAt === null ? isPastValidity(authorizations, now) : !(now < endsAt);
 }
+
+/**
+ * The same, but only by what the provider itself said: its record showed the end, or the time it named has passed.
+ * While it named none, the seven days let a new hold be asked for, and prove nothing: nobody is told then that the
+ * hold is gone, and the bank may show both.
+ */
+export function isHoldKnownOver(
+  authorizations: readonly PaymentAuthorization[],
+  now: Date,
+): boolean {
+  const hold = latestHold(authorizations);
+  const isNamed = hold?.holdEnded === true || (hold?.holdEndsAt ?? null) !== null;
+  return isNamed && isHoldLapsed(authorizations, now);
+}
+
+const isPastValidity = (authorizations: readonly PaymentAuthorization[], now: Date): boolean =>
+  !(now.getTime() - holdMadeAt(authorizations, latestHold(authorizations)) < HOLD_VALIDITY_MS);
+
+/**
+ * The same for `NEVER_SENT_AND_LAPSED`, which ends the payment without a question to the provider, so that a card may
+ * be entered again: the later of the two times. Two holds must not stand at once.
+ */
+export const isHoldLongOver = (
+  authorizations: readonly PaymentAuthorization[],
+  now: Date,
+): boolean => isPastValidity(authorizations, now) && isHoldLapsed(authorizations, now);
 
 /**
  * G-COM-005-14 (test money): the hold ended before it was charged, so the payment ends as after a hold
