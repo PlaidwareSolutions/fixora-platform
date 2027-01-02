@@ -83,6 +83,60 @@ describe('the methods the homeowner app offers (review 3, FIX-HO-021 AC-07, AC-0
     expect(provider.oauthProviders).toEqual(['google']);
   });
 
+  it('accepts only what it offers: another method never reaches the identity provider', async () => {
+    const reached: string[] = [];
+    const sdk = {
+      session: { getTokens: () => null, getSync: () => null },
+      oauth: {
+        google: {
+          start: () => {
+            reached.push('start');
+            return Promise.resolve();
+          },
+        },
+        authenticate: () => {
+          reached.push('complete');
+          return Promise.resolve({});
+        },
+      },
+      webauthn: {
+        authenticate: () => {
+          reached.push('passkey');
+          return Promise.resolve({});
+        },
+      },
+    };
+    const load = () => Promise.resolve({ createStytchHeadlessClient: () => sdk });
+    const start = {
+      method: 'oauth',
+      step: 'start',
+      provider: 'google',
+      callbackUrl: 'https://app.example.com/auth/callback',
+    } as const;
+    const complete = { method: 'oauth', step: 'complete', search: '?token=t' } as const;
+    const refused = { kind: 'failed', reason: 'not_supported' };
+
+    const shipped = createSignInProvider(stytchSettings(), undefined, { load });
+    expect(await shipped.signIn(start)).toEqual(refused);
+    expect(await shipped.signIn(complete)).toEqual(refused);
+    const codeOnly = createSignInProvider(stytchSettings(), undefined, {
+      load,
+      offered: { methods: ['email_code'], oauthProviders: [] },
+    });
+    expect(await codeOnly.signIn({ method: 'passkey' })).toEqual(refused);
+    expect(reached).toEqual([]);
+
+    // offered again with the one configuration change
+    const google = createSignInProvider(stytchSettings(), undefined, {
+      load,
+      offered: { methods: ['email_code'], oauthProviders: ['google'] },
+    });
+    expect(await google.signIn(start)).toEqual({ kind: 'redirecting' });
+    expect(await google.signIn(complete)).toEqual({ kind: 'signed_in' });
+    expect(await google.signIn({ ...start, provider: 'apple' })).toEqual(refused);
+    expect(reached).toEqual(['start', 'complete']);
+  });
+
   it('offers nothing when sign-in is not configured', () => {
     const settings = clientSettingsFrom({
       PUBLIC_APP_ENV: 'staging',
