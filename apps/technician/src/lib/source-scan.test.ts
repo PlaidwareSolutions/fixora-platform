@@ -1199,8 +1199,14 @@ describe('FIX-TECH-010 evidence source scans', () => {
     expect(screen).toMatch(/view\.limits === null \|\| !uploadOffered/);
     // the file inputs accept exactly the server's list
     expect(screen).toMatch(/const accept = limits\.allowedContentTypes\.join\(','\);/);
-    // no compression or re-encoding (Technician App Specification section 18)
+    // the one copy every app sends (photoCopy) leaves out what the phone wrote beside the picture. It
+    // keeps a JPEG or a PNG as it is, and draws only what it cannot clean again (the specification's
+    // note on section 18). The screen itself draws nothing, and keeps the copy, never the chosen file
     expect(screen).not.toMatch(/canvas|toBlob|createImageBitmap|getUserMedia/);
+    expect(screen.match(/photoCopy\(/g)).toHaveLength(1);
+    expect(screen.match(/setPicked\((?!undefined)[^;]*;/g)).toEqual([
+      'setPicked(Object.freeze({ file: copy, contentType: copy.type, sizeBytes: copy.size }));',
+    ]);
   });
 
   it('nothing is sent while offline; never polled; every read applies through the latest-read gate', () => {

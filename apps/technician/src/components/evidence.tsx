@@ -169,13 +169,17 @@ const PHASE_WORDS: Readonly<Record<Exclude<Phase, 'idle'>, string>> = Object.fre
   attaching: 'Asking Fixora to check and attach the photo. It is not attached yet.',
 });
 
+const PREPARING = 'Getting the photo ready. This can take a few seconds.';
+
 /** What the persistent live region says; empty while nothing has changed yet. */
 export function announcementOf(
   phase: Phase,
   attempt: Attempt | undefined,
   notice: Notice | undefined,
+  preparing = false,
 ): string {
   if (phase !== 'idle') return PHASE_WORDS[phase];
+  if (preparing) return PREPARING;
   if (attempt?.failed !== undefined) return PROBLEM_TITLES[attempt.failed.problem];
   if (notice?.kind === 'attached') return 'Fixora confirmed the photo is attached.';
   return '';
@@ -447,9 +451,7 @@ function CaptureForm({
           }}
         />
       </p>
-      <p data-testid="evidence-preparing">
-        {preparing ? 'Getting the photo ready. This can take a few seconds.' : ''}
-      </p>
+      {preparing ? <p data-testid="evidence-preparing">{PREPARING}</p> : null}
       {picked === undefined ? null : (
         <section aria-labelledby="evidence-picked-heading" data-testid="evidence-picked">
           <h3 id="evidence-picked-heading">The photo on this page</h3>
@@ -756,7 +758,7 @@ export function EvidenceBody(props: EvidenceBodyProps) {
         data-testid="evidence-live"
         style={VISUALLY_HIDDEN}
       >
-        {announcementOf(phase, props.attempt, props.notice)}
+        {announcementOf(phase, props.attempt, props.notice, props.preparing)}
       </div>
       {content}
       {busy ? null : <Neighbours requestId={requestId} />}

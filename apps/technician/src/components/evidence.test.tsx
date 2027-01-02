@@ -315,6 +315,22 @@ describe('FIX-TECH-010 evidence screen', () => {
     ).toBe(false);
   });
 
+  it('a photo is made ready: said on the page and to a screen reader, with nothing to send yet', () => {
+    const html = render({ preparing: true });
+    expect(html.split('Getting the photo ready.')).toHaveLength(3);
+    expect(count(html, 'evidence-preparing')).toBe(1);
+    expect(count(html, 'evidence-send')).toBe(0);
+    expect(render({})).not.toContain('Getting the photo ready.');
+    expect(announcementOf('uploading', undefined, undefined, true)).not.toContain('Getting');
+  });
+
+  it('the details could not be taken out: it was not added, and what to do instead', () => {
+    const html = render({ notice: { kind: 'not_clean' } });
+    expect(html).toContain('This photo cannot be used');
+    expect(html).toContain('so it was not added. Take the photo again');
+    expect(count(html, 'evidence-file')).toBe(1);
+  });
+
   it('the camera gave no photo: an explanation and the file choice, nothing else changed', () => {
     const html = render({ notice: { kind: 'no_photo' } });
     expect(html).toContain('No photo was taken');
