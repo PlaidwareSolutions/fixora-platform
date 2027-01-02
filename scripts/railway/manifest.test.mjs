@@ -539,6 +539,32 @@ describe('deploy/railway/development.json', () => {
     assert.deepEqual(findingsWith('on'), ['RAILWAY_VARIABLE_INVALID fixora-api']);
   });
 
+  test('the delivery drill names a customer in no manifest; a test environment may name one user id and nothing else (FIX-VS-010 plan section 12)', () => {
+    const KEY = 'ENGAGEMENT_DELIVERY_DRILL_RECIPIENT';
+    for (const file of ['development.json', 'staging.json', 'production.json']) {
+      const shipped = JSON.parse(readFileSync(join(repoRoot, 'deploy/railway', file), 'utf8'));
+      for (const service of shipped.services) {
+        const names = [...Object.keys(service.variables ?? {}), ...(service.sealedVariables ?? [])];
+        assert.equal(names.includes(KEY), false, `${file} ${service.name}`);
+      }
+    }
+    const findingsWith = (value, service = 'fixora-api') => {
+      const manifest = copy();
+      byName(manifest, service).variables[KEY] = value;
+      return findingsOf(manifest);
+    };
+    assert.deepEqual(findingsWith('00000000-0000-4000-8000-00000000d211'), []);
+    for (const value of [
+      '*',
+      'off',
+      '00000000-0000-4000-8000-00000000d211,00000000-0000-4000-8000-00000000d212',
+    ]) {
+      assert.deepEqual(findingsWith(value), ['RAILWAY_VARIABLE_INVALID fixora-api'], value);
+    }
+    // no other service reads it
+    assert.notDeepEqual(findingsWith('00000000-0000-4000-8000-00000000d211', 'fixora-worker'), []);
+  });
+
   test('refuses a partial set of the credential document limits', () => {
     const manifest = copy();
     delete byName(manifest, 'fixora-api').variables.SUPPLY_EVIDENCE_MAX_SIZE_BYTES;
@@ -4252,6 +4278,13 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
       'RAILWAY_PRODUCTION fixora-api',
     ],
     [
+      'a customer named for the delivery drill (FIX-VS-010)',
+      (m) =>
+        (byName(m, 'fixora-api').variables.ENGAGEMENT_DELIVERY_DRILL_RECIPIENT =
+          '00000000-0000-4000-8000-00000000d211'),
+      'RAILWAY_PRODUCTION fixora-api',
+    ],
+    [
       'the label photo offered (FIX-HO-023)',
       (m) => (byName(m, 'homeowner-web').variables.PUBLIC_LABEL_PHOTO = 'on'),
       'RAILWAY_PRODUCTION homeowner-web',
@@ -4303,6 +4336,7 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
       ['fixora-worker', 'PAYMENT_PROVIDER_SECRET'],
       ['fixora-api', 'INTEGRATION_SCRIPTED_PARTNER'],
       ['fixora-api', 'TECHNICIAN_CUSTOMER_DISCLOSURE'],
+      ['fixora-api', 'ENGAGEMENT_DELIVERY_DRILL_RECIPIENT'],
       ['fixora-api', 'INTEGRATION_SECRET_TEST_RECEIVER'],
       ['fixora-worker', 'INTEGRATION_SCRIPTED_PARTNER'],
       ['fixora-worker', 'INTEGRATION_SECRET_TEST_RECEIVER'],

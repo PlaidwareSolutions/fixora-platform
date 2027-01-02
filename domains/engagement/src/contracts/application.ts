@@ -83,6 +83,12 @@ import {
   createSuppressionCommand,
   createTemplateVersionCommand,
 } from '../application/commands/staff-commands.js';
+import {
+  type DeliveryDrillData,
+  type DeliveryDrillInput,
+  failNotificationForDrillCommand,
+} from '../application/commands/delivery-drill.js';
+import type { DeliveryDrillSettings } from '../domain/value-objects/delivery-drill.js';
 import type { ContactFactsPort } from '../application/ports/contact-facts.js';
 import type { DeliveryAddressPort, EmailChannel } from '../application/ports/email-channel.js';
 import {
@@ -141,6 +147,7 @@ import { templateRepository } from '../infrastructure/repositories/template-repo
 export {
   ENGAGEMENT_PERMISSIONS,
   MESSAGE_TEMPLATE_VERSION_CREATE,
+  NOTIFICATION_DELIVERY_DRILL,
   NOTIFICATION_DELIVERY_STATUS_READ,
   NOTIFICATION_MARK_READ,
   NOTIFICATION_READ,
@@ -282,6 +289,19 @@ export {
 export type { MarketingOptOutPort } from '../application/ports/marketing-opt-out.js';
 export type { UnsubscribeLinks } from '../application/ports/unsubscribe-links.js';
 export { ENGAGEMENT_UNSUBSCRIBE_LINK_INVALID } from '../domain/errors/engagement-application-errors.js';
+// FIX-VS-010 plan section 12: the delivery failure drill of a test environment
+export {
+  DELIVERY_DRILL_ACTION,
+  DELIVERY_DRILL_ACTOR,
+  DELIVERY_DRILL_REFUSALS,
+  type DeliveryDrillData,
+  type DeliveryDrillInput,
+} from '../application/commands/delivery-drill.js';
+export {
+  deliveryDrillAllowedIn,
+  deliveryDrillFrom,
+  type DeliveryDrillSettings,
+} from '../domain/value-objects/delivery-drill.js';
 export type { PromotionalDeliveryMode } from '../domain/state-machines/delivery-rules.js';
 export type {
   ContactFactsAnswer,
@@ -354,6 +374,11 @@ export interface EngagementApplicationDeps {
   readonly unsubscribeLinks?: UnsubscribeLinks;
   /** FIX-ENG-007 D-11: Customer & Identity's `RecordMarketingOptOut` (decision pool; the worker). */
   readonly marketingOptOut?: MarketingOptOutPort;
+  /**
+   * FIX-VS-010 plan section 12: the drill from `deliveryDrillFrom`
+   * (`ENGAGEMENT_DELIVERY_DRILL_RECIPIENT`); absent, it is off.
+   */
+  readonly deliveryDrill?: DeliveryDrillSettings;
   readonly clock?: () => Date;
   readonly newId?: () => string;
   /** Test-only: the system-actor registry; `SYSTEM_ACTORS` by default. */
@@ -371,6 +396,8 @@ export interface EngagementApplication {
     readonly markNotificationRead: Command<NotificationCommandInput, MarkReadData>;
     readonly createTemplateVersion: Command<TemplateVersionInput, TemplateVersionDto>;
     readonly createSuppression: Command<SuppressionInput, SuppressionDto>;
+    /** FIX-VS-010 plan section 12: one waiting in-app notice of the named test customer fails. */
+    readonly failNotificationForDrill: Command<DeliveryDrillInput, DeliveryDrillData>;
     readonly requestReview: Command<RequestReviewInput, ReviewDto>;
     readonly submitReview: Command<SubmitReviewInput, ReviewDto>;
     /** FIX-ENG-008 D-1: the acting person's one referral; idempotent per person. */
@@ -523,6 +550,7 @@ export function composeEngagementApplication(
           // is not "later", so the link the person holds still works
           p.sourceOccurredAt.getTime() > request.since.getTime() + 999,
       ),
+    deliveryDrill: deps.deliveryDrill,
     transitions: sink,
     logger: deps.logger.child({ domain: 'engagement' }),
     counter: telemetry.counter(ENGAGEMENT_COMMANDS_COUNTER),
@@ -538,6 +566,7 @@ export function composeEngagementApplication(
     markNotificationRead: (tx, input) => markNotificationReadCommand(runtime, tx, input),
     createTemplateVersion: (tx, input) => createTemplateVersionCommand(runtime, tx, input),
     createSuppression: (tx, input) => createSuppressionCommand(runtime, tx, input),
+    failNotificationForDrill: (tx, input) => failNotificationForDrillCommand(runtime, tx, input),
     requestReview: (tx, input) => requestReviewCommand(runtime, tx, input),
     submitReview: (tx, input) => submitReviewCommand(runtime, tx, input),
     createReferral: (tx, input) => createReferralCommand(runtime, tx, input),

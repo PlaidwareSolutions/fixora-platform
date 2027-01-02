@@ -2122,6 +2122,18 @@
       ]
     },
     {
+      "id": "PR-15",
+      "class": "protection",
+      "title": "A message to a customer cannot be made to fail on purpose in Production",
+      "why": "FIX-VS-010 plan section 12. The delivery drill exists for the made-up customer of a test environment. Its environments are a list of what is allowed, asked at the start of the API and again on every call, and the manifest check refuses its setting for Production. It is off everywhere until the owner names that customer.",
+      "code": [
+        {
+          "file": "domains/engagement/src/domain/value-objects/delivery-drill.ts",
+          "text": "const DRILL_ENVIRONMENTS: readonly string[] = Object.freeze(['development', 'staging']);"
+        }
+      ]
+    },
+    {
       "id": "OUT-01",
       "class": "outside",
       "title": "Policies that need an approved, active version in the Production database",
@@ -2356,6 +2368,10 @@
       "title": "Lists of environment names, help texts and messages",
       "why": "Names an environment; refuses nobody.",
       "code": [
+        {
+          "file": "platform/events/src/actors.ts",
+          "text": "\"The Engagement delivery drill of FIX-VS-010 (plan section 12, ADR-0012 R4): the in-app channel's part when a named administrator makes one waiting in-app notice of the one named test customer fail in Development or Staging. The actor of the send and of the failed answer it records; the administrator has an audit row of their own in the same transaction. It is never on in Production and calls no provider.\","
+        },
         {
           "file": "apps/ai-worker/src/analysis/real-provider/controlled-run.ts",
           "text": "NODE_ENV: 'production',"

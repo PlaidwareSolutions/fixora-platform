@@ -361,6 +361,15 @@ export interface SaidOfHolds {
 }
 
 /**
+ * Whether the regular look at the card holds found this hold charged at the provider (G-COM-006-1). It counts as a
+ * report about the hold does, also while a charge of it is on its way: the check of that request settles it then.
+ */
+function isLookedAtCharged(hold: PaymentHold, since: CountsFrom | null): boolean {
+  const order = hold.rows.at(-1)?.holdChargedOrder ?? null;
+  return order !== null && (since === null || order >= since.order);
+}
+
+/**
  * Whether anything ever said that this hold was charged: the provider's record, a report, an answer, or a
  * dispute, because only a charge can be disputed; that one is never set aside. A report that names another known
  * hold of the payment is about that one. One that names none of them counts for each.
@@ -387,6 +396,7 @@ export async function isHoldSaidCharged(
       return true;
     }
   }
+  if (isLookedAtCharged(hold, since)) return true;
   const { provider } = payment;
   const own = hold.reference === null ? [] : [hold.reference];
   // never set aside, not even by two people

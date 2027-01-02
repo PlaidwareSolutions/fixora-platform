@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 56,
+  version: 57,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -1382,6 +1382,16 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 56,
       description:
         'The Engagement consumer of PAYEE_SETUP_REQUESTED (FIX-CON-013 Part 3; FIX-ENG-004 plan section 4, ADR-0012 R4): creates and queues one PAYEE_SETUP_REQUESTED in-app notice for each current administrator of the company, as Customer & Identity names them, only when that person can read in-app notices; writes only engagement rows, its audit rows and the outbox events of the commands it runs.',
+    }),
+    // FIX-VS-010 plan section 12: one notice of a test customer made to fail, in a test environment
+    Object.freeze({
+      key: 'engagement.delivery-drill',
+      actor_id: 'b9866191-dff0-4da7-895b-9aa3858df5f8',
+      kind: 'automation',
+      owner: 'FIX-VS-010',
+      since: 57,
+      description:
+        "The Engagement delivery drill of FIX-VS-010 (plan section 12, ADR-0012 R4): the in-app channel's part when a named administrator makes one waiting in-app notice of the one named test customer fail in Development or Staging. The actor of the send and of the failed answer it records; the administrator has an audit row of their own in the same transaction. It is never on in Production and calls no provider.",
     }),
   ]),
 });

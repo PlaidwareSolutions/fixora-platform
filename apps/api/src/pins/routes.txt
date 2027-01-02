@@ -108,6 +108,7 @@ escalateManualDispatch
 escalateOpsCase
 evaluatePayoutEligibility
 executeOpsManualAction
+failNotificationForDrill
 findUsersByEmail
 freeKeptHold
 generateMatchCandidates
@@ -366,6 +367,7 @@ renameServiceRegion
 renewOwnPayeeSetupAddress
 renewPayeeOnboardingAddress
 repeatPayoutRelease
+reportSignInFailure
 requestAccountDeletion
 requestCompletionEvidenceUpload
 requestCredentialEvidenceUpload

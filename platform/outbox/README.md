@@ -131,7 +131,7 @@ of `fixora-worker` calls their operations:
 Unpublished, retrying and parked rows (`published_at` null) and open failure records never expire,
 at any age. Resolving a failure (`resolveJobFailure`, and so `retryParked`) sets `resolved_at = now()`;
 reopening it (`recordJobFailure` on a resolved row) clears it, so a reopened record never expires
-while open. `resolveQuietJobFailure` closes the record of something that fails and works by turns: only once
+while open. `renewOpenJobFailure` moves the last time of an open record and never opens one. `resolveQuietJobFailure` closes the record of something that fails and works by turns: only once
 nothing failed for a stated time (G-PROD-006-5). Each operation (`ExpiryOperation`, the `RetentionOperation` contract restated
 structurally, because `@fixora/platform-retention` depends on this package; the worker's bindings
 test holds the two shapes and their 10,000-row batch limit together) refuses any actor but the system

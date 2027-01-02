@@ -546,7 +546,7 @@ export function ExceptionLists() {
         <ListSection
           id="job-failures"
           title="Job failures"
-          about="Background tasks, such as sending a message, that failed every time they were tried. Nothing here tries them again."
+          about="Background tasks, such as sending a message, that failed every time they were tried. Nothing here tries them again. A row that starts with “browser-sign-in” is different: it is what the app told us from people’s own browsers, and nobody has confirmed it. Try to sign in to that app yourself."
           reader={readJobFailures}
           reportName="job_failures_load_failed"
           refreshTick={tick}

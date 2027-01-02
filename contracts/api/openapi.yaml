@@ -28797,6 +28797,47 @@ paths:
         - IDEMPOTENCY_KEY_REUSED
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
+  /api/v1/auth/sign-in-failures:
+    post:
+      operationId: reportSignInFailure
+      summary: 'Report that a sign-in step failed in the browser'
+      description: 'ReportSignInFailure (G-PROD-006-4): an app says that a step between the browser and the identity provider failed. Three words from closed lists; anything else is AUTH_SIGN_IN_REPORT_INVALID and is neither stored nor logged. No address, code, credential or identifier belongs in it. Anonymous, so it is a hint for staff and proves nothing. A wrong or expired code, a wrong password and a cancelled passkey are not reported. The answer says only that the report arrived.'
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignInFailureReportRequest'
+      responses:
+        '202':
+          description: 'Received; not verified.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/SignInFailureReportResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_SIGN_IN_REPORT_INVALID
+        - INTERNAL_UNEXPECTED
   /api/v1/support-contact:
     get:
       operationId: getSupportContact
@@ -29855,6 +29896,92 @@ paths:
         - IDEMPOTENCY_KEY_REUSED
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
+  /api/v1/manage/notifications/delivery-drill:
+    post:
+      operationId: failNotificationForDrill
+      summary: 'Make one waiting message of the named test customer fail (staff, test environments)'
+      description: "FailNotificationForDrill (FIX-VS-010 plan section 12): in one transaction, sends the one waiting in-app notice of the one named test customer and records a permanent failure as the channel's answer; no provider is called. Off unless the deployment names that customer, and then ENGAGEMENT_DELIVERY_DRILL_OFF; it can never be on in Production. No matching waiting notice, because it is not there yet or was already sent, is ENGAGEMENT_DELIVERY_DRILL_NOT_READY and changes nothing. Permission notification.delivery-drill; a staff power action (a sign-in within 15 minutes)."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryDrillRequest'
+      responses:
+        '200':
+          description: 'OK: the message has failed.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/DeliveryDrillResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - ENGAGEMENT_DELIVERY_DRILL_NOT_READY
+        - ENGAGEMENT_DELIVERY_DRILL_OFF
+        - ENGAGEMENT_DELIVERY_DRILL_REFUSED
+        - ENGAGEMENT_IDEMPOTENCY_MISMATCH
+        - ENGAGEMENT_INVALID_STATE_TRANSITION
+        - ENGAGEMENT_PORT_UNAVAILABLE
+        - ENGAGEMENT_REQUEST_INVALID
+        - ENGAGEMENT_WRITE_CONFLICT
+        - ENGAGEMENT_WRITE_REJECTED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
   /api/v1/manage/notifications/{notificationId}/delivery-status:
     get:
       operationId: getNotificationDeliveryStatus
@@ -35693,6 +35820,29 @@ components:
           maxLength: 80
         placeholder:
           type: boolean
+    SignInFailureReportRequest:
+      description: 'What an app says about a failed sign-in step (G-PROD-006-4). send_refused goes only with code_send.'
+      type: object
+      required: [app, step, kind]
+      additionalProperties: false
+      properties:
+        app:
+          type: string
+          enum: [homeowner, contractor, technician]
+        step:
+          type: string
+          enum: [code_send, code_confirm, password, passkey, resume]
+        kind:
+          type: string
+          enum: [unavailable, not_supported, rate_limited, send_refused]
+    SignInFailureReportResponse:
+      type: object
+      required: [received]
+      additionalProperties: false
+      properties:
+        received:
+          type: boolean
+          const: true
     SupportContactResponse:
       type: object
       required: [support_contact]
@@ -45340,6 +45490,10 @@ components:
         charge_in_doubt:
           description: 'True while the card is held and something said that this hold was charged (FIX-COM-005): Fixora has recorded no charge and asks for none until two staff members checked it at the provider.'
           type: boolean
+        hold_ended:
+          description: 'G-COM-006-1: the card provider keeps the hold no longer, by its own record or by the end that it named, and nothing says that it was charged. Present only then; never because the hold is old while the provider named no end. `state` still reads AUTHORIZED, because no state is added; a client that shows it says that nothing is held. Whether a new hold can be asked for says `hold_replacement` of the payment status.'
+          type: boolean
+          const: true
         dispute_return:
           $ref: '#/components/schemas/DisputeReturn'
     PaymentCommandResponse:
@@ -45600,7 +45754,7 @@ components:
               type: [string, 'null']
               enum: [NEEDED, WAITING, NOT_RAISED, CHECKING, null]
             hold_replacement:
-              description: 'G-HO-013-H5-1 (ADR-0023 RH-11): set when adjustAuthorization makes a new hold in place of the earlier one, and not a raise. NEW_TOTAL: more was approved; hold_raise then has the same standing. HOLD_RAN_OUT: the card provider no longer keeps the earlier hold, at the same approved price; hold_raise is null then. both_holds_may_show: the bank may show both holds for a short time; tell the payer BEFORE they ask. method_not_accepted: the last request for this total was declined, on the card of the earlier hold (EARLIER_CARD) or on one that the payer entered (ENTERED_CARD), or one after the other (BOTH_CARDS): with EARLIER_CARD and BOTH_CARDS do not offer the card of the earlier hold again; left out otherwise, also when the request never arrived or was refused for a reason that says nothing about the card. Null: no new hold is needed, or it cannot be asked now.'
+              description: 'G-HO-013-H5-1 (ADR-0023 RH-11): set when adjustAuthorization makes a new hold in place of the earlier one, and not a raise. NEW_TOTAL: more was approved; hold_raise then has the same standing. HOLD_RAN_OUT: the card provider no longer keeps the earlier hold, or may not keep it any more, at the same approved price; hold_raise is null then. both_holds_may_show: the provider did not say that the earlier hold ended, so it may still stand and the bank may show both holds for a short time; tell the payer BEFORE they ask, and do not say that the earlier hold is gone. method_not_accepted: the last request for this total was declined, on the card of the earlier hold (EARLIER_CARD) or on one that the payer entered (ENTERED_CARD), or one after the other (BOTH_CARDS): with EARLIER_CARD and BOTH_CARDS do not offer the card of the earlier hold again; left out otherwise, also when the request never arrived or was refused for a reason that says nothing about the card. Null: no new hold is needed, or it cannot be asked now.'
               type: [object, 'null']
               required: [reason, standing, both_holds_may_show]
               additionalProperties: false
@@ -45915,6 +46069,10 @@ components:
         charge_in_doubt:
           description: 'True while the card is held and something said that this hold was charged (FIX-COM-005): Fixora has recorded no charge and asks for none until two staff members checked it at the provider.'
           type: boolean
+        hold_ended:
+          description: 'G-COM-006-1: the card provider keeps the hold no longer, by its own record or by the end that it named, and nothing says that it was charged. Present only then; never because the hold is old while the provider named no end. `state` still reads AUTHORIZED, because no state is added; a client that shows it says that nothing is held. Whether a new hold can be asked for says `hold_replacement` of the payment status.'
+          type: boolean
+          const: true
         dispute_return:
           $ref: '#/components/schemas/DisputeReturn'
         dispute_left_aside:
@@ -47755,6 +47913,27 @@ components:
         channel: { type: string, enum: [IN_APP, EMAIL] }
         reason_code: { type: string }
         effective_at: { type: string, format: date-time }
+    DeliveryDrillRequest:
+      description: 'The one waiting in-app notice to make fail: the named test customer, the type, the record it is about, and a code that says which run this is (never free text).'
+      type: object
+      required: [recipient_user_id, notification_type, related_record_id, reason_code]
+      additionalProperties: false
+      properties:
+        recipient_user_id: { type: string, format: uuid }
+        notification_type: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
+        related_record_id: { type: string, format: uuid }
+        reason_code: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
+    DeliveryDrillResponse:
+      description: 'The notice that failed (no person is returned).'
+      type: object
+      required: [notification_id, notification_type, state, version]
+      additionalProperties: false
+      properties:
+        notification_id: { type: string, format: uuid }
+        notification_type: { type: string }
+        state:
+          { type: string, enum: [CREATED, QUEUED, SENT, DELIVERED, FAILED, RETRYING, FAILED_FINAL] }
+        version: { type: integer, minimum: 1 }
     NotificationDeliveryStatusResponse:
       description: "A notification's delivery status for staff: state, attempts and outcomes (no provider reference), and whether an answer is awaited or a person is needed."
       type: object

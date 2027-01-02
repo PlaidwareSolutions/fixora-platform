@@ -301,8 +301,8 @@ test.describe('the policy screens (FIX-MGMT-004)', () => {
     await page.getByLabel('Where this version applies').selectOption('state');
     await page.getByLabel('Country code').fill('US');
     await page.getByLabel('State code (ISO 3166-2)').fill('US-TX');
-    await page.getByLabel('From').fill('2027-01-01T09:00');
-    await page.getByLabel('Until').fill('2027-02-01T09:00');
+    await page.getByLabel('From').fill('2099-01-01T09:00');
+    await page.getByLabel('Until').fill('2099-02-01T09:00');
     const statement = await review(page);
     await expect(statement.getByTestId(`${ID}-value-text-ratio`)).toHaveText(
       'not decided yet (waits for OD-W8-99)',
@@ -333,7 +333,7 @@ test.describe('the policy screens (FIX-MGMT-004)', () => {
     await enter(page, ps, at(VETO));
     await ready(page, VETO);
     await page.getByLabel('Value of veto window, in hours').fill('48');
-    await page.getByLabel('From').fill('2027-01-01T09:00');
+    await page.getByLabel('From').fill('2099-01-01T09:00');
     ps.failNext = {
       status: 400,
       body: {
