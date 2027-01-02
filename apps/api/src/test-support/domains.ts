@@ -50,6 +50,7 @@ import type { Outbox } from '@fixora/platform-outbox';
 import { composeTechnicianBrief } from '../composition/technician-brief.js';
 import { REFUSING_OVERRIDE_SCOPE } from '../composition/override-scope.js';
 import { REFUSING_BLOCK_SUBJECT } from '../composition/block-subject.js';
+import { REFUSING_HOLD_SUBJECT } from '../composition/hold-subject.js';
 import { composeServiceHistoryText } from '../composition/service-history.js';
 import { REFUSING_SOLE_HOLDER_QUERY } from '../composition/trust-risk.js';
 import type { ApiDomains } from '../routes/index.js';
@@ -415,6 +416,7 @@ export function stubApiDomains(labelReading?: LabelReadingComposition): ApiDomai
       incidentWorkOrder: () =>
         Promise.reject(new Error('the route-table stub reads no work order')),
       blockSubject: REFUSING_BLOCK_SUBJECT,
+      holdSubject: REFUSING_HOLD_SUBJECT,
       environment: 'development' as const,
     }),
     diagnosis: Object.freeze({

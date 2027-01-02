@@ -11247,7 +11247,7 @@ paths:
     post:
       operationId: placeRetentionHold
       summary: 'Place a retention hold'
-      description: 'PlaceRetentionHold (FIX-RISK-005): a legal or claim hold on a subject, with a reason. Who may place a hold beyond platform_admin is open (FD-14 F-6). Audited. Permission retention-hold.place.'
+      description: 'PlaceRetentionHold (FIX-RISK-005): a legal or claim hold on a person (user) or a home (property), with a reason. An id its owning domain does not know is RETENTION_HOLD_SUBJECT_UNKNOWN; a failed read RISK_INPUT_SOURCE_UNAVAILABLE; nothing is written. Who may place a hold beyond platform_admin is open (FD-14 F-6). Audited. Permission retention-hold.place.'
       security:
         - bearerAuth: []
       parameters:
@@ -11287,6 +11287,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '409':
           $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
@@ -11315,7 +11317,9 @@ paths:
         - IDEMPOTENCY_KEY_REUSED
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
+        - RETENTION_HOLD_SUBJECT_UNKNOWN
         - RISK_ACTOR_NOT_PERMITTED
+        - RISK_INPUT_SOURCE_UNAVAILABLE
         - RISK_REQUEST_INVALID
         - RISK_TRANSITION_REASON_REQUIRED
         - RISK_WRITE_REJECTED
@@ -39509,8 +39513,10 @@ components:
       additionalProperties: false
       properties:
         subject_type:
+          description: 'user (a person) or property (a home). Any other value is RISK_REQUEST_INVALID.'
           type: string
         subject_id:
+          description: 'The uuid of the person or home. Another form is RISK_REQUEST_INVALID.'
           type: string
         kind:
           type: string

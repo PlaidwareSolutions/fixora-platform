@@ -627,3 +627,11 @@ Recorded under the amendment of ADR-0010 of the same date (founder direction of 
 Recorded under the amendment of ADR-0010 of the same date. The text above is unchanged and reads together with this note, which adds no command, query, event, state, table or permission.
 
 - **`ValidatePolicyVersion`, `ApprovePolicyVersion` and `ActivatePolicyVersion` (section 7).** A version whose values are of the right kind, but which its policy allows no version to hold, is refused with `POLICY_VERSION_VALUES_INVALID` (`value-not-allowed`, with the parameter names) and keeps its state. Today that is a lowest job price of zero or less, or one in a currency Fixora has no prices in. `RetirePolicyVersion` does not ask, so such a version can always be taken out of use.
+
+# Amendment 2027-01-02: what a new hold may name (FIX-RISK-005; section 7)
+
+Recorded under the founder's delegation of 2026-11-03. The text above is unchanged and reads together with this note, which adds no table, event, state or permission. It is a guard against typing mistakes, not a rule about holds: what a hold does, how long it lasts and who may place or release one do not change, and when a hold applies stays open (FD-14 F-6).
+
+- **`PlaceRetentionHold` through its staff route (section 7).** The subject is a person (`user`) or a home (`property`), named by a uuid. Any other kind is `RISK_REQUEST_INVALID`.
+- **The subject must exist.** The route asks the owning domain before the command: Customer & Identity (`UserExists`) or Home Intelligence (`PropertyExists`), in any status, a closed account included. An unknown one is `RETENTION_HOLD_SUBJECT_UNKNOWN`, a failed read `RISK_INPUT_SOURCE_UNAVAILABLE`; nothing is written. Trust & Risk declares no port (ADR-0011 S4).
+- **Stored holds.** A hold on another kind stays readable and can be released.

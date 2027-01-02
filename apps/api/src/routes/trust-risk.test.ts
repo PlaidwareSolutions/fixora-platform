@@ -196,6 +196,7 @@ function routes(
     overrideScope: REFUSING_OVERRIDE_SCOPE,
     incidentWorkOrder: () => Promise.resolve(undefined),
     blockSubject: () => Promise.resolve(true),
+    holdSubject: () => Promise.resolve(true),
     environment: 'development',
     ...options,
   });
@@ -658,6 +659,7 @@ describe('the approve and retire handlers (D4, D9)', () => {
           overrideScope: REFUSING_OVERRIDE_SCOPE,
           incidentWorkOrder: () => Promise.resolve(undefined),
           blockSubject: () => Promise.resolve(true),
+          holdSubject: () => Promise.resolve(true),
           environment: 'development',
         }),
         'retirePolicyVersion',
@@ -873,6 +875,7 @@ describe('the override route (FIX-RISK-012 D-6, D-7, D-10)', () => {
         overrideScope: () => Promise.resolve(SCOPE as never),
         incidentWorkOrder: () => Promise.resolve(undefined),
         blockSubject: () => Promise.resolve(true),
+        holdSubject: () => Promise.resolve(true),
         environment: 'development',
         telemetry,
       }),
@@ -1402,6 +1405,51 @@ describe('FIX-RISK-009 withdrawal Part B: the withdrawal route', () => {
   test('the withdrawal lists the separation refusal among its errors', () => {
     const route = byId(routes({ log: [], inputs: [] }), 'withdrawClaim');
     expect(route.errors.map((e) => e.code)).toContain('CLAIM_WITHDRAWAL_SEPARATION_REQUIRED');
+  });
+});
+
+describe('FIX-RISK-005 the subject of a new hold', () => {
+  const PERSON = '3a3a3a3a-3a4b-4c5d-8e6f-7a8b9c0d1e2f';
+  const place = (
+    calls: Calls,
+    holdSubject: (subject: unknown) => Promise<unknown>,
+    subject: Readonly<Record<string, unknown>> = { subject_type: 'user', subject_id: PERSON },
+  ) =>
+    byId(routes(calls, { holdSubject: holdSubject as never }), 'placeRetentionHold').handle(
+      request({ params: {}, body: { ...subject, kind: 'legal', reason: 'Notice received' } }),
+    );
+
+  test('the owning domain is asked once, then the command runs', async () => {
+    const calls: Calls = { log: [], inputs: [] };
+    const reads: unknown[] = [];
+    const response = await place(calls, (subject) => {
+      reads.push(subject);
+      return Promise.resolve(true);
+    });
+    expect(response).toMatchObject({ status: 201 });
+    expect(reads).toEqual([{ type: 'user', id: PERSON }]);
+    expect(calls.log).toEqual(['place']);
+  });
+
+  test('an unknown subject is refused; a failed or malformed read fails closed; no command runs', async () => {
+    for (const [answer, code] of [
+      [() => Promise.resolve(false), 'RETENTION_HOLD_SUBJECT_UNKNOWN'],
+      [() => Promise.reject(new Error('down')), 'RISK_INPUT_SOURCE_UNAVAILABLE'],
+      [() => Promise.resolve('yes'), 'RISK_INPUT_SOURCE_UNAVAILABLE'],
+    ] as const) {
+      const calls: Calls = { log: [], inputs: [] };
+      expect(await codeOf(place(calls, answer))).toBe(code);
+      expect(calls.log).toEqual([]);
+    }
+  });
+
+  test('a kind that is not known is refused before anything is read', async () => {
+    const calls: Calls = { log: [], inputs: [] };
+    const read = () => Promise.reject(new Error('must not be read'));
+    expect(await codeOf(place(calls, read, { subject_type: 'users', subject_id: PERSON }))).toBe(
+      'RISK_REQUEST_INVALID',
+    );
+    expect(calls.log).toEqual([]);
   });
 });
 

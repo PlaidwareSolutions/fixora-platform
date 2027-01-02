@@ -557,6 +557,12 @@ Content decided under G-PROD-005-3 and OD-W2-08 (recommended option, confirmed b
 
 - **Section 7, `GrantPropertyAccess`.** Called by a registered system actor, it grants access to a household only when no decision about that home and household is recorded. Otherwise it changes nothing and reports no change. Grants of one home to one household are judged one after the other. A privileged person can still grant access at any time.
 
+# Amendment 2027-01-02: whether an account exists (FIX-RISK-005)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03). The text above is unchanged; no command, route, permission, event or migration is added.
+
+- **Section 8, Query Contract.** `UserExists` (Query, facade only) answers whether an account has an id, in any status, and nothing else of the person. The route that places a retention hold asks it.
+
 # Amendment 2026-12-30: who administers a company now (FIX-CON-013 Part 3)
 
 **Recorded with the FIX-CON-013 plan (`docs/implementation/FIX-CON-013-plan.md`) under the owner's standing delegation for specification amendments (2026-11-03). The text above is unchanged; no command, route, permission, event or migration is added.**

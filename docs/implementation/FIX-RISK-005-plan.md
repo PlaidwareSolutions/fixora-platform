@@ -292,3 +292,15 @@ Independent security/architecture and correctness reviews ran at tier HIGH. Neit
   2. No new Railway variables.
   3. The smoke check must pass on Development and Staging.
   4. CI re-proves the two first-run battery failures on a clean cluster (section 2.2).
+
+## Amendment 2027-01-02: what a new hold may name
+
+The place route now takes only a person (`user`) or a home (`property`), by uuid, and asks the owning domain whether it exists before the command runs. It is a guard against typing mistakes: what a hold does, how long it lasts and who may place one do not change, and the criteria stay open (FD-14 F-6). Stored holds are not touched. No migration. There is no staff page for holds yet; the refusal's message says to check the id and the kind.
+
+| Case | Answer | Test |
+|---|---|---|
+| Another kind, or an id that is not a uuid | 400 `RISK_REQUEST_INVALID` | `request-bodies.test.ts`, `routes/trust-risk.test.ts` |
+| An id nobody has, or an id of the other kind | 422 `RETENTION_HOLD_SUBJECT_UNKNOWN`, nothing written | `risk-routes.integration.test.ts` |
+| The owning domain cannot answer | 503 `RISK_INPUT_SOURCE_UNAVAILABLE`, nothing written | the same two suites |
+| A closed account | placed | `risk-routes.integration.test.ts` |
+| A stored hold on another kind | readable, can be released | `risk-routes.integration.test.ts` |

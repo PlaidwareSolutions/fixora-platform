@@ -28,6 +28,8 @@
  * - `getContactFacts(userId, { channel, topic })` (FIX-ENG-002; amendment of 2026-11-25): the
  *   consent and preference that decide whether a notice may reach the user on a channel under a
  *   topic, for the `ContactFacts` port Engagement declares. Read at decision time; never cached.
+ * - `userExists(userId)` (FIX-RISK-005, amendment of 2027-01-02): whether an account has this id, in
+ *   any status; the place-hold route asks it. A failed read rejects.
  * - `getDeliveryAddress(actor, userId, { channel })` (FIX-ID-008 plan D-5): the verified address of
  *   an `ACTIVE` account on a channel, or `null` ("no address", whatever the reason), for the address
  *   port FIX-ENG-006 declares. Only Engagement's two delivery actors may call it; any other actor is a
@@ -55,6 +57,7 @@ import {
   listOrganizationAdministrators,
 } from '../application/queries/organization.js';
 import { getPropertyAccess } from '../application/queries/property-access.js';
+import { userExists } from '../application/queries/user-exists.js';
 
 /** The internal actor behind a verified identity; `status` is the account status as a string. */
 export type CustomerIdentityActor =
@@ -119,6 +122,11 @@ export interface FacadeSystemActor {
 export interface CustomerIdentityFacade {
   resolveActor(provider: string, subject: string): Promise<CustomerIdentityActor>;
   getPropertyAccess(userId: string): Promise<PropertyAccessView>;
+  /**
+   * `UserExists`: whether an account has this id, in any status, for the place-hold route
+   * (FIX-RISK-005, amendment of 2027-01-02). Nothing else of the person.
+   */
+  userExists(userId: string): Promise<boolean>;
   getEffectiveConsent(userId: string): Promise<EffectiveConsentView>;
   /** `MayUseVoiceInput` (FIX-ID-010 D-7), asked before every send of a person's speech. */
   mayUseVoiceInput(userId: string): Promise<boolean>;
@@ -172,6 +180,7 @@ export function createCustomerIdentityFacade(
       const access = await getPropertyAccess(database, userId);
       return Object.freeze({ userId, propertyIds: access.property_ids });
     },
+    userExists: (userId: string) => userExists(database, userId),
     mayUseVoiceInput: (userId: string) =>
       mayUseVoiceInput(database, userId, voiceInputWordingVersion),
     isSoleActivePlatformHolder: (userId: string, permissionKey: string) =>
