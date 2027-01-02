@@ -7,7 +7,7 @@ type Query = Transaction['query'];
  * that draws a number has to run every time too.
  */
 const PLAIN_READ =
-  /^\s*select\b(?!.*\b(?:for\s+(?:no\s+key\s+|key\s+)?(?:update|share)|pg_advisory\w*|nextval))/is;
+  /^\s*select\b(?!.*\b(?:for\s+(?:no\s+key\s+|key\s+)?(?:update|share)|pg_(?:try_)?advisory\w*|nextval))/is;
 
 /**
  * The same transaction for a judgement that only reads: a statement that it already ran, with the same values, is

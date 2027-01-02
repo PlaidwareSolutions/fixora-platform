@@ -62,6 +62,17 @@ describe('G-COM-002-31: how a run of a check counts', () => {
     });
   });
 
+  test('G-COM-006-1: a hold that the provider did not show for days, and nothing else of that check', () => {
+    const of = (outcomes: Record<string, number>, ended?: CheckRunEnd) =>
+      verdictOf('CARD_HOLDS', ran(outcomes, ended));
+    const failed = { kind: 'FAILED', code: 'CARD_HOLDS_NOT_SHOWN' };
+    expect(of({ holds_not_shown: 1, hold_held: 5 })).toEqual(failed);
+    expect(of({ holds_not_shown: 1 }, 'OUT_OF_TIME')).toEqual(failed);
+    // one that was not shown just now is asked again within the hour
+    expect(of({ hold_not_shown: 1, hold_look_failed: 1 })).toEqual({ kind: 'WORKED' });
+    expect(of({}, 'INCONCLUSIVE')).toEqual({ kind: 'UNDECIDED' });
+  });
+
   test('a run that threw failed with its stable code, never with its message', () => {
     const error = new AppError(DATABASE_UNAVAILABLE);
     expect(verdictOf('PAYMENT_REQUESTS', { error })).toEqual({ kind: 'FAILED', code: error.code });

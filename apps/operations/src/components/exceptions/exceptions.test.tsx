@@ -55,6 +55,12 @@ describe('the page (D-9)', () => {
     ]);
   });
 
+  it('says which failed jobs are unconfirmed reports from people\u2019s browsers (G-PROD-006-4)', () => {
+    const markup = markupOf(<ExceptionLists />, { permissions: ['job-failure.read'] });
+    expect(markup).toContain('A row that starts with “browser-sign-in” is different');
+    expect(markup).toContain('nobody has confirmed it. Try to sign in to that app yourself.');
+  });
+
   it('offers no control at the top but Refresh (the lists\u2019 controls are paging only, proved in the browser)', () => {
     const markup = markupOf(<ExceptionLists />, {
       permissions: ['work-order.staff-read', 'job-failure.read', 'ops-case.read'],

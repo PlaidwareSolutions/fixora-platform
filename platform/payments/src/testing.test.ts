@@ -15,6 +15,7 @@ import { PAYMENT_GATEWAY_METHODS, PAYOUT_PROVIDER_METHODS } from './ports.js';
 import {
   readBoundStatus,
   readCaptureProcessingFee,
+  readHold,
   readChargeDisputes,
   readAccountPayouts,
   readChargeRefunds,
@@ -166,6 +167,55 @@ describe('status reads through registered ports, bound to an operation (ADR-0019
         CONTEXT,
       ),
     ).rejects.toBeInstanceOf(TypeError);
+    expect(fake.scripts.getPaymentStatus.callCount).toBe(before);
+  });
+
+  test('G-COM-006-1: a hold is read by its reference: until when it is kept, and that it ended', async () => {
+    const fake = createScriptedPaymentProvider();
+    const query = { providerReference: 'acct_1/pi_1' };
+    const found = {
+      found: true,
+      subject: 'CAPTURE',
+      status: 'SUCCEEDED',
+      providerReference: 'acct_1/pi_1',
+      amount: money(1_000n, 'USD'),
+      occurredAt: AT,
+    };
+    const cases = [
+      [
+        { found: false, holdStands: true, holdEndsAt: AT },
+        { shown: 'HELD', endsAt: AT },
+      ],
+      [
+        { found: false, holdStands: true },
+        { shown: 'HELD', endsAt: null },
+      ],
+      [found, { shown: 'CHARGED' }],
+      [{ ...found, status: 'DECLINED', amount: null }, { shown: 'ENDED' }],
+      // neither that it stands nor that it ended
+      [{ found: false }, { shown: 'NOT_SHOWN' }],
+      [{ found: false, holdEndsAt: AT }, { shown: 'NOT_SHOWN' }],
+      [{ ...found, status: 'PENDING', amount: null }, { shown: 'NOT_SHOWN' }],
+      [
+        { ...found, status: 'DECLINED', amount: null, providerReference: 'acct_1/pi_2' },
+        { shown: 'NOT_SHOWN' },
+      ],
+    ] as const;
+    for (const [answer, reading] of cases) {
+      fake.scripts.getPaymentStatus.script(succeed(answer));
+      expect(await readHold(fake.providers, query, CONTEXT)).toEqual(reading);
+    }
+    expect(fake.sentInputs('getPaymentStatus')[0]).toEqual({ subject: 'CAPTURE', ...query });
+    fake.scripts.getPaymentStatus.script(
+      scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'),
+      succeed({ found: false, holdStands: true, holdEndsAt: 'soon' }),
+    );
+    for (let i = 0; i < 2; i += 1) {
+      const failed = await readHold(fake.providers, query, CONTEXT).catch((e: unknown) => e);
+      expect(isProviderFailure(failed)).toBe(true);
+    }
+    const before = fake.scripts.getPaymentStatus.callCount;
+    await expect(readHold(fake.providers, {} as never, CONTEXT)).rejects.toBeInstanceOf(TypeError);
     expect(fake.scripts.getPaymentStatus.callCount).toBe(before);
   });
 
