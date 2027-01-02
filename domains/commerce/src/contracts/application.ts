@@ -180,6 +180,11 @@ import {
   reconcilePayoutCommand,
 } from '../application/commands/payout-reconcile.js';
 import {
+  type CardHoldsRun,
+  type CardHoldsSummary,
+  createWatchCardHoldsJob,
+} from '../application/commands/hold-looks.js';
+import {
   type PayoutComparisonRun,
   type PayoutComparisonSummary,
   createComparePayoutsJob,
@@ -344,6 +349,7 @@ import {
 } from '../application/queries/reconciliation-items.js';
 import { checkFailureRepository } from '../infrastructure/repositories/check-failure-repository.js';
 import { consumedFactRepository } from '../infrastructure/repositories/consumed-fact-repository.js';
+import { holdLookRepository } from '../infrastructure/repositories/hold-look-repository.js';
 import { intentRepository } from '../infrastructure/repositories/intent-repository.js';
 import { payoutComparisonRepository } from '../infrastructure/repositories/payout-comparison-repository.js';
 import { itemSettlementRepository } from '../infrastructure/repositories/item-settlement-repository.js';
@@ -907,6 +913,8 @@ export interface CommerceApplication {
     readonly readPayeeStatuses: (run?: PayoutEvaluationRun) => Promise<PayeeStatusesSummary>;
     /** FIX-COM-005 box 4, row 17: the provider's lists of payouts against what Fixora knows; it moves nothing. */
     readonly comparePayouts: (run?: PayoutComparisonRun) => Promise<PayoutComparisonSummary>;
+    /** G-COM-006-1: looks at each card hold that is not charged yet, and tells staff of its end; it moves nothing. */
+    readonly watchCardHolds: (run?: CardHoldsRun) => Promise<CardHoldsSummary>;
     /**
      * G-COM-004-1 step 3 (ADR-0023): the regular check that frees the card hold of each job that ended
      * before a charge. `fixora-worker` runs it on the `payments` queue. It needs the provider and the
@@ -1211,6 +1219,9 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       createCapturePayouts: createCapturePayoutsJob(payoutRuntime),
       comparePayouts: createComparePayoutsJob(
         Object.freeze({ ...payoutRuntime, payoutComparisons: payoutComparisonRepository }),
+      ),
+      watchCardHolds: createWatchCardHoldsJob(
+        Object.freeze({ ...payoutRuntime, holdLooks: holdLookRepository }),
       ),
       releaseHolds: createReleaseHoldsSweep(payoutRuntime),
     }),

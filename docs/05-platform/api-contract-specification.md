@@ -761,3 +761,10 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 
 - **Section 16, new route `GET /api/v1/contractors/{contractorId}/payouts/v2`** (`listContractorPayoutsV2`, `contractor.payout-report.read`). Like `listContractorPayouts`, but an entry of `unfinished_jobs` is `work_order_id`, `outcome` and `decided_at`, without an amount.
 - **Section 31.** Removing a response field is breaking, so the old operation is retired in place: `deprecated`, with path, id and schemas unchanged. For privacy it stops telling of unfinished jobs at once: its `unfinished_jobs` is always the empty list, which its contract allows. The rest of its answer is as before.
+
+# Amendment 2026-12-31: G-PROD-006-4 (reports of failed browser sign-ins)
+
+Recorded under the delegated authority of the engineering lead for spec amendments; the text above is unchanged and reads together with this note (`docs/implementation/G-PROD-006-4-plan.md`).
+
+- **New route `POST /api/v1/auth/sign-in-failures`.** `reportSignInFailure`, anonymous, no `Idempotency-Key`: body `{ app, step, kind }`, each from a closed list, answered 202 `{ received: true }`. It is an unverified hint for staff. No address, code, credential or identifier belongs in it. Its rate limit is the edge class of `/api/v1/auth` (`api-auth`), whose numbers are open (OD-SEC-002-01).
+- **Error code.** `AUTH_SIGN_IN_REPORT_INVALID` (400) for anything that is not exactly the three listed words.

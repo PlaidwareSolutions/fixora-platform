@@ -33,7 +33,7 @@ const standOf = (intents: readonly ProviderCallIntent[]): string =>
  *
  * Every hold, charge, refund, take-back and dispute moves the payment's version. What moves neither the version
  * nor a request stands by itself: an item (compared for staff), a kept-hold decision, a provider's report or
- * read, a dispute check. An older or a newer one of those is what the same query shows a moment earlier or later.
+ * read, a look at a card hold, a dispute check. An older or a newer one of those is what the same query shows a moment earlier or later.
  *
  * For the queries, and for the commands that only ask the provider something and so neither lock nor save the
  * payment. Every other command reads after it did one of the two, so nothing moves under it.

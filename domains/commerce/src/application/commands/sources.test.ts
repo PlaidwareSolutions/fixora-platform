@@ -32,7 +32,7 @@ const sources = readdirSync(root, { recursive: true, encoding: 'utf8' })
 // G-COM-002-9: the search for a record whose answer was lost, and the confirmation that looks again
 // G-COM-002-10: the read of a payout nobody reported on, asked by a person
 const PROVIDER_CALLS =
-  /\b(callPaymentProvider|resolvePaymentCall|settleFromRecordedEvent|readCaptureProcessingFee|readClosedCall|readSilentPayout|findCreatedRecord|confirmCreatedRecord|readPayeeStatus|askOnboardingAddress|readNothingTaken|readAndStorePayeeStatus|askPayeeStatus|askWhetherActive|isPayeeReadyForHold)\s*\(/g;
+  /\b(callPaymentProvider|resolvePaymentCall|settleFromRecordedEvent|readCaptureProcessingFee|readClosedCall|readSilentPayout|findCreatedRecord|confirmCreatedRecord|readPayeeStatus|askOnboardingAddress|readNothingTaken|readAndStorePayeeStatus|askPayeeStatus|askWhetherActive|isPayeeReadyForHold|readHold)\s*\(/g;
 const PROVIDER_CALLERS: ReadonlySet<string> = new Set([
   'commands/advance.ts',
   'commands/provider-sweep.ts',
@@ -54,6 +54,8 @@ const PROVIDER_CALLERS: ReadonlySet<string> = new Set([
   // G-COM-002-7: whether a company's account is active, asked and stored in no transaction
   'commands/payee-status.ts',
   'commands/payout-evaluation.ts',
+  // G-COM-006-1: until when a card hold is kept, read in no transaction
+  'commands/hold-looks.ts',
 ]);
 
 /** Time windows, and the comparisons that docs/implementation/FIX-COM-005-plan.md lists under G-COM-005-39. */
@@ -441,6 +443,20 @@ describe('G-COM-005-56: what is read once is only the regular check of payouts, 
       /await lockReleaseRequests\(runtime, tx, .*const reading = readOnce\(tx\);\s*if \(\s*!\(await isPayoutContested\(runtime, reading, payout, intent\)\) &&\s*!\(await isOutcomeUndecided\(runtime, reading, payout, intent\)\)\s*\) \{\s*return undefined;\s*\}\s*await openItemForRelease\(runtime, tx, /s,
     );
     expect(shows.match(/\breading\b/g)).toHaveLength(3);
+  });
+});
+
+describe('FIX-COM-005 box 4: how many people close an item of a payment is decided in one place', () => {
+  const askers = (name: string): string[] =>
+    sources
+      .filter(({ text }) => new RegExp(`(?<!function )\\b${name}\\s*\\(`).test(text))
+      .map((module) => module.name)
+      .sort();
+
+  test('the command that closes it and the page of staff ask the same question', () => {
+    expect(askers('twoNeededToClose')).toEqual(['commands/reconcile.ts', 'queries/alert-view.ts']);
+    expect(askers('twoNeededFor')).toEqual(['commands/payout-outcome.ts']);
+    expect(askers('meaningOfItem')).toEqual(['commands/alert-settlement.ts']);
   });
 });
 

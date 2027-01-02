@@ -61,7 +61,22 @@ export {
   AUTH_RECENT_SIGN_IN_REQUIRED,
   AUTH_REQUIRED,
   AUTH_SESSION_TOO_OLD,
+  AUTH_SIGN_IN_REPORT_INVALID,
 } from './errors.js';
+export {
+  BROWSER_SIGN_IN_ALERTS,
+  BROWSER_SIGN_IN_APPS,
+  BROWSER_SIGN_IN_FAILURES,
+  BROWSER_SIGN_IN_STEPS,
+  readBrowserSignInReport,
+} from './browser-sign-in.js';
+export type {
+  BrowserSignInAlert,
+  BrowserSignInApp,
+  BrowserSignInFailure,
+  BrowserSignInReport,
+  BrowserSignInStep,
+} from './browser-sign-in.js';
 export { authenticate, requireAuthenticated } from './authenticate.js';
 export type { AuthenticateDependencies, AuthenticateInput } from './authenticate.js';
 
