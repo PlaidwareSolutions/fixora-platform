@@ -12,6 +12,7 @@ import {
   createLogExporter,
   createLogger,
   createStdoutSink,
+  type Telemetry,
   createTelemetry,
   describeError,
   serviceIdentityFrom,
@@ -124,6 +125,8 @@ export interface AiWorkerBootstrapOptions {
   readonly signal: AbortSignal;
   /** The log destination; standard output by default. */
   readonly sink?: LogSink;
+  /** Called once with the process's telemetry; `main.ts` gives its error reporter to the last-resort handler. */
+  readonly onTelemetry?: (telemetry: Telemetry) => void;
   /** Called once the start line is logged; `main.ts` uses it to tell a start-up from a running process. */
   readonly onStarted?: () => void;
   /** Creates the Redis store; `createRedisStore` by default (a test wraps it to observe the close). */
@@ -381,6 +384,7 @@ export async function startAiWorker(options: AiWorkerBootstrapOptions): Promise<
             });
             const identity = serviceIdentityFrom(config.runtime);
             const telemetry = createTelemetry({ identity, exporter: createLogExporter(logger) });
+            options.onTelemetry?.(telemetry);
             const contracts = loadEventContracts({
               repositoryRoot: media.repositoryRoot ?? defaultRepositoryRoot(),
             });
