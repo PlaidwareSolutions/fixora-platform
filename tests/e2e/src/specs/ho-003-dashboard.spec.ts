@@ -4,6 +4,7 @@ import {
   API_ORIGIN,
   FIXTURE_ADDRESS,
   FIXTURE_ZIPS,
+  WEB_ORIGIN,
   api,
   createHouseholdFor,
   createPropertyFor,
@@ -223,7 +224,7 @@ test('AC-12: a just-created property whose read answers 404 first shows the sett
       status: 404,
       contentType: 'application/json',
       headers: {
-        'access-control-allow-origin': 'http://127.0.0.1:3101',
+        'access-control-allow-origin': WEB_ORIGIN,
         'access-control-expose-headers': 'x-correlation-id',
         'x-correlation-id': route.request().headers()['x-correlation-id'] ?? 'c',
       },
