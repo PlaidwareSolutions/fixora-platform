@@ -241,3 +241,10 @@ Failure tests: `home-failures` (database unavailable 503 with nothing written; a
 - **Lifecycle:** after merge, the post-merge reconciliation sets DONE in the progress report (the branch does not edit it). `node scripts/railway/smoke.mjs` for Development and Staging is posted on the merged PR; the migration ledger there must show `0016_identity-home-permissions`.
 - **Open decisions:** OD-HOME-002-01 (may a member create, activate or archive; member cells deny); OD-HOME-002-02 (new: accept reading R-1); OD-HOME-003-03 (precedence; safe default); FIX-HOME-001 OI-1; OD-SEC-002-01, -08 to -10; FD-14 F-1.
 - **Follow-ups:** I-1 (FIX-ID-005 lands the `owner`/`member` household-role grants of the requirement's table and the `homeowner -> property.list` link, now written in FIX-ID-005 step 4); HOME2-F1 (dispute reason vocabulary, Operations wave); FIX-HOME-004 appends events from each command's `TransitionRecord`; FIX-HOME-005 runs the full matrix against the real authoriser and may move the D5 rule into the pipeline with FIX-ID-005's 404 rule.
+
+## Security review by hand, 2027-01-01
+
+The code on `main` at `929c2453a` was reviewed by hand. This was not a run of the `/security-review`
+command, and no box is ticked for it. The property commands and queries were read. Ids of another
+home, extra fields and a repeated request after access was withdrawn were tried against the running
+API. No finding of medium severity or higher.

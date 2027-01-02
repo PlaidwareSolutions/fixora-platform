@@ -27,6 +27,7 @@ import {
   setServiceConsumers,
   test,
 } from '../harness/index.js';
+import { phonePhoto } from '../harness/phone-photo.js';
 
 /**
  * FIX-VS-005 and FIX-VS-006 Part 2a (the FIX-VS-004 Part 2a precedent, founder round 20 D-1, D-12):
@@ -727,11 +728,7 @@ test.describe
     await page.getByTestId('completion-add-photos').click();
     await expect(page).toHaveURL(new RegExp(`/jobs/${requestId}/evidence$`));
     await page.getByTestId('evidence-kind-AFTER').check();
-    await page.getByTestId('evidence-file').setInputFiles({
-      name: 'after.jpg',
-      mimeType: 'image/jpeg',
-      buffer: Buffer.alloc(4096, 0xff),
-    });
+    await page.getByTestId('evidence-file').setInputFiles(phonePhoto());
     await page.getByTestId('evidence-send').click();
     await expect(page.getByTestId('evidence-result')).toContainText(
       'Photo attached. Fixora confirmed it.',

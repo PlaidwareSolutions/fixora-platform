@@ -67,6 +67,7 @@ import {
   RETENTION_HOLD_PLACE,
   RETENTION_HOLD_READ,
   RETENTION_HOLD_RELEASE,
+  RETENTION_HOLD_SUBJECT_UNKNOWN,
   RETENTION_HOLD_TRANSITION_INVALID,
   RISK_ACTOR_NOT_PERMITTED,
   RISK_FINDING_READ,
@@ -93,6 +94,7 @@ import { NOOP_TELEMETRY, type Telemetry, defineCounter } from '@fixora/platform-
 import { type JsonValue, isRecord } from '@fixora/shared-types';
 
 import type { BlockSubjectReader } from '../composition/block-subject.js';
+import type { HoldSubjectReader } from '../composition/hold-subject.js';
 import type { IncidentWorkOrderReader } from '../composition/incident-work-order.js';
 import type { OverrideScopeReader } from '../composition/override-scope.js';
 import type { SoleHolderQuery } from '../composition/trust-risk.js';
@@ -183,6 +185,12 @@ export interface TrustRiskRoutesOptions {
    * the create route fails closed.
    */
   readonly blockSubject: BlockSubjectReader;
+  /**
+   * Built by the bootstrap over the Customer & Identity and Home Intelligence facades on the decision
+   * pool (FIX-RISK-005, amendment of 2027-01-02): whether the person or home a new hold names exists;
+   * a rejection is a failed read and the place route fails closed.
+   */
+  readonly holdSubject: HoldSubjectReader;
   /** The deployment environment from configuration (`APP_ENV`). */
   readonly environment: AppEnvironment;
   /** The refusal counter's telemetry; no-op when absent. */
@@ -341,6 +349,7 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
     overrideScope,
     incidentWorkOrder,
     blockSubject,
+    holdSubject,
     environment,
     activeTrade,
   } = options;
@@ -361,6 +370,9 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
   }
   if (typeof blockSubject !== 'function') {
     throw new TypeError('trustRiskRoutes: blockSubject must be a function');
+  }
+  if (typeof holdSubject !== 'function') {
+    throw new TypeError('trustRiskRoutes: holdSubject must be a function');
   }
   const { commands, queries, requests, observations } = application;
   const refused = (options.telemetry ?? NOOP_TELEMETRY).counter(TRUST_RISK_ROUTE_REFUSED);
@@ -1031,12 +1043,25 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
       permission: RETENTION_HOLD_PLACE,
       errors: [
         RISK_REQUEST_INVALID,
+        RETENTION_HOLD_SUBJECT_UNKNOWN,
+        RISK_INPUT_SOURCE_UNAVAILABLE,
         RISK_TRANSITION_REASON_REQUIRED,
         RISK_ACTOR_NOT_PERMITTED,
         RISK_WRITE_REJECTED,
       ],
       handle: async (request) => {
         const body = requests.placeHold(request.body);
+        // ADR-0011 S4, S6, P1: the owning domain says if the subject exists; a failed read refuses
+        let known: unknown;
+        try {
+          known = await holdSubject(body.subject);
+        } catch (error) {
+          throw unavailable('subject', error);
+        }
+        if (typeof known !== 'boolean') {
+          throw unavailable('subject', new Error('the hold subject answer is malformed'));
+        }
+        if (!known) throw new AppError(RETENTION_HOLD_SUBJECT_UNKNOWN);
         return ok(
           await commands.placeRetentionHold(transactionOf(request), {
             subject: body.subject,

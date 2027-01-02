@@ -278,6 +278,7 @@ describe('FIX-REPO-004 domain package skeletons and manifests', () => {
       'ListRoles',
       'GetVoiceInputConsent',
       'MayUseVoiceInput',
+      'UserExists',
       'ListOrganizationAdministrators',
     ]);
     assert.deepEqual(amendedNames(identitySpec, 9), [

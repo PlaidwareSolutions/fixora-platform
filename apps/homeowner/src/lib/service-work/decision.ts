@@ -79,5 +79,5 @@ export const DECISION_COPY = Object.freeze({
     'The change on this page changed before you confirmed, so nothing was sent. Read the change again before you answer.',
   stepUpHeading: 'Sign in again to continue',
   stepUp:
-    'For your security, answering a change to the scope of work needs a sign-in from the last 15 minutes. Sign in again, then choose your answer once more.',
+    'For your security, answering a change to the scope of work needs a sign-in from the last 15 minutes. Sign in again, then confirm your answer once more.',
 });

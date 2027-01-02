@@ -28,6 +28,21 @@ export function isRetentionHoldKind(value: unknown): value is RetentionHoldKind 
   return typeof value === 'string' && (RETENTION_HOLD_KINDS as readonly string[]).includes(value);
 }
 
+/**
+ * What the place-hold route accepts as a subject (FIX-RISK-005, amendment of 2027-01-02): the
+ * counsel brief (section 4) names a person and a home. A guard against typing mistakes, not a rule of what a
+ * hold does: a stored hold on another kind stays readable and releasable.
+ */
+export const RETENTION_HOLD_SUBJECT_TYPES = Object.freeze(['user', 'property'] as const);
+
+export type RetentionHoldSubjectType = (typeof RETENTION_HOLD_SUBJECT_TYPES)[number];
+
+export function isRetentionHoldSubjectType(value: unknown): value is RetentionHoldSubjectType {
+  return (
+    typeof value === 'string' && (RETENTION_HOLD_SUBJECT_TYPES as readonly string[]).includes(value)
+  );
+}
+
 /** Refused by `retention_holds_state_check` too. */
 export const RETENTION_HOLD_STATES = Object.freeze(['ACTIVE', 'RELEASED'] as const);
 

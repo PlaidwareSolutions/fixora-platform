@@ -182,6 +182,16 @@ export interface GeographyRepository {
     userId: string,
     zipCode: string,
   ): Promise<WaitlistEntryRecord | undefined>;
+  /**
+   * A join after the consent was given again: moves the user's entry for the ZIP past the cutoff of
+   * the open erasure its withdrawal started, as a new entry would be. `undefined`, and nothing
+   * written, without such an entry, or while an account deletion is open.
+   */
+  renewWaitlistEntry(
+    tx: Transaction,
+    userId: string,
+    zipCode: string,
+  ): Promise<WaitlistEntryRecord | undefined>;
   /** Inserts the entry unless the user already has one for the ZIP; returns the stored one. */
   insertWaitlistEntry(
     tx: Transaction,
@@ -390,6 +400,16 @@ export const LOCK_COMMUNITY_SQL = `SELECT ${COMMUNITY_COLUMNS} FROM home.communi
 export const RENAME_COMMUNITY_SQL = `UPDATE home.communities SET display_name = $2,
   version = version + 1, updated_at = now() WHERE id = $1 RETURNING ${COMMUNITY_COLUMNS}`;
 export const FIND_ENTRY_SQL = `SELECT ${ENTRY_COLUMNS} FROM home.waitlist_entries WHERE user_id = $1 AND postal_code = $2`;
+// past the cutoff whatever two clocks say: the cutoff is the withdrawal's own instant
+export const RENEW_ENTRY_SQL = `UPDATE home.waitlist_entries e
+  SET created_at = GREATEST(now(), i.entries_cutoff_at + interval '1 millisecond')
+  FROM home.waitlist_deletion_intents i
+  WHERE e.user_id = $1 AND e.postal_code = $2
+    AND i.user_id = e.user_id AND i.reason = 'CONSENT_WITHDRAWN' AND i.state <> 'DELETED'
+    AND e.created_at <= i.entries_cutoff_at
+    AND NOT EXISTS (SELECT 1 FROM home.waitlist_deletion_intents a
+      WHERE a.user_id = e.user_id AND a.reason = 'ACCOUNT_DELETION' AND a.state <> 'DELETED')
+  RETURNING e.id, e.user_id, e.postal_code, e.market_id, e.created_at`;
 export const INSERT_ENTRY_SQL = `INSERT INTO home.waitlist_entries (id, user_id, postal_code, market_id)
   VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, postal_code) DO NOTHING RETURNING ${ENTRY_COLUMNS}`;
 export const LIST_ENTRIES_SQL = `SELECT ${ENTRY_COLUMNS} FROM home.waitlist_entries WHERE user_id = $1
@@ -671,6 +691,13 @@ export function createGeographyRepository(): GeographyRepository {
       assertTransaction(tx, 'findWaitlistEntry');
       assertUuid(userId, 'findWaitlistEntry', 'userId');
       const row = (await tx.query<EntryRow>(FIND_ENTRY_SQL, [userId, zipCode])).rows[0];
+      return row === undefined ? undefined : toEntry(row);
+    },
+
+    async renewWaitlistEntry(tx, userId, zipCode) {
+      assertTransaction(tx, 'renewWaitlistEntry');
+      assertUuid(userId, 'renewWaitlistEntry', 'userId');
+      const row = (await write<EntryRow>(tx, RENEW_ENTRY_SQL, [userId, zipCode])).rows[0];
       return row === undefined ? undefined : toEntry(row);
     },
 

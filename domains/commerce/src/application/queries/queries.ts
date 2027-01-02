@@ -110,6 +110,7 @@ export async function getPaymentStatus(
     return Object.freeze({
       work_order_id: id,
       charged_beside: Object.freeze(payments.filter((p) => p.besideLive).map((p) => p.id)),
+      payment_available: runtime.providers !== undefined,
       payment:
         main === undefined
           ? null

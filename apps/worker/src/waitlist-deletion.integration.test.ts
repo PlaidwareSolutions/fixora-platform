@@ -13,6 +13,8 @@ import {
 } from '@fixora/domain-trust-risk/application';
 import {
   WAITLIST_HARD_DELETE_ACTOR_KEY,
+  createHomeIntelligenceApplication,
+  createStaticWaitlistConsent,
   createWaitlistDeletionConsumers,
   runWaitlistHardDeletePass,
 } from '@fixora/domain-home-intelligence/application';
@@ -588,6 +590,76 @@ describe('FIX-HOME-007 waitlist deletion under the two-phase protocol, end to en
     await hardDelete(new Date(now.getTime() + HOUR));
     expect(await entries(user)).toEqual([{ id: late }]);
     expect(await count('SELECT count(*)::text AS n FROM home.properties')).toBe(propertyBefore);
+  });
+
+  describe('a person who agrees again and joins again for the same ZIP before the window ends', () => {
+    const joinAgain = async (userId: string) => {
+      const waitlistConsent = createStaticWaitlistConsent();
+      waitlistConsent.grant(userId);
+      const home = createHomeIntelligenceApplication({
+        database: db(),
+        logger,
+        telemetry: NOOP_TELEMETRY,
+        outbox,
+        waitlistConsent,
+      });
+      return inTx((tx) =>
+        home.commands.joinWaitlist(tx, {
+          actor: { type: 'user', userId },
+          body: { postal_code: ZIP },
+        }),
+      );
+    };
+    const joinAudits = (entryId: string) =>
+      count(
+        `SELECT count(*)::text AS n FROM platform.audit_events
+          WHERE action = 'home.waitlist_entry.join' AND resource_id = $1`,
+        [entryId],
+      );
+
+    test.each([
+      ['before the erasure was cleared', 9000, false],
+      ['after it was cleared', 9100, true],
+    ])('stays on the list: %s', async (_when, start, cleared) => {
+      now = at(start);
+      const user = randomUUID();
+      const entry = await addEntry(user, ZIP, at(start - 10));
+      await addEntry(user, '77407', at(start - 10)); // not joined again
+      await withdraw(user, 'waitlist');
+      await deliver(WITHDRAWN);
+      if (cleared) await clearIntent();
+      const again = await joinAgain(user);
+      expect(again).toMatchObject({ outcome: 'changed', data: { waitlist_entry_id: entry } });
+      expect(new Date(again.data.created_at).getTime()).toBeGreaterThan(at(start).getTime());
+      // once more is the plain second join: nothing is written
+      expect(await joinAgain(user)).toMatchObject({ outcome: 'unchanged', data: again.data });
+      expect(await joinAudits(entry)).toBe(1);
+      if (!cleared) await clearIntent();
+      await hardDelete(new Date(now.getTime() + HOUR));
+      expect(await entries(user)).toEqual([{ id: entry }]);
+
+      // a later withdrawal covers the renewed entry as any other
+      now = new Date(now.getTime() + 2 * HOUR);
+      await withdraw(user, 'waitlist');
+      await deliver(WITHDRAWN);
+      await clearIntent();
+      await hardDelete(new Date(now.getTime() + HOUR));
+      expect(await entries(user)).toEqual([]);
+    });
+
+    test('an account deletion still takes every entry, also one joined again', async () => {
+      now = at(9300);
+      const user = randomUUID();
+      await addEntry(user, ZIP, at(9290));
+      await withdraw(user, 'waitlist');
+      await deletionDue(user);
+      await deliver(WITHDRAWN);
+      await deliver(DELETION_DUE);
+      expect(await joinAgain(user)).toMatchObject({ outcome: 'unchanged' });
+      await clearIntent();
+      await hardDelete(new Date(now.getTime() + HOUR));
+      expect(await entries(user)).toEqual([]);
+    });
   });
 
   test('a REOPENED that arrives before its VETOED backs off and lands after the veto applied', async () => {

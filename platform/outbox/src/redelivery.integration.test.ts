@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import type { EventEnvelope } from '@fixora/event-types';
 import { SecretValue } from '@fixora/platform-config';
 import { type Database, createDatabase, databaseSection } from '@fixora/platform-database';
 import {
@@ -17,6 +18,7 @@ import {
   readPublishedEvent,
   requestEventRedelivery,
 } from './redelivery.js';
+import { readMatchingEvent } from './stored-event.js';
 
 /**
  * G-PLAT-EVT-REDELIVER-1 (plan D-2, D-3, D-6) against the dedicated test database named by
@@ -238,5 +240,37 @@ describe('G-PLAT-EVT-REDELIVER-1 the redelivery request record over PostgreSQL',
     const unpublished = await event(null);
     expect(await db().transaction((tx) => readPublishedEvent(tx, unpublished))).toBeNull();
     expect(await db().transaction((tx) => readPublishedEvent(tx, randomUUID()))).toBeNull();
+  });
+
+  test('readMatchingEvent returns the stored envelope of the event a job names, published or not', async () => {
+    const match = (job: EventEnvelope) => db().transaction((tx) => readMatchingEvent(tx, job));
+    for (const publishedAt of ['2026-11-30T00:00:00.000Z', null]) {
+      const id = await event(publishedAt);
+      const [row] = await adm().rows<{ aggregate_id: string; actor_id: string }>(
+        'SELECT aggregate_id, actor_id FROM platform.outbox_events WHERE id = $1',
+        [id],
+      );
+      const job = {
+        event_id: id,
+        event_type: 'fixora.trust_risk.claim_closed',
+        event_version: 2,
+        aggregate_type: 'Claim',
+        aggregate_id: row?.aggregate_id,
+        actor_id: randomUUID(),
+        payload: { claim_id: 'x' },
+      } as unknown as EventEnvelope;
+      const stored = await match(job);
+      expect(stored).toMatchObject({ event_id: id, actor_id: row?.actor_id, actor_type: 'user' });
+      for (const other of [
+        { event_id: randomUUID() },
+        { event_type: 'fixora.trust_risk.claim_opened' },
+        { event_version: 1 },
+        { aggregate_type: 'Case' },
+        { aggregate_id: randomUUID() },
+        { payload: { claim_id: 'y' } },
+      ]) {
+        expect(await match({ ...job, ...other }), JSON.stringify(other)).toBeUndefined();
+      }
+    }
   });
 });

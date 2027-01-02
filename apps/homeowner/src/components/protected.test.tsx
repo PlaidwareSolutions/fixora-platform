@@ -36,6 +36,19 @@ describe('Protected (AC-07, AC-08)', () => {
     expect(markup).toContain('Email me a code');
   });
 
+  it('a step that needs a recent sign-in never says that the session has ended', async () => {
+    const { services, session } = testServices(scriptedProvider({ methods: ['email_code'] }));
+    await session.restore();
+    session.markExpired('recent_sign_in');
+    held.state = session.getState();
+    const markup = render(services, <Protected>UNSENT-FORM-INPUT</Protected>);
+    expect(markup).toContain('Confirm it is you');
+    expect(markup).toContain('You are still signed in.');
+    expect(markup).not.toContain('Your session has ended');
+    expect(markup).toContain('UNSENT-FORM-INPUT');
+    expect(markup).toContain('Email me a code');
+  });
+
   it('shows the provider-unavailable retry state, neither signed in nor out, when the provider is down', async () => {
     const { services, session } = testServices(
       scriptedProvider({ restore: () => Promise.resolve('unavailable') }),

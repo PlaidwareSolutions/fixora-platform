@@ -139,6 +139,9 @@ export const STATUS_TONE: Readonly<Record<StaffUserResponse['status'], string | 
     CLOSED: undefined,
   });
 
+/** The words of a status as a choice in a list: with a capital, as the other choices. */
+const asChoice = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1);
+
 const STATUSES = ['', 'ACTIVE', 'SUSPENDED', 'PENDING_VERIFICATION', 'CLOSED'] as const;
 
 /** One filtered list, read page by page; a new filter is a new list (the component is keyed by it). */
@@ -496,7 +499,7 @@ export function AccessScreen() {
               >
                 {STATUSES.map((value) => (
                   <option key={value} value={value}>
-                    {value === '' ? 'Any status' : STATUS_TEXT[value]}
+                    {value === '' ? 'Any status' : asChoice(STATUS_TEXT[value])}
                   </option>
                 ))}
               </select>

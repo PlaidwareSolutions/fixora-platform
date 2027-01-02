@@ -75,7 +75,7 @@ test('an administrator reads the case trail only on request; rows are the server
   await caseTrail.getByRole('button', { name: 'Show the audit trail of this case' }).click();
   const rows = caseTrail.getByTestId('audit-rows').locator('tbody tr');
   await expect(rows).toHaveCount(3);
-  await expect(rows.nth(0)).toContainText('operations.case.escalated');
+  await expect(rows.nth(0)).toContainText('Case escalated operations.case.escalated');
   await expect(rows.nth(0)).toContainText(`user ${ADMIN_ID.slice(0, 8)} (you)`);
   await expect(rows.nth(0)).toContainText('Recorded: a reason, the state before, the state after.');
   await expect(rows.nth(1)).toContainText('withheld');

@@ -263,6 +263,7 @@ export {
   POLICY_VERSION_TRANSITION_INVALID,
   POLICY_VERSION_VALUES_INVALID,
   RETENTION_HOLD_NOT_FOUND,
+  RETENTION_HOLD_SUBJECT_UNKNOWN,
   RETENTION_HOLD_TRANSITION_INVALID,
   RISK_ACTOR_NOT_PERMITTED,
   RISK_ERRORS,
@@ -307,6 +308,7 @@ export type {
   PermissionTableRow,
   TrustRiskResourceType,
 } from '../application/commands/permissions.js';
+export type { RetentionHoldSubjectType } from '../domain/aggregates/retention-hold.js';
 export type {
   ClaimEvidenceRequest,
   ClaimQuery,

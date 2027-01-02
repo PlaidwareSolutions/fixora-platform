@@ -420,9 +420,9 @@ describe('FIX-OPSW-008: the filter of the open reconciliation items is closed', 
   const route = commerceRoutes({
     application: {
       queries: {
-        listReconciliationItems: (status: unknown) => {
-          asked.push(status);
-          return Promise.resolve({ items: [], truncated: false });
+        listReconciliationItems: (status: unknown, after: unknown) => {
+          asked.push(after === undefined ? status : [status, after]);
+          return Promise.resolve({ items: [], truncated: false, next_after: null });
         },
       },
     } as unknown as CommerceApplication,
@@ -443,6 +443,16 @@ describe('FIX-OPSW-008: the filter of the open reconciliation items is closed', 
       code: 'COMMERCE_REQUEST_INVALID',
     });
     expect(asked).toEqual([]);
+  });
+
+  test('the start of a page reaches the query once; two of them are refused', async () => {
+    asked.length = 0;
+    await get('status=OPEN&after=x');
+    await expect(get('status=OPEN&after=x&after=y')).rejects.toMatchObject({
+      code: 'COMMERCE_REQUEST_INVALID',
+      details: { fields: ['after'] },
+    });
+    expect(asked).toEqual([['OPEN', 'x']]);
   });
 });
 

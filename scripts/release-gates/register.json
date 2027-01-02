@@ -1177,6 +1177,10 @@
         },
         {
           "file": "apps/homeowner/src/components/payment/payment-ask.tsx",
+          "text": "<Placeholder status=\"not-for-release\" testId=\"payment-ask-not-for-release\" />"
+        },
+        {
+          "file": "apps/homeowner/src/components/payment/payment-ask.tsx",
           "text": "{NOT_THE_PAYER} <Placeholder status=\"not-for-release\" testId=\"payment-not-yours-draft\" />"
         },
         {
@@ -2551,6 +2555,10 @@
         {
           "file": "apps/api/src/composition/block-subject.ts",
           "text": "export const REFUSING_BLOCK_SUBJECT: BlockSubjectReader = Object.freeze((): Promise<boolean> =>"
+        },
+        {
+          "file": "apps/api/src/composition/hold-subject.ts",
+          "text": "export const REFUSING_HOLD_SUBJECT: HoldSubjectReader = Object.freeze((): Promise<boolean> =>"
         },
         {
           "file": "apps/api/src/composition/override-scope.ts",

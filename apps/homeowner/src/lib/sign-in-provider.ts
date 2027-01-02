@@ -4,6 +4,7 @@ import {
   type OAuthProviderName,
   type SignInMethodName,
   type SignInProvider,
+  type SignInRequest,
 } from '@fixora/auth-client';
 import { createFixtureSignInProvider } from '@fixora/auth-client/fixture';
 import {
@@ -29,7 +30,10 @@ export const HOMEOWNER_SESSION_MINUTES = 30 * 24 * 60;
  * registration on `/account/passkeys`) each have a screen that works end to end; `OFFERED_SCREENS`
  * names it and a test fails when a method is offered without one. Google and Apple stay out (founder
  * decision of 2026-11-07, OD-HO-021-01: their credentials and, for Apple, a paid membership do not
- * exist); the adapter keeps both, so offering them later is this one edit and a provider setting.
+ * exist); the adapter keeps both. The app accepts only the sign-in methods it offers.
+ *
+ * Before an outside provider is offered here: its return to `/auth/callback` is accepted only for a
+ * sign-in that this browser started, with a test; then this edit and the provider setting.
  */
 export interface OfferedMethods {
   readonly methods: readonly SignInMethodName[];
@@ -61,7 +65,22 @@ export interface SignInProviderExtras {
   readonly load?: StytchSignInOptions['load'];
 }
 
-/** Narrows a provider to the offered methods; the fixture method is a development stand-in and stays. */
+/**
+ * Whether the app offers what this request asks for. An outside sign-in is offered by its provider
+ * name; its return names none, so it counts only while at least one is offered.
+ */
+function offers(request: SignInRequest, offered: OfferedMethods): boolean {
+  if (request.method === 'fixture') return true;
+  if (request.method !== 'oauth') return offered.methods.includes(request.method);
+  return request.step === 'start'
+    ? offered.oauthProviders.includes(request.provider)
+    : offered.oauthProviders.length > 0;
+}
+
+/**
+ * Narrows a provider to the offered methods, in what it lists and in what it accepts; the fixture
+ * method is a development stand-in and stays.
+ */
 function restrict(provider: SignInProvider, offered: OfferedMethods): SignInProvider {
   return Object.freeze({
     ...provider,
@@ -71,6 +90,10 @@ function restrict(provider: SignInProvider, offered: OfferedMethods): SignInProv
     oauthProviders: Object.freeze(
       provider.oauthProviders.filter((name) => offered.oauthProviders.includes(name)),
     ),
+    signIn: (request: SignInRequest) =>
+      offers(request, offered)
+        ? provider.signIn(request)
+        : Promise.resolve({ kind: 'failed' as const, reason: 'not_supported' as const }),
   });
 }
 

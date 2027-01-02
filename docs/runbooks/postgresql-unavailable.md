@@ -22,6 +22,7 @@ or event exists (the outbox is written in the same transaction as the business r
 | `GET /health/ready` on the API answers 503 `API_NOT_READY` with `details.checks` naming `database` | the API host, asked by hand: Railway asks only while a deployment starts |
 | The worker's `/health/ready` (private port) answers 503 with `database` at `fail` (or `timeout` when PostgreSQL does not answer at all); log `worker not ready` with `checks` `database:fail` | `fixora-worker` logs |
 | Log lines `database ping failed`, `database idle connection failed`, `database connection lost while in use`; on a start, `fixora-api failed to start`, `fixora-worker failed to start` or `fixora-ai-worker failed to start` and a restart loop (Railway restarts up to 10 times) | service logs |
+| `orchestrator job failed` with `DATABASE_UNAVAILABLE`; `ai provider call may not be recorded` when the AI provider had just answered: that call is made, and paid, again | `fixora-ai-worker` logs |
 | `outbox dispatch tick failed; the loop continues` and `workflow health sample failed` in the worker | `fixora-worker` logs |
 | Alert | **none yet**: the minimum alerts of OD-W11-22 (readiness failure first) wait for a telemetry sink |
 

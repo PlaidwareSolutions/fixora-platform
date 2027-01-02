@@ -71,7 +71,8 @@ export function filterProblems(draft: AuditFilterDraft): Partial<Record<AuditFil
   const problems: Partial<Record<AuditFilterField, string>> = {};
   const actor = draft.actorId.trim();
   if (actor !== '' && !isUuid(actor)) {
-    problems.actorId = 'An account identifier has the form 8-4-4-4-12 hexadecimal characters.';
+    problems.actorId =
+      'This is not a whole account identifier. Copy it from the top of the account’s page, under Accounts and access.';
   }
   const from = draft.fromLocal === '' ? '' : instantOfLocal(draft.fromLocal);
   const before = draft.beforeLocal === '' ? '' : instantOfLocal(draft.beforeLocal);

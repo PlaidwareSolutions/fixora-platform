@@ -40,6 +40,7 @@ import {
   test,
   visitDayHasCome,
 } from '../harness/index.js';
+import { phonePhoto } from '../harness/phone-photo.js';
 
 /**
  * FIX-VS-008 Part 2a (plan section 11; the FIX-VS-004 Part 2a precedent, founder round 20 D-1, D-12):
@@ -386,11 +387,7 @@ test.describe
     const { page } = job.tab;
     await page.goto(`${TECHNICIAN_WEB_ORIGIN}/jobs/${job.requestId}/evidence`);
     await page.getByTestId('evidence-kind-AFTER').check(SLOW);
-    await page.getByTestId('evidence-file').setInputFiles({
-      name: 'after.jpg',
-      mimeType: 'image/jpeg',
-      buffer: Buffer.alloc(4096, 0xff),
-    });
+    await page.getByTestId('evidence-file').setInputFiles(phonePhoto());
     await page.getByTestId('evidence-send').click();
     await expect(page.getByTestId('evidence-result')).toContainText('Photo attached.', SLOW);
     await page.goto(`${TECHNICIAN_WEB_ORIGIN}/jobs/${job.requestId}/complete`);

@@ -1,6 +1,6 @@
 'use client';
 
-import { MoreButton, ReadButton } from '@fixora/staff-shell';
+import { MoreButton, ReadButton, plainAction } from '@fixora/staff-shell';
 import type { OpsCaseViewResponse, OpsManualActionHistoryResponse } from '@fixora/api-client';
 import { useState } from 'react';
 
@@ -23,7 +23,7 @@ import type { CaseRefusal } from '../../lib/cases/refusals';
 import { readableCode } from '../../lib/words';
 import { shortRef } from '../review/labels';
 import { CaseNotice } from './case-notice';
-import { Cell, Loading, Records, When } from '../blocks';
+import { Cell, Coded, Loading, Records, When } from '../blocks';
 
 /**
  * The audit trails of the case workspace (FIX-OPSW-012 D-1 to D-5; OD-W8-08 A): the case's own
@@ -58,6 +58,14 @@ function actorText(row: AuditRow, userId: string | undefined): string {
   return `${type} ${shortRef(row.actor_id)}${row.actor_id === userId ? ' (you)' : ''}`;
 }
 
+/** What was done, in words as Management says it, with the recorded name beside it. */
+function ActionText({ row }: { readonly row: AuditRow }) {
+  if (row.withheld.includes('action') || row.action === null) {
+    return <code>{shownField(row, 'action')}</code>;
+  }
+  return <Coded code={row.action} words={plainAction(row.action)} />;
+}
+
 export function AuditRows({
   rows,
   userId,
@@ -80,7 +88,7 @@ export function AuditRows({
             <When iso={row.occurred_at} seconds />
           </Cell>
           <Cell label="Action">
-            <code>{shownField(row, 'action')}</code>
+            <ActionText row={row} />
           </Cell>
           <Cell label="By">{actorText(row, userId)}</Cell>
           <Cell label="Also recorded">{recordedParts(row)}</Cell>

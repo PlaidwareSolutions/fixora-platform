@@ -21,6 +21,8 @@ import { assertTransaction, assertUuid } from './sql.js';
  */
 export const REGISTRATION_LOCK_SQL = 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
 
+export const SELECT_USER_EXISTS_SQL = 'SELECT 1 FROM identity.users WHERE id = $1';
+
 export const SELECT_ACTIVE_MEMBERSHIPS_OF_USER_SQL =
   'SELECT household_id, household_role FROM identity.household_members WHERE user_id = $1 AND ended_at IS NULL ORDER BY household_id';
 
@@ -73,6 +75,14 @@ export const applicationRepository = Object.freeze({
       throw new TypeError(`${operation}: identity must be a verified { provider, subject }`);
     }
     await tx.query(REGISTRATION_LOCK_SQL, [registrationLockKey(identity)]);
+  },
+
+  /** Whether an account row has this id, in any status (FIX-RISK-005, amendment of 2027-01-02). */
+  async userExists(tx: Transaction, userId: string): Promise<boolean> {
+    const operation = 'userExists';
+    assertTransaction(tx, operation);
+    assertUuid(userId, operation, 'userId');
+    return (await tx.query(SELECT_USER_EXISTS_SQL, [userId])).rows.length > 0;
   },
 
   async listActiveMemberships(

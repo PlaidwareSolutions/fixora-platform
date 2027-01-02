@@ -104,6 +104,8 @@ export type {
   PendingRedeliveriesPosition,
   PublishedEvent,
 } from './redelivery.js';
+// what a consumer works with: the stored event a delivered job names
+export { readMatchingEvent } from './stored-event.js';
 // G-PROD-006-2: the operator's restart of one parked event
 export { readEverParked, restartParkedEvent } from './restart.js';
 export type { ParkedEventRestartInput, ParkedEventRestartResult } from './restart.js';

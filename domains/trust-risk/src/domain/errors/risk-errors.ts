@@ -214,6 +214,19 @@ export const RETENTION_HOLD_NOT_FOUND = defineError({
   owner: LIFECYCLE,
 });
 
+/**
+ * The person or home a new hold names is not known to its owning domain (FIX-RISK-005, amendment of
+ * 2027-01-02): refused with nothing written. A failed read is `RISK_INPUT_SOURCE_UNAVAILABLE`.
+ */
+export const RETENTION_HOLD_SUBJECT_UNKNOWN = defineError({
+  code: 'RETENTION_HOLD_SUBJECT_UNKNOWN',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'No person or home has this id. Check the id and the kind, then try again.',
+  owner: AUTHORING,
+});
+
 /** The hold is `RELEASED`, which is terminal: it is never released again or reopened. */
 export const RETENTION_HOLD_TRANSITION_INVALID = defineError({
   code: 'RETENTION_HOLD_TRANSITION_INVALID',
@@ -702,6 +715,7 @@ export const RISK_ERRORS = Object.freeze([
   POLICY_DECISION_OPERATION_MISMATCH,
   RISK_REQUEST_INVALID,
   RISK_INPUT_SOURCE_UNAVAILABLE,
+  RETENTION_HOLD_SUBJECT_UNKNOWN,
   ELIGIBILITY_BLOCK_NOT_FOUND,
   ELIGIBILITY_BLOCK_TRANSITION_INVALID,
   ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN,

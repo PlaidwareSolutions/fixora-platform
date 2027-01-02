@@ -331,7 +331,7 @@ test('AC: an old sign-in: the person signs in again on the page, and only a new 
   await expect(note(page)).toHaveText(
     'Sign in again at the top of this page. Then press the button again.',
   );
-  const again = page.getByRole('region', { name: 'Your session has ended' });
+  const again = page.getByRole('region', { name: 'Confirm it is you' });
   await expect(again).toBeVisible();
   await checkAccessibility();
   old = false;

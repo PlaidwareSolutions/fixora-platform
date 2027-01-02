@@ -172,6 +172,10 @@ once: `DELIVERED`, `ALREADY_APPLIED`, `FAILED` or `REFUSED` with its code) and `
 job. The `EVENT_REDELIVERY_*` errors are defined here. Nothing here authorises, audits or knows the
 consumers. Runbook: `docs/runbooks/event-redelivery.md`.
 
+`readMatchingEvent(tx, delivered)` returns the stored envelope of the event a job names (same id, type,
+version, aggregate and payload), or `undefined`. Both workers read every job through it and hand their
+consumers the stored event, not the job's copy.
+
 ## Dispatch (FIX-EVT-003)
 
 `createOutboxDispatcher({ database, publisher, logger, settings })` is what `fixora-worker` runs.

@@ -123,7 +123,7 @@ export function useDispatchRefusalHandler(
       // FIX-OPSW-007 D-10 (FIX-MGMT-001 D10): the gate shows the sign-in form in place; what was
       // typed stays in the draft store above it, and the same request is confirmed again after
       notices.raise('recent_sign_in_required');
-      session.markExpired();
+      session.markExpired('recent_sign_in');
     }
   };
 }

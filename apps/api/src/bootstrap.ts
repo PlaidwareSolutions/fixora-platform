@@ -178,6 +178,7 @@ import {
 } from './composition/supply.js';
 import { createIncidentWorkOrderReader } from './composition/incident-work-order.js';
 import { createBlockSubjectReader } from './composition/block-subject.js';
+import { createHoldSubjectReader } from './composition/hold-subject.js';
 import { composeOverrideScope } from './composition/override-scope.js';
 import { composeTrustRisk } from './composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from './composition/waitlist-consent.js';
@@ -808,6 +809,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             // FIX-RISK-014 D-4 (ADR-0011 S4, P1): whether the subject of a staff block exists, read
             // from Marketplace Supply's facade on the decision pool before the command runs
             blockSubject: createBlockSubjectReader(fulfillmentSupply),
+            // FIX-RISK-005 (2027-01-02): whether the person or home a new hold names exists
+            holdSubject: createHoldSubjectReader(identityFacade, homeGeography),
             environment: config.runtime.APP_ENV,
             telemetry,
           },

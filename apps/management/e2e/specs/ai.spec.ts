@@ -33,6 +33,7 @@ import {
   openPanel,
 } from '../fixtures';
 import { ME_ID } from '../geography-stub';
+import { comesBack, quiet } from '../place-checks';
 
 /**
  * The AI versions screen in a real browser (FIX-MGMT-007 Part 1): the version set the server reports
@@ -771,4 +772,58 @@ test.describe('the AI versions screen (FIX-MGMT-007)', () => {
     expect(ai.commands()).toEqual([]);
     expect(ai.violations).toEqual([]);
   });
+
+  for (const decision of ['approve', 'decline'] as const) {
+    test(`${decision}: another proposal starts its own step, and the same one keeps it`, async ({
+      page,
+    }) => {
+      const ai = new AiStub();
+      const propose = (id: string, prompt: string, rule: string): void => {
+        const waiting = ai.pending();
+        if (waiting !== undefined) waiting.status = 'DECLINED';
+        ai.rollouts.push({
+          ai_rollout_id: id,
+          environment: 'staging',
+          purpose: 'DIAGNOSIS',
+          kind: 'ROLLOUT',
+          status: 'PROPOSED',
+          model_version_id: MODEL_1,
+          prompt_version_id: prompt,
+          rule_version_id: rule,
+          base_rollout_id: ai.active()?.ai_rollout_id ?? null,
+          rollback_of_rollout_id: null,
+          evidence_reference: 'EVAL-42',
+          proposed_by: ADMIN_B,
+          proposed_at: '2026-11-28T09:00:00.000Z',
+          decided_by: null,
+          decided_at: null,
+          superseded_at: null,
+          version: 1,
+        });
+      };
+      const [first, second] = [
+        '92000000-0000-4000-8000-000000000001',
+        '92000000-0000-4000-8000-000000000002',
+      ] as const;
+      propose(first, PROMPT_2, RULE_1);
+      await enter(page, ai);
+      await ready(page);
+      const statement = await review(page, `${decision}-${first}`, 'Read the evidence');
+      const reads = ai.requests.length;
+      await comesBack(page);
+      await expect.poll(() => ai.requests.length).toBeGreaterThan(reads);
+      await quiet(page);
+      await expect(statement).toBeVisible();
+      await expect(page.locator(`#${decision}-${first}-reason`)).toHaveValue('Read the evidence');
+      // away from the tab: it was withdrawn, and other versions were proposed
+      propose(second, PROMPT_1, RULE_2);
+      await comesBack(page);
+      await expect(page.getByTestId('pending-set')).toContainText(R2);
+      await openPanel(page, `${decision}-${second}`);
+      await expect(page.getByTestId(`${decision}-${second}-statement`)).toHaveCount(0);
+      await expect(page.locator(`#${decision}-${second}-reason`)).toHaveValue('');
+      expect(ai.requests.filter((r) => r.method === 'POST')).toEqual([]);
+      expect(ai.violations).toEqual([]);
+    });
+  }
 });

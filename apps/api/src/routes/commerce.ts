@@ -1573,7 +1573,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         ok(await queries.getPayoutAsStaff(pathId(request, 'payoutId', 'payout_id'))),
     }),
     route({
-      // FIX-OPSW-008: the open reconciliation items, oldest first; the filter is closed
+      // FIX-OPSW-008: the open reconciliation items, oldest first, a page at a time; the filter is closed
       method: 'GET',
       path: '/manage/reconciliation-items',
       operationId: 'listReconciliationItems',
@@ -1581,11 +1581,15 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       audience: 'staff',
       errors: READ_ERRORS,
       handle: async (request) => {
-        if ([...request.query.keys()].some((name) => name !== 'status')) {
+        if ([...request.query.keys()].some((name) => name !== 'status' && name !== 'after')) {
           throw requestInvalid(['query']);
         }
         const values = request.query.getAll('status');
-        return ok(await queries.listReconciliationItems(values.length === 1 ? values[0] : null));
+        const after = request.query.getAll('after');
+        if (after.length > 1) throw requestInvalid(['after']);
+        return ok(
+          await queries.listReconciliationItems(values.length === 1 ? values[0] : null, after[0]),
+        );
       },
     }),
     route({

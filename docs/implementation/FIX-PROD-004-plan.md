@@ -89,6 +89,17 @@ No drill ended with an ambiguous outcome recorded as success. A cut `COMMIT` is 
 | 10. Email, outcome unknown | The provider takes the email and stays silent, or cuts the connection, or answers 500 | Sent at most once, never recorded as delivered, a person told once | As expected; "told" is an audit row only (section 5) |
 | 11. Email, refused and back | 429; then the provider returns; delivery and bounce reports arrive twice | The refused notice ends failed and is escalated; a new notice is sent once; each report counts once | As expected |
 
+**Added 2027-01-01, in the same suites** (the AI provider's suite, and the silent file store's):
+
+| Drill | Fault | Expected | Observed |
+| --- | --- | --- | --- |
+| 17. PostgreSQL, the AI worker | Cut while the AI provider has a case | Nothing half-stored, the worker stays up, and the case is finished once afterwards | As expected. The answer that could not be stored is lost, so the provider is asked once more: that call is paid twice. The log says `ai provider call may not be recorded` |
+| 18. Redis, the AI worker | Cut while the provider has one case and another waits | The case in hand is not lost; the other follows by itself; each is analysed once | As expected. The first case is stored during the outage, because that needs only PostgreSQL. Not shown: whether the first job was delivered a second time |
+| 6, a third upload. Completion photos | The store takes the question and never answers | The requests end, no photo counts as proof, no connection is kept; the same requests then succeed | As expected (G-PROD-004-1, fourth row) |
+
+For these, one rule at a time was broken in the code and the drill failed: a failed job counted as done (17),
+a lease that cannot be given back fails the work (18), and the request's signal taken from the confirmation (6).
+
 **Each recovery of Part 2 was removed once, and its drill failed:** an outage taken for a verified
 upload; links that live too long; an upload that may replace a file; a failed analysis not handed to a
 person; no time limit on the AI call; an unknown email outcome recorded as refused; the flag for a
@@ -130,7 +141,7 @@ holds that rule (`domains/commerce/src/application/commands/sweep.integration.te
 | The payment runbook did not say that `READ` finds nothing for a payout that was sent and has not arrived | Runbook corrected |
 
 Not covered here: raising and freeing a hold during an outage, and the started worker with the real payment
-adapter (P-10); `fixora-ai-worker` in a PostgreSQL or Redis outage (no drill runs it), a database
+adapter (P-10); the AI worker's media tool during an outage; a database
 that answers slowly instead of not at all, and an alert (none exists).
 
 ## 6. Acceptance criteria

@@ -381,7 +381,7 @@ Carried from earlier registers and relevant here (references only, section 3).
   | Building a privacy export (`privacy-export-preparation.ts`) | 10 seconds a storage call, set in `deploy/railway/`; about ten calls in one transaction, which also locks the request row. The job's run limit does not end a call in progress | **Blocks live use**: read and write the files outside the transaction |
   | The three section writers of that export (Home Intelligence, Diagnosis & AI, Engagement) | One call of 10 seconds in each consumer's transaction | **Blocks live use**, with the row above |
   | Testing an integration and syncing an external catalog (`testIntegration`, `syncExternalCatalog`) | 10 seconds a call, inside the request | Before a real partner is connected; none is today |
-  | Confirming completion evidence (`attachCompletionEvidence`) | Ends with the request, as #798 does | Not blocking; it needs its own test with a silent store |
+  | Confirming completion evidence (`attachCompletionEvidence`) | Ends with the request, as #798 does | Not blocking. Tested with a silent store since 2027-01-01 (`apps/api/src/stalled-file-store.integration.test.ts`) |
   | Deleting Diagnosis media (`deletion-operations.ts`) | One call with the job's storage limit; one file a transaction | Not blocking; the object must be gone before the row says so |
 
 - **Options.** (A) As proposed in the table. (B) Accept all five for the pilot and watch the connection pools.

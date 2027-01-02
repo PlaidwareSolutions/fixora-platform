@@ -156,19 +156,26 @@ describe('readTransition, readPlaceHold, readHoldQuery, readId', () => {
     expect(
       readPlaceHold({ subject_type: 'property', subject_id: MARKET, kind: 'claim', reason: 'r' }),
     ).toEqual({
-      subject: { type: 'property', id: MARKET },
+      subject: { type: 'property', id: MARKET.toLowerCase() },
       kind: 'claim',
       reason: 'r',
     });
     expect(
       fields(() => readPlaceHold({ subject_type: 'Property', subject_id: 'x', kind: 'legal' })),
-    ).toEqual(['subject_type']);
+    ).toEqual(['subject_id', 'subject_type']);
     expect(
       fields(() => readPlaceHold({ subject_type: 'property', subject_id: ' x', kind: 'legal' })),
     ).toEqual(['subject_id']);
     expect(
-      fields(() => readPlaceHold({ subject_type: 'property', subject_id: 'x', kind: 'tax' })),
+      fields(() => readPlaceHold({ subject_type: 'property', subject_id: MARKET, kind: 'tax' })),
     ).toEqual(['kind']);
+    // FIX-RISK-005, 2027-01-02: known kinds only, and an id in the one stored spelling
+    expect(
+      fields(() => readPlaceHold({ subject_type: 'users', subject_id: 'nobody', kind: 'legal' })),
+    ).toEqual(['subject_id', 'subject_type']);
+    expect(
+      readPlaceHold({ subject_type: 'user', subject_id: MARKET, kind: 'legal' }).subject,
+    ).toEqual({ type: 'user', id: MARKET.toLowerCase() });
     expect(readHoldQuery(new URLSearchParams('subject_type=property&subject_id=abc'))).toEqual({
       type: 'property',
       id: 'abc',

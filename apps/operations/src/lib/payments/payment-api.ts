@@ -103,16 +103,30 @@ export const readPayout = (
     paymentRefusalOf,
   );
 
-/** The open items, oldest first, at most 50 (`truncated` says more exist). */
-export const readOpenItems = (
+/**
+ * The open items, oldest first, 50 a page: the first `pages` of them as one list. The rest of the answer is
+ * that of the last page read (`truncated` says more exist; an older server sends no `next_after`). One page
+ * that cannot be read fails the whole, so a list with a gap in it is never shown.
+ */
+export async function readOpenItems(
   deps: PaymentDeps,
-): Promise<PaymentResult<ReconciliationItemListResponse>> =>
-  readCall(
-    deps,
-    (correlationId) =>
-      deps.api.call('listReconciliationItems', { query: { status: 'OPEN' }, correlationId }),
-    paymentRefusalOf,
-  );
+  pages = 1,
+): Promise<PaymentResult<ReconciliationItemListResponse>> {
+  const items: ReconciliationItemListResponse['items'][number][] = [];
+  let after: string | undefined;
+  for (let page = 1; ; page += 1) {
+    const query = { status: 'OPEN' as const, ...(after === undefined ? {} : { after }) };
+    const answer = await readCall(
+      deps,
+      (correlationId) => deps.api.call('listReconciliationItems', { query, correlationId }),
+      paymentRefusalOf,
+    );
+    if (!answer.ok) return answer;
+    items.push(...answer.data.items);
+    after = answer.data.next_after ?? undefined;
+    if (after === undefined || page >= pages) return { ...answer, data: { ...answer.data, items } };
+  }
+}
 
 /** The reports an item holds that nobody could read, all of them, 50 a page (G-COM-006-3). */
 export const readUnreadableReports = (

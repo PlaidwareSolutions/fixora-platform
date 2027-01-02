@@ -173,10 +173,23 @@ const STATE_TEXT: Readonly<Record<MediaState, string>> = {
   REMOVED: 'Removed',
 };
 
+const REFUSAL_TEXT: Readonly<Record<Refusal, string>> = {
+  empty: 'That file is empty.',
+  type: 'That kind of file is not accepted.',
+  size: 'That file is too large to add here.',
+  count: 'No more files can be added here.',
+  details:
+    'We could not take the place, time and phone details out of this photo, so it was not added. Choose another photo, or save this one as a JPEG and add it again.',
+  film: 'We could not take the place, time and phone details out of this file, so it was not added. Record it on this page, or choose another one.',
+  failed: 'Something went wrong with this file, so it was not added. Choose it again.',
+};
+
 const REASON_TEXT: Readonly<Record<FailureReason, string>> = {
   consent_required: 'Your consent is needed before this can be sent.',
   safety_denied: 'This case cannot take files.',
   limit: 'There is no room for this file.',
+  too_large: REFUSAL_TEXT.size,
+  type_refused: REFUSAL_TEXT.type,
   not_editable: 'Files can no longer be added here.',
   offline: 'You are offline. Press Resume when you are back online; nothing was lost.',
   unavailable: 'Fixora could not take this just now. Try again in a moment.',
@@ -188,13 +201,6 @@ const REASON_TEXT: Readonly<Record<FailureReason, string>> = {
   unconfirmed:
     'We could not confirm whether Fixora received this file. Try again; it is not added twice.',
   unexpected: 'Something went wrong with this file.',
-};
-
-const REFUSAL_TEXT: Readonly<Record<Refusal, string>> = {
-  empty: 'That file is empty.',
-  type: 'That kind of file is not accepted.',
-  size: 'That file is too large to add here.',
-  count: 'No more files can be added here.',
 };
 
 export function refusalText(refusal: Refusal): string {
@@ -317,6 +323,7 @@ export function CaptureView({
   items,
   unfinished,
   notes,
+  preparing = false,
   device,
   videoRef,
   videoOffered,
@@ -350,6 +357,8 @@ export function CaptureView({
   readonly items: readonly ItemView[];
   readonly unfinished: readonly { readonly id: string }[];
   readonly notes: readonly string[];
+  /** A chosen file is being made ready. */
+  readonly preparing?: boolean;
   readonly device: CaptureDevice;
   readonly videoRef: RefObject<HTMLVideoElement | null>;
   readonly videoOffered: boolean;
@@ -480,6 +489,13 @@ export function CaptureView({
                 event.currentTarget.value = '';
               }}
             />
+          </p>
+          <p className="help">
+            Photos and videos are sent without the place, time and phone details your phone saved in
+            them.
+          </p>
+          <p role="status" data-testid="preparing">
+            {preparing ? 'Getting your files ready. This can take a few seconds.' : ''}
           </p>
           {notes.length > 0 ? (
             <ul data-testid="refusals" role="status">

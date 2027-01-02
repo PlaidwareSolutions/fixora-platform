@@ -152,6 +152,7 @@ import { createEventRedeliveries } from '../composition/event-redeliveries.js';
 import { createPlatformRecordReads } from '../composition/platform-records.js';
 import { createIncidentWorkOrderReader } from '../composition/incident-work-order.js';
 import { createBlockSubjectReader } from '../composition/block-subject.js';
+import { createHoldSubjectReader } from '../composition/hold-subject.js';
 import { composeOverrideScope } from '../composition/override-scope.js';
 import {
   createDeciderScopeAdapter,
@@ -549,6 +550,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     mediaLimits: {
       allowedContentTypes: ['video/webm', 'audio/webm', 'image/jpeg', 'image/png'],
       maxSizeBytes: 5_000_000,
+      maxPhotoSizeBytes: 1_000_000,
       maxAssetsPerCase: 4,
       maxDurationSeconds: null,
     },
@@ -1303,6 +1305,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             blockSubject: createBlockSubjectReader(
               createMarketplaceSupplyFacade({ database: decisionDatabase }),
             ),
+            holdSubject: createHoldSubjectReader(identityFacade, homeGeography),
             environment: 'development',
             telemetry: NOOP_TELEMETRY,
           },

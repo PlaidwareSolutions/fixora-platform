@@ -26,6 +26,7 @@ export type {
 export { SessionChangedError, createSessionController } from './session.js';
 export type {
   BoundSession,
+  ExpiredAnswer,
   SessionController,
   SessionControllerOptions,
   SessionListener,

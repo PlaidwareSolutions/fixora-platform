@@ -94,6 +94,8 @@ operations:
     - ListEquipmentForTechnician
     # Amendment 2026-12-28 (OD-W4-09): the address of a job, one line, behind a switch
     - GetServiceAddressForTechnician
+    # Amendment 2027-01-02 (FIX-RISK-005): facade only, for the place-hold route
+    - PropertyExists
   # Section 16
   jobs:
     - MaintenanceDueScan

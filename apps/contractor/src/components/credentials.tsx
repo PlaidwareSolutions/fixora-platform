@@ -481,6 +481,10 @@ export function UploadControl({
     );
     // another person (or none) now: the screen has started afresh; nothing more to show here
     if (result.kind === 'gone') return;
+    if (result.kind === 'not_clean') {
+      setState({ phase: 'problem', problem: 'not_clean' });
+      return;
+    }
     const kept = 'attempt' in result ? { attempt: result.attempt } : {};
     if (result.kind === 'refused') {
       setState({ ...failure(result.outcome), ...kept });

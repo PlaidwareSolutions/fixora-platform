@@ -188,6 +188,10 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     ).toBeVisible();
     await page.getByLabel('Partner label').fill('second-test');
     await page.getByLabel('Partner display name').fill('Second test partner');
+    await expect(await review(page, 'create-partner')).toContainText(
+      'Only the scripted test partner exists for now: create no real partner here.',
+    );
+    await panel(page, 'create-partner').getByRole('button', { name: 'Go back' }).click();
     await run(page, 'create-partner', 'The partner was created');
     await expect(
       page.getByRole('heading', { level: 2, name: 'Second test partner' }),

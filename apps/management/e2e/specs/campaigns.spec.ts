@@ -25,6 +25,7 @@ import {
   openPanel,
 } from '../fixtures';
 import { ME_ID } from '../geography-stub';
+import { comesBack } from '../place-checks';
 
 /**
  * The campaign screens in a real browser (FIX-MGMT-010): the campaigns and audiences the server
@@ -695,6 +696,35 @@ test.describe('the campaign screens (FIX-MGMT-010)', () => {
     }
     await expect(page.getByRole('link', { name: 'Campaigns', exact: true })).toHaveCount(0);
     expect(refused.requests.filter((r) => r.path.startsWith(BASE))).toEqual([]);
+    expect(campaigns.violations).toEqual([]);
+  });
+
+  test('an open step to validate ends when a newer version was added', async ({ page }) => {
+    const campaigns = CampaignsStub.seeded();
+    const campaign = campaigns.campaign(SEEDED_CAMPAIGN);
+    if (campaign === undefined) throw new Error('no campaign');
+    const add = (n: number): void => {
+      campaign.versions.push({
+        id: `93000000-0000-4000-8000-00000000000${String(n)}`,
+        campaign_id: campaign.id,
+        version_number: n,
+        audience_definition_id: SEEDED_AUDIENCE,
+        trigger_type: 'STAFF_SCHEDULED',
+        created_at: '2026-12-01T10:00:00.000Z',
+      });
+      campaigns.touchBehind(campaign.id);
+    };
+    add(1);
+    await enter(page, campaigns, DETAIL);
+    await oneReady(page, 'Autumn heating check', 'DRAFT');
+    const statement = await review(page, 'validate', 'Checked the audience');
+    await expect(statement).toContainText('validates version 1');
+    add(2);
+    await comesBack(page);
+    await expect(page.getByTestId('versions').locator('tbody tr')).toHaveCount(2);
+    await expect(statement).toHaveCount(0);
+    await expect(page.locator('#validate-reason')).toHaveValue('Checked the audience');
+    expect(campaigns.commands()).toEqual([]);
     expect(campaigns.violations).toEqual([]);
   });
 });

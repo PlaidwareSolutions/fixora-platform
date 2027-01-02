@@ -1,5 +1,11 @@
 import { type Locator, type Page, expect } from '@playwright/test';
 
+import * as access from '../../src/lib/access';
+import { ACTION_KEY as CLAIM_ACTION_KEY } from '../../src/lib/claims/offer';
+import { COMPLAINT_STEP_KEY } from '../../src/lib/complaints/offer';
+import * as credentialKeys from '../../src/lib/credentials/permissions';
+import * as caseLink from '../../src/lib/dispatch/case-link';
+import { ACTION_KEY as PAYMENT_ACTION_KEY } from '../../src/lib/payments/offer';
 import { CASE_ADMIN_ME, CASE_ID, CaseStub, auditRow, timelineEntry } from '../case-stub';
 import {
   CREDENTIAL_REVIEWER_ME,
@@ -33,6 +39,7 @@ import {
   readsOf,
 } from '../place-checks';
 import { STORAGE_ORIGIN } from '../playwright.config';
+import { PAYMENTS_ME, PaymentStub, paymentId, stubItem, stubPayment } from '../payment-stub';
 import { QUEUE_AGENT_ME, QueueStub, queueId, stubCase } from '../queue-stub';
 import { REVIEWER_ME, ReviewStub, assetId, caseId, review, reviewId } from '../review-stub';
 import { type Handler, SCREENS, type ScreenRow } from '../screens';
@@ -61,6 +68,8 @@ const NO_REFRESH: Readonly<Record<string, string>> = {
 /** What the access check reads: "Refresh" may ask that again, and its answer has its own words. */
 const ACCESS = /^\/api\/v1\/(me|manage\/diagnostic-reviews)$/;
 
+const ACCESS_READ = '/api/v1/manage/diagnostic-reviews';
+
 /** Reads that "Refresh" leaves out, and why. */
 const LEFT_OUT: Readonly<Record<string, readonly LeftOut[]>> = {
   '/ops/ai-review/[reviewId]': [
@@ -79,6 +88,94 @@ const LEFT_OUT: Readonly<Record<string, readonly LeftOut[]>> = {
     { match: /\/contractors\/[^/]+$/, why: 'only the name of the company' },
   ],
 };
+
+/**
+ * Every key a screen of this app asks for, so that no part of a page is hidden for want of one. A new key
+ * that is neither in an account of `SCREENS` nor in these modules as `..._PERMISSION` must be added here.
+ */
+const EVERY_KEY: readonly string[] = [
+  ...SCREENS.flatMap((row) => keysOf(row.me)),
+  ...[access, credentialKeys, caseLink].flatMap((module) =>
+    Object.entries(module).flatMap(([name, key]) =>
+      name.endsWith('_PERMISSION') && typeof key === 'string' ? [key] : [],
+    ),
+  ),
+  ...Object.values(PAYMENT_ACTION_KEY),
+  ...Object.values(CLAIM_ACTION_KEY),
+  COMPLAINT_STEP_KEY,
+];
+
+function keysOf(me: MeAnswer): readonly string[] {
+  return (me.body as { data: { permissions: string[] } }).data.permissions;
+}
+
+function withEveryKey(me: MeAnswer): MeAnswer {
+  const body = me.body as { data: Record<string, unknown> };
+  return {
+    ...me,
+    body: { ...body, data: { ...body.data, permissions: [...new Set(EVERY_KEY)] } },
+  };
+}
+
+/** The page's own stub, and for what it does not know the stub of the screen that does. */
+function everyStub(row: ScreenRow): Handler {
+  const payments = new PaymentStub();
+  payments.companySetup = 'NOT_STARTED';
+  const setup: Handler = (request) =>
+    request.path.startsWith('/api/v1/manage/payees/') ? payments.handler(request) : undefined;
+  const handlers = [setup, ...[row, ...SCREENS].map((one) => one.handler())];
+  return (request) => {
+    for (const handler of handlers) {
+      const answer = handler(request);
+      if (answer !== undefined) return answer;
+    }
+    return undefined;
+  };
+}
+
+/** Reads a page makes only for an account with more keys than its row has. */
+const ONLY_WITH_MORE_KEYS: Readonly<Record<string, readonly RegExp[]>> = {
+  '/ops/credentials/companies/[contractorId]': [/\/payees\/[^/]+\/onboarding$/],
+  '/ops/complaints': [/\/ops\/queues$/],
+};
+
+/** The reads the page sends to the API, without who is signed in. */
+function apiReads(page: Page): { readonly take: () => string[] } {
+  let seen: string[] = [];
+  page.on('request', (request) => {
+    const { pathname, search } = new URL(request.url());
+    if (request.method() === 'GET' && pathname.startsWith('/api/') && pathname !== '/api/v1/me')
+      seen.push(pathname + search);
+  });
+  return {
+    take: () => {
+      const taken = seen;
+      seen = [];
+      return taken;
+    },
+  };
+}
+
+/** The browser tab is looked at again, and then the browser is online again: one read of each. */
+async function comesBack(page: Page, reads: { readonly take: () => string[] }): Promise<void> {
+  for (const event of ['visibilitychange', 'online']) {
+    await page.evaluate((name) => {
+      (name === 'online' ? window : document).dispatchEvent(new Event(name));
+    }, event);
+    await quiet(page);
+    await expect(refresh(page)).not.toHaveAttribute('aria-disabled');
+    await quiet(page);
+    const again = reads.take();
+    // the access check asks this one on every page; a second is the page's own
+    expect(again, 'the access is checked again').toContain(ACCESS_READ);
+    again.splice(again.indexOf(ACCESS_READ), 1);
+    expect(
+      again.filter((one, i) => again.indexOf(one) !== i),
+      `read twice on ${event}`,
+    ).toEqual([]);
+    expect(again, `${event} reads the page again`).not.toEqual([]);
+  }
+}
 
 /** The page's own read fails; the access check, which a page may ask again after that, does not. */
 const failing =
@@ -179,6 +276,68 @@ for (const row of SCREENS) {
     await openRow(page, row);
     // on the pages whose own read is also one of the access check, the test above fails it
     await eachReadCounts(page, refresh(page), reads.take(), LEFT_OUT[row.page] ?? [], ACCESS);
+  });
+
+  test(`${row.page}: coming back to the tab, or online, reads nothing twice, for its own account`, async ({
+    page,
+  }) => {
+    const reads = apiReads(page);
+    await openRow(page, row);
+    reads.take();
+    await comesBack(page, reads);
+  });
+
+  test(`${row.page}: coming back to the tab, or online, reads nothing twice, for an account with every key`, async ({
+    page,
+  }) => {
+    const reads = apiReads(page);
+    const unanswered: string[] = [];
+    const answer = everyStub(row);
+    const handler: Handler = (request) => {
+      const answered = answer(request);
+      if (answered === undefined && !ACCESS.test(request.path)) unanswered.push(request.path);
+      return answered;
+    };
+    await openRow(page, { ...row, me: withEveryKey(row.me), handler: () => handler });
+    const onOpen = reads.take();
+    for (const read of ONLY_WITH_MORE_KEYS[row.page] ?? [])
+      expect(onOpen, 'the part is on the page').toContainEqual(expect.stringMatching(read));
+    await comesBack(page, reads);
+    expect(unanswered, 'reads no stub answers').toEqual([]);
+  });
+}
+
+test('a payment whose card hold is kept: coming back to the tab, or online, reads nothing twice', async ({
+  page,
+}) => {
+  const ps = new PaymentStub();
+  ps.payments = [
+    stubPayment(1, { reconciliation_items: [stubItem(1, { kind: 'HOLD_NOT_RELEASED' })] }),
+  ];
+  const reads = apiReads(page);
+  await enter(page, `/ops/payments/${paymentId(1)}`, PAYMENTS_ME, ps.handler);
+  await expect(page.getByTestId('kept-hold')).toHaveAttribute('aria-busy', 'false');
+  await quiet(page);
+  expect(reads.take()).toContainEqual(expect.stringMatching(/\/kept-hold$/));
+  await comesBack(page, reads);
+});
+
+for (const [what, path, me, stubbed] of [
+  ['the home', '/ops', QUEUE_AGENT_ME, new QueueStub()],
+  ['a queue', `/ops/queues/${queueId(0)}`, QUEUE_AGENT_ME, new QueueStub()],
+  ['a case', `/ops/cases/${CASE_ID}`, CASE_ADMIN_ME, new CaseStub()],
+] as const) {
+  test(`${what} with its live connection open: coming back to the tab, or online, reads nothing twice`, async ({
+    page,
+  }) => {
+    stubbed.streams = true;
+    const reads = apiReads(page);
+    await enter(page, path, me, stubbed.handler);
+    await expect.poll(() => stubbed.openStreams.length).toBe(1);
+    await expect(refresh(page)).not.toHaveAttribute('aria-disabled');
+    await quiet(page);
+    reads.take();
+    await comesBack(page, reads);
   });
 }
 

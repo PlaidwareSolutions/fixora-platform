@@ -1,6 +1,8 @@
 import type { HumanReviewQueueEntry } from '@fixora/api-client';
 import { whenText } from '@fixora/staff-shell';
 
+import { readableStatus } from '../../lib/words';
+
 type Held = Pick<HumanReviewQueueEntry, 'hold_reasons' | 'safety_answer_attention'>;
 
 /** Plain labels for the server's closed values. Functional text; the values are the server's. */
@@ -31,6 +33,13 @@ export function holdLabels(item: Held): string {
   );
   const all = answer === undefined ? reasons : [answer, ...reasons];
   return all.length === 0 ? 'None' : all.join('; ');
+}
+
+/** What a case's status after a step means for it, as a sentence; nothing for a closed case, which the message says. */
+export function afterStep(status: string): string {
+  if (status === 'CLOSED') return '';
+  if (status === 'CUSTOMER_DECISION') return ' The case now waits for the household to decide.';
+  return ` The case status is now: ${readableStatus(status)}.`;
 }
 
 /** A short reference for display: the first block of the identifier. Not a secret; ids are in the address. */

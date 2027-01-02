@@ -399,6 +399,89 @@ describe('FIX-OPSW-008: the staff payment reads', () => {
       for (const one of made) await resolve(one.id, one.version);
     });
 
+    type Page = Awaited<ReturnType<typeof app.queries.listReconciliationItems>>;
+    /** Every page from the first one; `between` runs after each page that is not the last. */
+    const pages = async (between: (page: Page) => Promise<void> = () => Promise.resolve()) => {
+      const read: Page[] = [await app.queries.listReconciliationItems('OPEN')];
+      for (let last = read[0]; last !== undefined && last.next_after !== null;) {
+        await between(last);
+        last = await app.queries.listReconciliationItems('OPEN', last.next_after);
+        read.push(last);
+      }
+      return read;
+    };
+    const idsOf = (read: readonly Page[]) => read.flatMap((page) => page.items.map((i) => i.id));
+    const openIds = async () =>
+      (
+        await inTx((tx) =>
+          tx.query<{ id: string }>(
+            "SELECT id FROM commerce.reconciliation_items WHERE status = 'OPEN' ORDER BY detected_at, id",
+          ),
+        )
+      ).rows.map(({ id }) => id);
+    /** Makes items until `count` are open. */
+    const fillTo = async (count: number, minute: (n: number) => number) => {
+      const made = [];
+      for (let n = (await openIds()).length; n < count; n += 1) made.push(await item(minute(n)));
+      return made;
+    };
+
+    test.each([
+      [50, [50]],
+      [51, [50, 1]],
+      [100, [50, 50]],
+      [123, [50, 50, 23]],
+    ])('%i open items: every one on exactly one page, oldest first', async (count, sizes) => {
+      const made = await fillTo(count, (n) => 10 + n);
+      const read = await pages();
+      expect(read.map((page) => page.items.length)).toEqual(sizes);
+      expect(read.map((page) => page.truncated)).toEqual(sizes.map((_, n) => n < sizes.length - 1));
+      expect(idsOf(read)).toEqual(await openIds());
+      for (const one of made) await resolve(one.id, one.version);
+    });
+
+    test('items of the same moment keep one order, also across the end of a page', async () => {
+      const made = await fillTo(120, () => 5);
+      expect(made.length).toBeGreaterThan(100);
+      const read = await pages();
+      expect(idsOf(read)).toEqual(await openIds());
+      expect(new Set(idsOf(read)).size).toBe(120);
+      for (const one of made) await resolve(one.id, one.version);
+    });
+
+    test('items that close between two pages, the last one shown too, make no other one skipped or shown twice', async () => {
+      const made = new Map((await fillTo(130, () => 5)).map((one) => [one.id, one]));
+      const all = await openIds();
+      const closed: string[] = [];
+      const read = await pages(async (page) => {
+        // the first and the last that were shown, and the next one, which nobody has seen yet
+        const end = all.indexOf(page.next_after ?? '');
+        for (const id of [page.items[0]?.id, page.next_after, all[end + 1]]) {
+          const one = made.get(id ?? '');
+          if (one === undefined) continue;
+          closed.push(one.id);
+          await resolve(one.id, one.version);
+          made.delete(one.id);
+        }
+      });
+      expect(closed.length).toBeGreaterThanOrEqual(4);
+      const shown = idsOf(read);
+      expect(new Set(shown).size).toBe(shown.length);
+      // all that is still open was shown, in its order
+      const still = new Set(await openIds());
+      expect(shown.filter((id) => still.has(id))).toEqual([...still]);
+      for (const one of made.values()) await resolve(one.id, one.version);
+    });
+
+    test.each([null, '', 'x', randomUUID().toUpperCase(), randomUUID(), ['x']])(
+      'a page that starts nowhere is refused, never answered as the end: %s',
+      async (after) => {
+        const refused = await appRejection(app.queries.listReconciliationItems('OPEN', after));
+        expect(refused.code).toBe('COMMERCE_REQUEST_INVALID');
+        expect(refused.details).toEqual({ fields: ['after'] });
+      },
+    );
+
     test.each([undefined, null, '', 'open', 'RESOLVED', ['OPEN']])(
       'any other status is refused: %s',
       async (status) => {

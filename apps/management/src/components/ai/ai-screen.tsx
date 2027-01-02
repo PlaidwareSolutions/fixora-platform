@@ -382,7 +382,9 @@ export function AiScreen() {
             )}
           </section>
           {pending === undefined ? null : (
+            // keyed by the proposal: a confirmation belongs to the proposal it was opened for
             <Pending
+              key={pending.ai_rollout_id}
               rollout={pending}
               view={view}
               context={context}

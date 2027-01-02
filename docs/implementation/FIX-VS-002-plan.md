@@ -148,7 +148,7 @@ Absent: all four unset means `mediaLimits` stays `null` and the existing fail-cl
 
 ### 9.3 Decision parts the flat shape cannot express (recorded, nothing bolted on)
 
-1. Per-kind limits. The shape is one flat set for every purpose. The photo size limit (15 MB each) and the video total (500 MB in all) are NOT enforced: `maxSizeBytes` is the per-object ceiling for a video, so a photo up to 500 MB is admitted by the command layer. Lead decision needed (a per-kind shape is a domain change, not made here).
+1. Per-kind limits. The shape is one flat set for every purpose. The photo size limit (15 MB each) and the video total (500 MB in all) are NOT enforced: `maxSizeBytes` is the per-object ceiling for a video, so a photo up to 500 MB is admitted by the command layer. Lead decision needed (a per-kind shape is a domain change, not made here). **Built 2027-01-01** (`B-17-photo-and-video-limits-plan.md`): both are enforced; the photo size needs its setting applied.
 2. Audio. "2 minutes of audio" has no content type named in the decision, so no audio type is in the list: audio uploads refuse as `DIAGNOSIS_MEDIA_LIMIT_EXCEEDED` until a founder or engineering ruling names the audio format. `maxDurationSeconds` is 60 (the video limit); once audio types are added, a single flat duration would hold audio to 60 seconds, not 120.
 3. Video container types. The decision names codecs (H.264, HEVC) and a 1080p ceiling, not containers. `video/mp4` and `video/quicktime` are the containers those codecs arrive in from phones; codec and resolution are not expressible in the shape (the media probe is where they would be checked). The lead confirms the two types.
 4. Total case count includes audio once audio is allowed; the decision gives no audio count.
