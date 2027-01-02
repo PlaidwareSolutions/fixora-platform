@@ -254,3 +254,10 @@ Failure tests: `home-waitlist` (consent missing and unavailable; duplicate join 
 - **Other open decisions, blocking nothing:** OD-HOME-006-02 (geocoder vendor), OD-SEC-002-01 and -08 to -10 (rate limits; anonymous checks only), OD-DATA-006-05.
 - **Hand-offs:** H-1 (the worker's decision pool with its first port: FIX-ID-004 or FIX-HOME-005); H-2 (FIX-HOME-005 registers its consumers' system actors for `RemoveUserWaitlistEntries`, which refuses every system actor until then, and calls `observations.waitlistSize()` after its commit); H-3 (FIX-RISK-005 composes `createHomeIntelligenceFacade` over the decision pool).
 - **Follow-ups:** HOME6-F1 (a command to set a community's ZIP attribution once F-1 and F-4 are decided; community is always null in Wave 1); HOME6-F2 (whether demand counts need a minimum cell size before a Management screen shows them); HOME6-F3 (the FIX-HOME-002 `CreateProperty` and `UpdatePropertyAddress` responses carry the address, so the idempotency snapshot keeps it for 30 days: the same pattern R1 removed from the waitlist, to be decided for properties with FD-14 F-1 in view).
+
+## Security review by hand, 2027-01-01
+
+The code on `main` at `929c2453a` was reviewed by hand. This was not a run of the `/security-review`
+command, and no box is ticked for it. The scope and its code were read. Attacks on ownership,
+consent and staff-only geography were tried against the running API. No finding of medium severity
+or higher.

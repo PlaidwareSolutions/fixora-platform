@@ -5,6 +5,7 @@ import { SecretValue } from '@fixora/platform-config';
 import { type Database, type QueryParam, createDatabase } from '@fixora/platform-database';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import { createQueueConnection } from '@fixora/platform-queues';
+import { type OutageProxy, createOutageProxy } from '@fixora/test-utils/outage-proxy';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
 import { startApi } from './bootstrap.js';
@@ -16,7 +17,6 @@ import {
   startIdentityApi,
   testDatabaseUrl,
 } from './test-support/identity-api.js';
-import { type OutageProxy, createOutageProxy } from './test-support/outage-proxy.js';
 import { type WorkerProcess, createWorkerProcess } from './test-support/worker-process.js';
 
 /**

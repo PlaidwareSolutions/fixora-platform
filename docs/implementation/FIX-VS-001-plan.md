@@ -268,3 +268,10 @@ An independent HIGH-tier review of the diff and section 2.9 found no blockers, 3
 Battery on this tree, all 16 steps exit 0: lint, format, typecheck, architecture, unit, build, bundles, contracts, contract tests, events, database validation, integration on PostgreSQL 16 (1,256 tests) and 18 (1,256), recovery, planning documents, E2E (43 of 43). The E2E step ran the corrected spec; lint, format and typecheck were re-run after the review fixes.
 
 **After merge:** no migration and no new variables. Smoke on Development and Staging once the merge deploys. Open from this work: production's first administrator (OD-VS-001-04 covered this Staging run only).
+
+## Security review by hand, 2027-01-01
+
+The code on `main` at `929c2453a` was reviewed by hand. This was not a run of the `/security-review`
+command, and no box is ticked for it. The server side of the scope was read; the browser part was
+not reviewed. Attacks on household ownership, the access grant and repeated requests were tried
+against the running API. No finding of medium severity or higher.

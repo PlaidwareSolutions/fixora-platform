@@ -29,6 +29,10 @@
       "types": "./dist/stop-after-timeout.d.ts",
       "default": "./dist/stop-after-timeout.js"
     },
+    "./outage-proxy": {
+      "types": "./dist/outage-proxy.d.ts",
+      "default": "./dist/outage-proxy.js"
+    },
     "./leak-check": {
       "types": "./dist/leak-check.d.ts",
       "default": "./src/leak-check.ts"

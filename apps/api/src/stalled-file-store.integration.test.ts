@@ -52,6 +52,12 @@ describe('a file store that never answers', () => {
       objectStore: bucket.store,
       requestPool: { max: POOL },
       requestTimeoutMs: DEADLINE_MS,
+      serviceExecution: {
+        // as the bootstrap composes them: a command never needs a second connection of its own pool
+        portsOnDecisionPool: true,
+        objectStore: bucket.store,
+        evidenceLimits: { allowedContentTypes: ['image/jpeg'], maxSizeBytes: 1_000 },
+      },
     });
     fixtures = await setUpDiagnosisActors(a());
     a().diagnosis.consent.grant(owner().userId);
@@ -234,5 +240,110 @@ describe('a file store that never answers', () => {
     b().mode = 'answering';
     expect((await confirm()).status).toBe(200);
     expect(await verified('supply.evidence_objects', evidenceId)).toBe(true);
+  }, 60_000);
+
+  /** A job in progress with one completion photo in the store, not confirmed. */
+  async function uploadedPhoto(
+    technicianId: string,
+  ): Promise<{ workOrderId: string; evidenceId: string }> {
+    const [request, candidate, assignment, workOrderId] = [
+      randomUUID(),
+      randomUUID(),
+      randomUUID(),
+      randomUUID(),
+    ];
+    await world.sql(
+      `INSERT INTO fulfillment.service_requests
+         (id, requested_at, requester_user_id, property_id, diagnostic_case_id, trade_code, postal_code, state)
+       VALUES ($1, now(), $2, $3, $4, 'PLUMBING', '77406', 'ASSIGNED')`,
+      [request, owner().userId, String(fixtures?.propertyId), randomUUID()],
+    );
+    await world.sql(
+      `INSERT INTO fulfillment.match_candidates
+         (id, service_request_id, technician_id, eligibility_result, eligibility_evaluated_at)
+       VALUES ($1, $2, $3, 'ELIGIBLE', now() - interval '1 minute')`,
+      [candidate, request, technicianId],
+    );
+    await world.sql(
+      `INSERT INTO fulfillment.assignments
+         (id, match_candidate_id, service_request_id, technician_id, assigned_at)
+       VALUES ($1, $2, $3, $4, now())`,
+      [assignment, candidate, request, technicianId],
+    );
+    await world.sql(
+      `INSERT INTO service.work_orders (id, service_request_id, assignment_id, technician_id, state)
+       VALUES ($1, $2, $3, $4, 'IN_PROGRESS')`,
+      [workOrderId, request, assignment, technicianId],
+    );
+    const asked = await world.post(
+      company.tech,
+      'requestCompletionEvidenceUpload',
+      `/technician/work-orders/${workOrderId}/evidence`,
+      { evidence_kind: 'AFTER', content_type: 'image/jpeg', size_bytes: 100 },
+    );
+    expect([asked.status, asked.code]).toEqual([201, undefined]);
+    await put(uploadLinkOf(asked.data.upload as Record<string, unknown>), 100);
+    return { workOrderId, evidenceId: (asked.data.evidence as { id: string }).id };
+  }
+
+  test("a technician's completion photos: the requests end, no photo counts as proof, everybody else is still served, and the same requests succeed later", async () => {
+    const technicianId = randomUUID();
+    await world.sql(
+      "INSERT INTO supply.technicians (id, contractor_id, user_id, status) VALUES ($1, $2, $3, 'ACTIVE')",
+      [technicianId, company.id, company.tech.userId],
+    );
+    const photos = [await uploadedPhoto(technicianId), await uploadedPhoto(technicianId)];
+    const keys = photos.map(() => randomUUID());
+    const confirmAll = async () =>
+      (
+        await Promise.all(
+          photos.map(({ workOrderId, evidenceId }, i) =>
+            a().call({
+              operationId: 'attachCompletionEvidence',
+              method: 'POST',
+              path: `/api/v1/technician/work-orders/${workOrderId}/evidence/${evidenceId}/attach`,
+              principal: company.tech.principal,
+              body: {},
+              key: keys[i] ?? '',
+            }),
+          ),
+        )
+      ).map((r) => [r.status, r.code]);
+    /** What the confirmations wrote: photos that count as proof, and their audit rows. */
+    const proof = async () => {
+      const [row] = await a().admin.rows<{ verified: string; audits: string }>(
+        `SELECT (SELECT count(*) FROM service.completion_evidence
+                  WHERE work_order_id = ANY ($1::uuid[]) AND verified_at IS NOT NULL) AS verified,
+                (SELECT count(*) FROM platform.audit_events
+                  WHERE resource_id = ANY ($1::text[])
+                    AND action = 'work-order.evidence.attach') AS audits`,
+        [`{${photos.map((photo) => photo.workOrderId).join(',')}}`],
+      );
+      return [Number(row?.verified), Number(row?.audits)];
+    };
+    b().mode = 'silent';
+    expect(await confirmAll()).toEqual([
+      [503, 'API_REQUEST_TIMEOUT'],
+      [503, 'API_REQUEST_TIMEOUT'],
+    ]);
+
+    // the store is still silent: as many stalled requests as the pool has connections, none kept
+    const read = await a().call({
+      operationId: 'listMyWorkOrders',
+      method: 'GET',
+      path: `/api/v1/technician/contractors/${company.id}/work-orders`,
+      principal: company.tech.principal,
+    });
+    expect([read.status, read.code]).toEqual([200, undefined]);
+    expect(await heldTransactions()).toBe(0);
+    expect(b().waiting()).toBe(0);
+    expect(await proof()).toEqual([0, 0]);
+
+    b().mode = 'answering';
+    expect(await confirmAll()).toEqual([
+      [200, undefined],
+      [200, undefined],
+    ]);
+    expect(await proof()).toEqual([2, 2]);
   }, 60_000);
 });

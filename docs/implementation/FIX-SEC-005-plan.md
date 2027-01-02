@@ -81,6 +81,9 @@ asked for one. Checked point by point:
 Flagged, not stop conditions: (1) `operations-web` becomes a holder of the restricted provider secret
 (owner action, section 7); (2) the session store is process memory, so a restart signs staff out.
 
+**Since Part 3c (section 16) the sessions are kept in Redis** (ADR-0022, still Proposed), not in process
+memory. The result of this section still holds: the same two applications, no new deployable.
+
 ## 3. The parts
 
 | Part | Holds | Acceptance criteria it meets |
