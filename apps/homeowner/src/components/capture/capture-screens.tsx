@@ -661,7 +661,12 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     setPreparing((n) => n + blobs.length);
     for (const blob of blobs) {
       taking.current = taking.current.then(async () => {
-        await addBlob(blob, chosenIn);
+        try {
+          await addBlob(blob, chosenIn);
+        } catch {
+          // one file that fails never stops the files and the send after it
+          if (alive()) setNotes((previous) => [...previous, refusalText('details')]);
+        }
         if (alive()) setPreparing((n) => n - 1);
       });
     }
