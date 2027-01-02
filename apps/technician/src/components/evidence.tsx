@@ -1,6 +1,11 @@
 'use client';
 
-import { type ClientState, classifyFailure, createCorrelation } from '@fixora/api-client';
+import {
+  type ClientState,
+  classifyFailure,
+  createCorrelation,
+  photoCopy,
+} from '@fixora/api-client';
 import Link from 'next/link';
 import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from 'react';
 
@@ -86,6 +91,8 @@ export type Notice =
   | { readonly kind: 'work_order_changed' }
   /** The device's camera gave no photo (closed, or blocked). */
   | { readonly kind: 'no_photo' }
+  /** The phone's own details could not be taken out of the photo, so it is not used. */
+  | { readonly kind: 'not_clean' }
   /** The device named no type for the file, so the contract's request cannot be made. */
   | { readonly kind: 'no_type' };
 
@@ -340,12 +347,14 @@ function CaptureForm({
   kind,
   kindProblem,
   picked,
+  preparing,
   handlers,
 }: {
   readonly limits: EvidenceLimits;
   readonly kind: EvidenceKind | null;
   readonly kindProblem: boolean;
   readonly picked: Picked | undefined;
+  readonly preparing: boolean;
   readonly handlers: EvidenceHandlers;
 }) {
   const accept = limits.allowedContentTypes.join(',');
@@ -438,6 +447,9 @@ function CaptureForm({
           }}
         />
       </p>
+      <p data-testid="evidence-preparing">
+        {preparing ? 'Getting the photo ready. This can take a few seconds.' : ''}
+      </p>
       {picked === undefined ? null : (
         <section aria-labelledby="evidence-picked-heading" data-testid="evidence-picked">
           <h3 id="evidence-picked-heading">The photo on this page</h3>
@@ -475,6 +487,7 @@ export function EvidenceRegion({
   handlers,
   focusRef,
   refreshing = false,
+  preparing = false,
 }: {
   readonly view: EvidenceView;
   /** This app knows the storage origin (D-6). */
@@ -490,6 +503,8 @@ export function EvidenceRegion({
   readonly handlers: EvidenceHandlers;
   readonly focusRef?: Ref<HTMLElement> | undefined;
   readonly refreshing?: boolean;
+  /** The copy of a chosen photo is being made. */
+  readonly preparing?: boolean;
 }) {
   const busy = phase !== 'idle' || refreshing;
   let controls: ReactNode = null;
@@ -521,6 +536,7 @@ export function EvidenceRegion({
         kind={kind}
         kindProblem={kindProblem}
         picked={picked}
+        preparing={preparing}
         handlers={handlers}
       />
     );
@@ -605,6 +621,12 @@ export function noticeWords(
       body: 'If the camera is blocked for this app, allow it in the device settings, or choose a photo from this device instead. Nothing else on this page changed.',
     };
   }
+  if (notice.kind === 'not_clean') {
+    return {
+      title: 'This photo cannot be used',
+      body: 'We could not take the place, time and phone details out of it, so it was not added. Take the photo again, or save it as a JPEG and choose it again.',
+    };
+  }
   return {
     title: 'This file cannot be sent',
     body: 'This device did not say what type of file it is, so it cannot be sent. Choose a photo saved by the camera.',
@@ -654,6 +676,7 @@ export interface EvidenceBodyProps {
   readonly canRetry: boolean;
   readonly handlers: EvidenceHandlers;
   readonly focusRef?: Ref<HTMLElement> | undefined;
+  readonly preparing?: boolean;
   readonly refreshing?: boolean;
   /** A background re-read failed: the last view is kept with a small notice (rule 6). */
   readonly rereadFailed?: boolean;
@@ -775,6 +798,9 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
   const [gate] = useState<ReadGate>(() => createReadGate());
   const mounted = useRef(true);
   const busyRef = useRef(false);
+  /** Counts the choices, so that only the last photo chosen is taken in. */
+  const pickRef = useRef(0);
+  const [preparing, setPreparing] = useState(false);
   const backgroundRef = useRef(false);
   /** The upload link of the running attempt: a credential, in memory only, never state or a URL. */
   const linkRef = useRef<UploadLink | undefined>(undefined);
@@ -1063,6 +1089,8 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
     },
     pick: (file, fromCamera) => {
       if (busyRef.current) return;
+      pickRef.current += 1;
+      setPreparing(false);
       if (file === undefined) {
         // the camera gave no photo: say so and keep everything else
         if (fromCamera) {
@@ -1078,8 +1106,27 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
         return;
       }
       setNotice(undefined);
-      setPicked(Object.freeze({ file, contentType: file.type, sizeBytes: file.size }));
-      reporter.report({ kind: 'funnel', name: 'evidence_captured', route });
+      // the photo before it is no longer the one chosen
+      setPicked(undefined);
+      const view = viewRef.current;
+      const chosen = pickRef.current;
+      const [owner, workOrderId] = [ownerRef.current, view?.workOrderId];
+      setPreparing(true);
+      void (async () => {
+        const copy = await photoCopy(file, view?.limits?.allowedContentTypes ?? []);
+        // left, chosen again, or another person or work order by now: this photo is dropped
+        if (!mounted.current || pickRef.current !== chosen) return;
+        setPreparing(false);
+        if (!bound.current()) return;
+        if (ownerRef.current !== owner || viewRef.current?.workOrderId !== workOrderId) return;
+        if (copy === undefined) {
+          setNotice({ kind: 'not_clean' });
+          focusSoon();
+          return;
+        }
+        setPicked(Object.freeze({ file: copy, contentType: copy.type, sizeBytes: copy.size }));
+        reporter.report({ kind: 'funnel', name: 'evidence_captured', route });
+      })();
     },
     send: () => {
       if (busyRef.current || picked === undefined || refreshing) return;
@@ -1133,6 +1180,8 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
     },
     remove: () => {
       if (busyRef.current) return;
+      pickRef.current += 1;
+      setPreparing(false);
       linkRef.current = undefined;
       setAttempt(undefined);
       setPicked(undefined);
@@ -1162,6 +1211,7 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
       handlers={handlers}
       focusRef={focusRef}
       refreshing={refreshing}
+      preparing={preparing}
       rereadFailed={rereadFailed}
     />
   );

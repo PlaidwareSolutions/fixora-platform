@@ -734,6 +734,62 @@ const shownPhoto = (page: Page) =>
       };
     });
 
+/** A JPEG of the page's canvas with a turn and a place written beside the picture, as a phone does. */
+async function phonePhoto(page: Page): Promise<Buffer> {
+  const base64 = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 40;
+    canvas.height = 20;
+    canvas.getContext('2d')?.fillRect(0, 0, 20, 20);
+    return canvas.toDataURL('image/jpeg').split(',')[1] ?? '';
+  });
+  const plain = Buffer.from(base64, 'base64');
+  const details = Buffer.concat([
+    Buffer.from('4578696600004d4d002a00000008000101120003000000010006000000000000', 'hex'),
+    Buffer.from('PLANTED PLACE'),
+  ]);
+  const head = Buffer.from([0xff, 0xe1, 0, details.length + 2]);
+  return Buffer.concat([
+    plain.subarray(0, 2),
+    head,
+    details,
+    plain.subarray(2),
+    Buffer.from('PLANTED CLIP'),
+  ]);
+}
+
+test('a photo nobody edited is sent upright and without what the phone wrote beside it; one that cannot be cleaned is refused', async ({
+  page,
+  signInAs,
+}) => {
+  const { principal, caseId } = await ready(signInAs);
+  const bodies: Buffer[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'PUT') bodies.push(request.postDataBuffer() ?? Buffer.alloc(0));
+  });
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  const input = page.getByLabel('Choose photos or video');
+  await expect(input).toBeVisible();
+  const buffer = await phonePhoto(page);
+  expect(buffer.includes('PLANTED')).toBe(true);
+  await input.setInputFiles([
+    { name: 'broken.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('not a picture') },
+    { name: 'phone.jpg', mimeType: 'image/jpeg', buffer },
+  ]);
+  await expect(page.getByTestId('refusals')).toContainText('so it was not added');
+  await expect(page.getByTestId('asset')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Open Photo 1' }).click();
+  // turned as the phone said: 40 by 20 stands upright
+  await expect.poll(async () => (await shownPhoto(page)).size).toEqual([20, 40]);
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Send my case' }).click();
+  await expect(page.getByTestId('capture-sent')).toBeVisible();
+  expect((await readCase(principal, caseId)).media.filter((m) => m.verified)).toHaveLength(1);
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0]?.length).toBeGreaterThan(100);
+  expect(bodies[0]?.includes('PLANTED')).toBe(false);
+});
+
 test('a chosen photo opens, turns, crops and is removed on the device; only what is left goes, with the case', async ({
   page,
   signInAs,
