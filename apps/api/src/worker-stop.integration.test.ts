@@ -25,7 +25,7 @@ import { type WorkerProcess, createWorkerProcess } from './test-support/worker-p
  * times are in the G-PROD-004-6 entry of `docs/execution/wave-11/founder-decisions-needed.md`.
  *
  * The second part stops the worker while a job is in progress: the job is finished first, and one
- * that cannot finish ends at its own time limit and is delivered again after the next start.
+ * whose statement cannot finish is given up at its time limit and delivered again after the next start.
  *
  * Needs `pnpm build` first (the worker), `DATABASE_URL` and `REDIS_URL`; fails closed without them.
  */
@@ -238,7 +238,7 @@ describe('G-PROD-004-6 the worker process stops with a job in progress', () => {
     expect(await applied(eventId)).toBe(1);
   }, 60_000);
 
-  test('a job that cannot finish ends at its time limit and is applied after the next start', async () => {
+  test('a job whose statement cannot finish is given up and applied after the next start', async () => {
     const running = (await jobInProgress(3_000)).worker;
     const { eventId, release } = must(held);
     expect(await running.stop()).toBe(0);
