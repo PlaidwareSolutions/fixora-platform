@@ -223,6 +223,19 @@ describe('FIX-CON-013 Part 2: the company sets itself up', () => {
     },
   );
 
+  test('two administrators of the company press at once, and one of them again: one account', async () => {
+    const id = company();
+    const next = randomUUID();
+    fake.scripts.onboardPayee.script(...[1, 2, 3].map(() => account(`acct_${randomUUID()}`)));
+    const settled = await Promise.allSettled([start(id), start(id, next), start(id)]);
+    expect(settled.some((result) => result.status === 'fulfilled')).toBe(true);
+    expect(fake.scripts.onboardPayee.callCount).toBe(1);
+    expect(await kept(id)).toMatchObject({ asks: 1, accounts: 1 });
+    // whoever comes after them makes no second one either
+    expect((await appRejection(start(id, next))).code).toBe('COMMERCE_PAYEE_ALREADY_ONBOARDED');
+    expect(fake.scripts.onboardPayee.callCount).toBe(1);
+  });
+
   test('Part 3: every request for the setup is announced, whoever asks and whether or not an address comes; a refused one is not', async () => {
     const id = company();
     const announced = () =>
