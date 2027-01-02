@@ -243,6 +243,16 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
       expect(
         await rows('SELECT 1 FROM commerce.payments WHERE work_order_id = $1', [job.workOrderId]),
       ).toHaveLength(0);
+      // the payer's read says so beforehand, and says the opposite where a provider is composed
+      const viewer = { kind: 'payer', userId: job.payerUserId } as const;
+      for (const [composed, available] of [
+        [bare, false],
+        [app, true],
+      ] as const) {
+        expect(
+          (await composed.queries.getPaymentStatus(viewer, job.workOrderId)).payment_available,
+        ).toBe(available);
+      }
     });
   });
 

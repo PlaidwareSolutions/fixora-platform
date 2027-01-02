@@ -12,6 +12,7 @@ import {
   parseAuthorizedScope,
   parsePayment,
   parsePaymentStatus,
+  saysPaymentOff,
 } from './read';
 import { pastStanding } from './status';
 
@@ -53,6 +54,8 @@ export type ServicePayment =
       readonly earlier: readonly PaymentView[];
       /** Payments of this same work that had ended and were found charged (G-COM-005-16), oldest first. */
       readonly beside: readonly PaymentView[];
+      /** The server takes no payment at all, so no card is asked for. */
+      readonly paymentOff?: true;
       /** The payment kept moving between the reads: they do not show one moment, so the page reads again soon. */
       readonly moving?: true;
     };
@@ -144,6 +147,7 @@ export async function loadServicePayment(
       raise: status.kind === 'payment' ? status.raise : null,
       earlier: earlier.data,
       beside: beside.data,
+      ...(now.data.paymentOff ? { paymentOff: true as const } : {}),
       ...(isOfTwoMoments(now.data) ? { moving: true as const } : {}),
     }),
   };
@@ -153,6 +157,7 @@ interface CurrentPayment {
   readonly status: Exclude<StatusAnswer, { readonly kind: 'unreadable' }>;
   readonly scope: AuthorizedScopeView | null;
   readonly payment: PaymentView | null;
+  readonly paymentOff: boolean;
 }
 
 /** The status and the payment are two reads: their versions say whether the payment moved in between. */
@@ -228,7 +233,15 @@ async function readCurrent(
     if (parsed.kind === 'unreadable') return { ok: true, data: 'unreadable' };
     view = parsed.view;
   }
-  return { ok: true, data: { status: parsedStatus, scope: parsedScope.view, payment: view } };
+  return {
+    ok: true,
+    data: {
+      status: parsedStatus,
+      scope: parsedScope.view,
+      payment: view,
+      paymentOff: saysPaymentOff(status.data),
+    },
+  };
 }
 
 /** Nobody is on the request now: only what became of a card that was used is still shown. */
@@ -283,13 +296,14 @@ export async function loadPaymentReader(
  * What the payer is asked for on the payment page now, or `none`. ONE call, two while no card was authorized (a
  * confirmed price must exist then). Anything but a clear answer is `none`: the plain way to the payment page stays,
  * and that page says what went wrong. `refused`: this reader does not pay for the work, so nobody asks again.
+ * `off`: something would be asked for, but the server takes no payment.
  */
 export async function loadPaymentAsk(
   api: Caller,
   workOrderId: string,
   correlationId: string,
   signal?: AbortSignal,
-): Promise<LoadAnswer<PaymentAsk | 'none' | 'refused'>> {
+): Promise<LoadAnswer<PaymentAsk | 'off' | 'none' | 'refused'>> {
   const extra = {
     params: { workOrderId },
     correlationId,
@@ -299,11 +313,13 @@ export async function loadPaymentAsk(
   if (!status.ok) return quiet(status);
   const parsed = parsePaymentStatus(status.data, workOrderId);
   if (parsed.kind === 'unreadable') return { ok: true, data: 'none' };
+  const isOff = saysPaymentOff(status.data);
   if (parsed.kind === 'payment') {
     // an earlier payment of the same work was charged, or the job ended: the payment page takes no card then
     if (parsed.chargedBeside.length > 0 || parsed.ended === true) return { ok: true, data: 'none' };
     const { raise, state } = parsed;
     if (raise?.standing === 'NEEDED' || raise?.standing === 'NOT_RAISED') {
+      if (isOff) return { ok: true, data: 'off' };
       return {
         ok: true,
         data: raise.newHold?.reason === 'HOLD_RAN_OUT' ? 'hold_again' : 'new_total',
@@ -317,6 +333,7 @@ export async function loadPaymentAsk(
   if (read.kind === 'unreadable' || !read.view?.price || read.view.changeWaits === true) {
     return { ok: true, data: 'none' };
   }
+  if (isOff) return { ok: true, data: 'off' };
   const isRefusedCard = parsed.kind === 'payment' && parsed.state === 'AUTH_FAILED';
   return { ok: true, data: isRefusedCard ? 'another_card' : 'card' };
 }

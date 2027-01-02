@@ -17,6 +17,8 @@ import { SignInAsked, StateView } from './state-view';
  *   on the tab lands on the home screen (review finding C).
  * - Session expired: the screen **stays mounted** with its unsent input, and the person signs in
  *   again in place (review finding A, AC-08); the path is remembered too, in case they reload.
+ *   Where only a step asked for a recent sign-in (`confirmOnly`), the panel says that the person is
+ *   still signed in and confirms that it is them.
  * - A page whose query must not be kept (`keepsQuery`: the card provider's return to the payment
  *   page) is remembered by its path alone (FIX-HO-013 review round 2026-12-01, MAJOR-2).
  */
@@ -53,8 +55,14 @@ export function Protected({ children }: { readonly children: ReactNode }) {
       <div key={mountId} data-mount-id={mountId}>
         {status === 'session_expired' ? (
           <section aria-labelledby="reauth-heading" className="state" data-state="session_expired">
-            <h2 id="reauth-heading">Your session has ended</h2>
-            <p>Sign in again to continue. What you entered on this page is kept.</p>
+            <h2 id="reauth-heading">
+              {state.confirmOnly === true ? 'Confirm it is you' : 'Your session has ended'}
+            </h2>
+            <p>
+              {state.confirmOnly === true
+                ? 'You are still signed in. For your security, this step needs a sign-in from the last 15 minutes. Sign in once more here. What you entered on this page is kept.'
+                : 'Sign in again to continue. What you entered on this page is kept.'}
+            </p>
             <SignInMethods idPrefix="reauth" />
           </section>
         ) : null}

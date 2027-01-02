@@ -155,6 +155,8 @@ interface Stub {
   scopeHeld?: Promise<void> | undefined;
   readonly sent: { path: string; method: string; key: string | undefined; body: unknown }[];
   reads: number;
+  /** `payment_available`; left out as an older API does. */
+  available?: boolean;
 }
 
 test.afterEach(() => {
@@ -369,6 +371,7 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
       data: {
         work_order_id: WO,
         charged_beside: stub.beside.map((earlier) => earlier.id),
+        ...(stub.available === undefined ? {} : { payment_available: stub.available }),
         payment:
           p === null
             ? null
@@ -810,6 +813,46 @@ test('the page of the request leads the payer to the payment, and shows a reader
   await expect(page.getByTestId('payment-status-title')).toHaveText('No card is authorized');
 });
 
+test('the server takes no payment: the page of the request and the payment page say so before a press, and ask for no card', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const OFF =
+    'Payment cannot be taken in this app now. You do not need to enter a card. Fixora support can help';
+  const stub = await install(page, { available: false });
+  await page.goto(`/diagnose/request?request=${REQUEST}`);
+  const ask = page.getByTestId('payment-ask');
+  await expect(ask).toHaveAttribute('data-ask', 'off');
+  await expect(ask).toContainText(OFF);
+  await expect(ask).not.toContainText(/authorize/i);
+  await checkAccessibility();
+
+  await page.getByTestId('service-payment-link').click();
+  const off = page.getByTestId('payment-off');
+  await expect(off).toContainText(OFF);
+  await expect(page.getByTestId('payment-price-total')).toHaveText('$185.50');
+  await expect(page.getByTestId('payment-start')).toHaveCount(0);
+  await expect(page.getByTestId('payment-entry')).toHaveCount(0);
+  await expect(page.locator('main')).not.toContainText(/What you are authorizing|Enter your card/);
+  await checkAccessibility();
+  expect(stub.sent.filter((one) => one.method === 'POST')).toEqual([]);
+
+  // the server takes payments again: the page offers the card
+  stub.available = true;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByTestId('payment-start')).toBeVisible();
+  await expect(off).toHaveCount(0);
+
+  // a new total while a card is held: no button, and the reason beside it
+  await install(page, { available: false, payment: toRaise() });
+  await page.reload();
+  await expect(page.getByTestId('payment-raise')).toBeVisible();
+  await expect(page.getByTestId('payment-raise-ask')).toHaveCount(0);
+  await expect(off).toContainText(OFF);
+});
+
 /** The work before the price is confirmed, while it runs, and after it ended. */
 const WORK_STATES = ['TECH_REVIEW', 'SCOPE_CONFIRMED', 'COMPLETED', 'CLOSED', 'CANCELLED'] as const;
 const NOT_YOURS =
@@ -998,7 +1041,7 @@ test('AC-4, D-9: a stale sign-in asks to sign in again; after the in-place sign-
   const before = posts(stub, '/authorize/v2').length;
 
   const renewed = await renewPrincipal(owner);
-  const panel = page.getByRole('region', { name: 'Your session has ended' });
+  const panel = page.getByRole('region', { name: 'Confirm it is you' });
   await panel.getByLabel('Test sign-in token (development only)').fill(renewed.token);
   await panel.getByRole('button', { name: 'Sign in' }).click();
   await expect(panel).toHaveCount(0);
@@ -1787,7 +1830,7 @@ test('Part 2, P2-4, P2-6: a hosted-page answer opens nothing and navigates nowhe
   await expect(page.getByTestId('payment-entry')).toHaveCount(0);
   const before = posts(stub, '/payment-entry').length;
   const renewed = await renewPrincipal(owner);
-  const panel = page.getByRole('region', { name: 'Your session has ended' });
+  const panel = page.getByRole('region', { name: 'Confirm it is you' });
   await panel.getByLabel('Test sign-in token (development only)').fill(renewed.token);
   await panel.getByRole('button', { name: 'Sign in' }).click();
   await expect(panel).toHaveCount(0);
@@ -2387,7 +2430,7 @@ test('H-5, D-9: a stale sign-in asks to sign in again; the person asks once more
   await checkAccessibility();
   const before = posts(stub, '/adjust-authorization/v2').length;
   const renewed = await renewPrincipal(owner);
-  const panel = page.getByRole('region', { name: 'Your session has ended' });
+  const panel = page.getByRole('region', { name: 'Confirm it is you' });
   await panel.getByLabel('Test sign-in token (development only)').fill(renewed.token);
   await panel.getByRole('button', { name: 'Sign in' }).click();
   await expect(panel).toHaveCount(0);

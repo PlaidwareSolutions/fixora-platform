@@ -364,6 +364,10 @@ Found by walking the journey on a phone: once the technician confirmed the work 
 
 This changes D-1 ("it reads nothing") for the time from the confirmed scope on. No contract, route, permission or migration changes. The new sentences are drafts on the OD-W6-12 list. Tests: `load.test.ts`, `payment-ask.test.tsx`, `ho-013-payment-live.spec.ts`.
 
+### 15a. Payment is switched off (2027-01-02)
+
+Found on a walk of the whole visit with no payment provider composed: the request's page and the payment page asked for a card, and only the press said "Payment cannot be taken in this app now". `getPaymentStatus` now states `payment_available` (additive; false where Commerce composes no provider, so every command that needs one is refused with `COMMERCE_PROVIDER_NOT_CONFIGURED`). Where something would be asked for, both pages say before any press "Payment cannot be taken in this app now. You do not need to enter a card." and have no button; nothing is sent. The page of the payment says it also beside a new total that cannot be asked for. "Nothing was charged" is not said before a press: an earlier payment of the request can stand beside it. An older server leaves the field out, and the pages do as before. No price, command, permission or migration changes. Tests: `load.test.ts`, `payment-ask.test.tsx`, `commands.integration.test.ts`, `ho-013-payment-states.spec.ts`.
+
 ## 16. No card is asked for where the server takes none (2026-12-30)
 
 Commerce refuses a card for a work order that was cancelled or closed, and while a change waits for the homeowner (`approvedPriceFrom`). The page offered one all the same in two cases that the routes of today reach, both shown on the real server:

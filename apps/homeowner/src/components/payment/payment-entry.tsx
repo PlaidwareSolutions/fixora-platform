@@ -7,6 +7,7 @@ import {
   type EntryResult,
   type FieldsOpener,
   type MountedFields,
+  PAYMENT_OFF_TEXT,
   type ProviderEntry,
   fixtureReference,
   openProviderFields,
@@ -31,6 +32,21 @@ export function EntryUnavailable() {
       <h2 id="payment-entry-heading">Card entry</h2>
       <p data-testid="payment-entry-unavailable">
         Card entry is not available in this app yet, so nothing can be authorized here.{' '}
+        <Link className="in-text" href={ROUTES.support} data-testid="payment-support">
+          Fixora support can help
+        </Link>
+      </p>
+    </section>
+  );
+}
+
+/** In place of the offer, before anything is pressed: the server takes no payment (`payment_available`). */
+export function PaymentOff() {
+  return (
+    <section data-testid="payment-off" aria-labelledby="payment-off-heading">
+      <h2 id="payment-off-heading">Card entry</h2>
+      <p>
+        {PAYMENT_OFF_TEXT}{' '}
         <Link className="in-text" href={ROUTES.support} data-testid="payment-support">
           Fixora support can help
         </Link>

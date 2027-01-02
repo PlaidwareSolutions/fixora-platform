@@ -67,6 +67,7 @@ test('AC-01, AC-02, AC-03, AC-10, AC-11: consents, a deletion request with step-
   await page.getByRole('button', { name: 'Request deletion' }).click();
   await expect(page.getByRole('heading', { name: 'Sign in again to continue' })).toBeVisible();
   await expect(page.getByTestId('deletion-state')).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Confirm it is you' })).toBeVisible();
   await checkAccessibility();
 
   // signing in again in place, then the request goes through and can be cancelled (AC-03)

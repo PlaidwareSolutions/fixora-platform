@@ -19,7 +19,8 @@ const LIST_NAMES = Object.freeze({
 });
 
 export const CHANGE_PRICE_WORDS = Object.freeze({
-  total: 'Total confirmed by your technician',
+  /** The scope the person approved, and the one a change only proposes: nobody agreed to that total yet. */
+  total: { base: 'Total confirmed by your technician', proposed: 'Total the change proposes' },
   noPrice: 'No price is shown to you here for this scope.',
   higher: (by: string) => `Approving this change raises the total by ${by}.`,
   lower: (by: string) => `Approving this change lowers the total by ${by}.`,
@@ -49,7 +50,7 @@ export function VersionPrice({
         </div>
       ))}
       <div>
-        <dt>{CHANGE_PRICE_WORDS.total}</dt>
+        <dt>{CHANGE_PRICE_WORDS.total[which]}</dt>
         <dd data-testid={`change-${which}-price-total`}>{formatAmount(price.total)}</dd>
       </div>
     </dl>

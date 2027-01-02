@@ -55,7 +55,8 @@ export async function confirmRecentSignIn(deps: RecentSignInDeps): Promise<Recen
   const staffRule = code === MULTI_FACTOR_CODE || code === SESSION_TOO_OLD_CODE;
   if (code === RECENT_SIGN_IN_CODE || (state === 'session_expired' && !staffRule)) {
     deps.notices.raise('recent_sign_in_required');
-    deps.session.markExpired();
+    // a refused credential is an ended session: only the other answer keeps the person signed in
+    deps.session.markExpired(code === RECENT_SIGN_IN_CODE ? 'recent_sign_in' : undefined);
     return { kind: 'step_up' };
   }
   return { kind: 'failed', state, reference: failure.correlationId };

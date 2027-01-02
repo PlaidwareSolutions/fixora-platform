@@ -120,7 +120,7 @@ export function Command<T, R extends Refusal<string>>({
             else if (refusal.effect === 'refetch') context.refresh();
             else if (refusal.effect === 'step_up') {
               notices.raise('recent_sign_in_required');
-              session.markExpired();
+              session.markExpired('recent_sign_in');
             }
             // the answer did not arrive: what holds now is read, not guessed
             else if (

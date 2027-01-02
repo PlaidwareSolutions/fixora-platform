@@ -236,6 +236,38 @@ describe('session renewal (FIX-HO-001 review 2)', () => {
     expect(controller.getState().status).toBe('session_expired');
   });
 
+  describe('a step that needs a recent sign-in (ADR-0014 decision 2)', () => {
+    const tooOld = (answer: Answer) => (answer === 'expired' ? 'recent_sign_in' : false);
+    const refused = () => Promise.resolve<Answer>('expired');
+
+    it('asks for a sign-in again and says that the person is still signed in', async () => {
+      const { controller } = await signedIn(['signed_in']);
+      await controller.withRenewal(refused, tooOld);
+      expect(controller.getState()).toEqual({ status: 'session_expired', confirmOnly: true });
+    });
+
+    it('a provider that says the session is gone makes it an ended session; an outage does not', async () => {
+      const gone = await signedIn(['signed_out']);
+      await gone.controller.withRenewal(refused, tooOld);
+      expect(gone.controller.getState()).toEqual({ status: 'session_expired' });
+      const outage = await signedIn(['unavailable']);
+      await outage.controller.withRenewal(refused, tooOld);
+      expect(outage.controller.getState().confirmOnly).toBe(true);
+    });
+
+    it('a sign-out in another tab meanwhile ends it, and a new sign-in clears it', async () => {
+      const { controller } = await signedIn([]);
+      const seen: (boolean | undefined)[] = [];
+      controller.subscribe((state) => seen.push(state.confirmOnly));
+      controller.markExpired('recent_sign_in');
+      controller.endedElsewhere();
+      expect(controller.getState()).toEqual({ status: 'session_expired' });
+      expect(seen).toEqual([true, undefined]);
+      await controller.restore();
+      expect(controller.getState().confirmOnly).toBeUndefined();
+    });
+  });
+
   it('leaves a call that was not refused alone, and shares one renewal between concurrent calls', async () => {
     const { controller, calls } = await signedIn(['signed_in']);
     expect(await controller.withRenewal(() => Promise.resolve<Answer>('ok'), expired)).toBe('ok');

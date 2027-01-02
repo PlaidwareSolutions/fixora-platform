@@ -620,6 +620,7 @@ test('closing an unmatched report without a fresh sign-in keeps the text and res
   await giveReason(page, LOOSE);
   await confirm(page, LOOSE);
   await expect(page.locator('[data-state="recent_sign_in_required"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Confirm it is you', level: 1 })).toBeVisible();
   ps.recentSignIn = true;
   await signInWithEmailCode(page);
   await expect(panel(page, LOOSE).getByLabel('Reason (required)')).toHaveValue(REASON);

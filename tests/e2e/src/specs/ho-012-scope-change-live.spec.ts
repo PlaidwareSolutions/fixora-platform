@@ -396,7 +396,7 @@ test.describe.serial('FIX-HO-012 Scope-change approval and rejection on the real
 
     // the same person signs in again in place (FIX-HO-001 review finding A), then answers again
     const renewed = await renewPrincipal(v.owner);
-    const panel = page.getByRole('region', { name: 'Your session has ended' });
+    const panel = page.getByRole('region', { name: 'Confirm it is you' });
     await panel.getByLabel('Test sign-in token (development only)').fill(renewed.token);
     await panel.getByRole('button', { name: 'Sign in' }).click();
     await expect(panel).toHaveCount(0);

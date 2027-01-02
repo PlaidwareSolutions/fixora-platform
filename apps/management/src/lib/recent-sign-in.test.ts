@@ -63,7 +63,7 @@ describe('confirmRecentSignIn (FIX-MGMT-001 D10)', () => {
       kind: 'step_up',
     });
     expect(notices.has('recent_sign_in_required')).toBe(true);
-    expect(session.getState().status).toBe('session_expired');
+    expect(session.getState()).toMatchObject({ status: 'session_expired', confirmOnly: true });
     // no renewal and no resend: renewing the same session does not make the sign-in recent
     expect(seen).toHaveLength(1);
   });
@@ -80,6 +80,8 @@ describe('confirmRecentSignIn (FIX-MGMT-001 D10)', () => {
       kind: 'step_up',
     });
     expect(notices.has('recent_sign_in_required')).toBe(true);
+    // the session is really over, and nothing says otherwise
+    expect(session.getState()).toEqual({ status: 'session_expired' });
   });
 
   it.each([
