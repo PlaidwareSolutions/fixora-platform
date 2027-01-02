@@ -112,6 +112,7 @@ export function CreatedView({
   onRecheck,
   equipmentHref,
   doneHref,
+  diagnoseHref,
   children,
 }: {
   readonly property: PropertyResponse;
@@ -119,10 +120,13 @@ export function CreatedView({
   readonly onRecheck: () => void;
   readonly equipmentHref: string;
   readonly doneHref: string;
+  /** Set when the person added the home to start a diagnosis: that is the way on, where Fixora serves it. */
+  readonly diagnoseHref?: string | undefined;
   readonly children?: ReactNode;
 }) {
   const geography = property.geography;
   const served = geography.market_name !== null;
+  const goesOn = served && diagnoseHref !== undefined;
   return (
     <section aria-labelledby="created-heading" data-testid="created" className="card form-page">
       <span aria-hidden="true" className="icon-chip" data-icon="check" />
@@ -168,7 +172,12 @@ export function CreatedView({
       {children}
       {access === 'ready' ? (
         <p className="actions">
-          <Link href={equipmentHref} className="button">
+          {goesOn ? (
+            <Link href={diagnoseHref} className="button">
+              Start the diagnosis
+            </Link>
+          ) : null}
+          <Link href={equipmentHref} className={goesOn ? 'button secondary' : 'button'}>
             Add equipment details
           </Link>
           <Link href={doneHref} className="button secondary">

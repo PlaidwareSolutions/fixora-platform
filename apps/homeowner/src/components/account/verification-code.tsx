@@ -34,7 +34,7 @@ export function VerificationCode({
     attach ? provider.signIn(request) : session.signIn(request);
   const [code, setCode] = useState('');
   const [resent, setResent] = useState(false);
-  const confirm = useStep();
+  const confirm = useStep('code');
   const resend = useStep();
   const fieldId = `${idPrefix}-code`;
   const fields = useFormCheck({ [fieldId]: CODE_WORDS });

@@ -29,7 +29,14 @@ type Exhaustive<T, L extends readonly unknown[]> = [Exclude<T, L[number]>] exten
   ? true
   : false;
 
-const VIEW_ONLY = ['loading', 'empty', 'sign_in_unavailable', 'code_expired'] as const;
+const VIEW_ONLY = [
+  'loading',
+  'empty',
+  'sign_in_unavailable',
+  'code_expired',
+  'code_wrong',
+  'password_refused',
+] as const;
 const viewComplete: Exhaustive<ViewState, [...typeof CLIENT_STATES, ...typeof VIEW_ONLY]> = true;
 
 /** FIX-HO-005: why an upload failed (`upload_failed`). */

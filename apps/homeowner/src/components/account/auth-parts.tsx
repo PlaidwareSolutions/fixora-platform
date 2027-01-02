@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { type ReactNode, useState } from 'react';
 
 import { StateView, type ViewState } from '../state-view';
-import { stateOfSignInFailure } from '../../lib/sign-in-reasons';
+import { type SignInEntry, stateOfSignInFailure } from '../../lib/sign-in-reasons';
 import { ROUTES } from '../../lib/routes';
 
 /**
@@ -19,10 +19,10 @@ export interface StepFailure {
   readonly detail?: string;
 }
 
-export function failureOf(outcome: SignInOutcome): StepFailure | undefined {
+export function failureOf(outcome: SignInOutcome, entry?: SignInEntry): StepFailure | undefined {
   if (outcome.kind !== 'failed') return undefined;
   return {
-    state: stateOfSignInFailure(outcome.reason),
+    state: stateOfSignInFailure(outcome.reason, entry),
     reason: outcome.reason,
     ...(outcome.detail === undefined ? {} : { detail: outcome.detail }),
   };
@@ -67,8 +67,8 @@ export function PasswordProblem({
   );
 }
 
-/** One in-flight step with its failure; `run` never throws. */
-export function useStep() {
+/** One in-flight step with its failure; `run` never throws. `entry`: what the step asks for. */
+export function useStep(entry?: SignInEntry) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<StepFailure | undefined>(undefined);
   async function run(step: () => Promise<SignInOutcome>): Promise<SignInOutcome> {
@@ -76,7 +76,7 @@ export function useStep() {
     setFailure(undefined);
     const outcome = await step();
     setBusy(false);
-    setFailure(failureOf(outcome));
+    setFailure(failureOf(outcome, entry));
     return outcome;
   }
   return {

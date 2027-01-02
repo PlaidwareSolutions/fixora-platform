@@ -272,6 +272,7 @@ export function OnboardFlow() {
         onRecheck={access.recheck}
         equipmentHref={ROUTES.propertyOnboardEquipment(created.property_id)}
         doneHref={ROUTES.propertyOnboardDone(created.property_id)}
+        diagnoseHref={forDiagnosis ? ROUTES.diagnoseFor(created.property_id) : undefined}
       >
         {access.access.phase === 'error' ? (
           <StateView

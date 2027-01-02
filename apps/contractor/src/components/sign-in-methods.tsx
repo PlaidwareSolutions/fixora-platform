@@ -23,16 +23,20 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
   const [resent, setResent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ViewState | undefined>(undefined);
+  const [wrongCode, setWrongCode] = useState(false);
 
   async function run(request: SignInRequest): Promise<SignInOutcome> {
     setBusy(true);
     setFailure(undefined);
+    setWrongCode(false);
     reporter.report({ kind: 'funnel', name: 'sign_in_started', route: ROUTES.signIn });
     const outcome = await session.signIn(request);
     setBusy(false);
     if (outcome.kind === 'failed') {
       const state = stateOfSignInFailure(outcome.reason);
-      setFailure(state);
+      const typedCode = request.method === 'email_code' && request.step === 'confirm';
+      if (typedCode && outcome.reason === 'invalid') setWrongCode(true);
+      else setFailure(state);
       reporter.report({ kind: 'error', name: 'sign_in_failed', route: ROUTES.signIn, state });
     }
     if (outcome.kind === 'signed_in')
@@ -58,6 +62,7 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
     setCodeSent(false);
     setResent(false);
     setCode('');
+    setWrongCode(false);
     setFailure(undefined);
   };
 
@@ -89,6 +94,13 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
       {offers.has('email_code') ? (
         codeSent ? (
           <form onSubmit={submit(() => ({ method: 'email_code', step: 'confirm', code }))}>
+            {resent ? null : <p>We sent a code to {email}.</p>}
+            {wrongCode ? (
+              <p role="alert">
+                That code is not right. Type the code from our newest email to you, or ask for a new
+                one.
+              </p>
+            ) : null}
             <label htmlFor={`${idPrefix}-code`}>The code we emailed you</label>
             <input
               id={`${idPrefix}-code`}

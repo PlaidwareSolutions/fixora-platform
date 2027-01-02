@@ -160,6 +160,19 @@ export function StatusView({
       </LiveRegion>
       <Links caseId={caseId} step={data.step} />
       {view.polls ? (
+        <p data-testid="status-leave">
+          You can leave this page. Your problem stays under{' '}
+          <Link className="in-text" href={ROUTES.services}>
+            Open services
+          </Link>
+          . What Fixora may tell you, and where, is your choice:{' '}
+          <Link className="in-text" href={ROUTES.accountPreferences}>
+            Notification preferences
+          </Link>
+          .
+        </p>
+      ) : null}
+      {view.polls ? (
         <p className="actions">
           <button
             type="button"

@@ -17,7 +17,13 @@ import { StateView, type ViewState } from './state-view';
 import { usePasskeySupport } from '../lib/account/use-passkey-support';
 import { useServices } from '../lib/app-context';
 import { ROUTES } from '../lib/routes';
-import { stateOfSignInFailure } from '../lib/sign-in-reasons';
+import { type SignInEntry, stateOfSignInFailure } from '../lib/sign-in-reasons';
+
+/** What the person typed for a request, so that a refusal can name it. */
+function entryOf(request: SignInRequest): SignInEntry | undefined {
+  if (request.method === 'email_code') return request.step === 'confirm' ? 'code' : undefined;
+  return request.method === 'password' ? 'password' : undefined;
+}
 
 /**
  * The sign-in methods of the composed provider (FIX-HO-001 D9), shared by `/sign-in` and the in-place
@@ -52,9 +58,13 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
     const outcome = await session.signIn(request);
     setBusy(false);
     if (outcome.kind === 'failed') {
-      const state = stateOfSignInFailure(outcome.reason);
-      setFailure(state);
-      reporter.report({ kind: 'error', name: 'sign_in_failed', route: ROUTES.signIn, state });
+      setFailure(stateOfSignInFailure(outcome.reason, entryOf(request)));
+      reporter.report({
+        kind: 'error',
+        name: 'sign_in_failed',
+        route: ROUTES.signIn,
+        state: stateOfSignInFailure(outcome.reason),
+      });
     }
     if (outcome.kind === 'signed_in')
       reporter.report({ kind: 'funnel', name: 'sign_in_completed', route: ROUTES.signIn });
@@ -123,6 +133,7 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
             {...fields.form}
             onSubmit={submit(() => ({ method: 'email_code', step: 'confirm', code }))}
           >
+            {resent ? null : <p>We sent a code to {email}.</p>}
             <label htmlFor={`${idPrefix}-code`}>The code we emailed you</label>
             <input
               id={`${idPrefix}-code`}

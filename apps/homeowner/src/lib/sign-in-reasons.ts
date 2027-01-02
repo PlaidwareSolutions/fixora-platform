@@ -16,6 +16,14 @@ const STATE_OF_REASON: Readonly<Record<SignInFailureReason, ViewState>> = {
   weak_password: 'validation',
 };
 
-export function stateOfSignInFailure(reason: SignInFailureReason): ViewState {
-  return STATE_OF_REASON[reason];
+/** What the person had typed: a refused code or password is named, not "check what you entered". */
+export type SignInEntry = 'code' | 'password';
+
+const REFUSED: Readonly<Record<SignInEntry, ViewState>> = {
+  code: 'code_wrong',
+  password: 'password_refused',
+};
+
+export function stateOfSignInFailure(reason: SignInFailureReason, entry?: SignInEntry): ViewState {
+  return reason === 'invalid' && entry !== undefined ? REFUSED[entry] : STATE_OF_REASON[reason];
 }
