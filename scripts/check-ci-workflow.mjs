@@ -180,7 +180,7 @@ export const WORK_JOBS = Object.freeze({
     commands: Object.freeze([INSTALL_COMMAND, INTEGRATION_COMMAND]),
     services: Object.freeze(['postgres', 'redis']),
     media: true,
-    parts: '[rest, api-1, api-2]',
+    parts: '[rest, commerce, api]',
   }),
   browser: Object.freeze({
     commands: Object.freeze([INSTALL_COMMAND, 'pnpm e2e:install', E2E_COMMAND]),

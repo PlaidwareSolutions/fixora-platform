@@ -4,14 +4,16 @@
  * run as parallel parts on their own runners. The workflow passes the part through `CI_SUITE_PART`
  * (a fixed matrix value); everything else is decided here, from the repository and the change set.
  *
- *   node scripts/ci-suites.mjs integration   CI_SUITE_PART = rest | api-1 | api-2
+ *   node scripts/ci-suites.mjs integration   CI_SUITE_PART = rest | commerce | api
  *   node scripts/ci-suites.mjs e2e           CI_SUITE_PART = 1 | 2 | 3 | 4
  *   node scripts/ci-suites.mjs <suite> --plan   prints the commands, runs nothing
  *
- * Integration: `rest` runs every package's suites but `@fixora/api` (four packages at a time, each
- * in its own database, as before) and then the restore drill rehearsal; `api-1` and `api-2` each run
- * half of the API's files (Vitest `--shard`), each on its own runner with its own PostgreSQL and
- * Redis. Under the `affected` scope (`scripts/ci-prepare.mjs`: a pull request that changes only
+ * Integration: `rest` runs every package's suites but those of `@fixora/api` and
+ * `@fixora/domain-commerce` (four packages at a time, each in its own database, as before) and then
+ * the restore drill rehearsal; `commerce` and `api` run one of those two packages each. Every part
+ * has its own runner, PostgreSQL and Redis. Until 2027-01-02 Commerce ran in `rest` and the API in
+ * two halves: Commerce alone took 24 to 27 min of the 26 to 34 min of `rest`, and an API half took
+ * 10, so the same three runners now carry more even parts. Under the `affected` scope (`scripts/ci-prepare.mjs`: a pull request that changes only
  * documentation, domain packages or web apps) the parts run only the changed packages and the
  * packages that depend on them (Turborepo's graph); the restore drill, which reads only the
  * database package and the recovery scripts (both `full`-scope paths), runs only in the full scope.
@@ -45,8 +47,11 @@ import { fileURLToPath } from 'node:url';
 import { changedPaths, suiteScope } from './ci-prepare.mjs';
 
 export const API_PACKAGE = '@fixora/api';
+export const COMMERCE_PACKAGE = '@fixora/domain-commerce';
 export const INTEGRATION_CONCURRENCY = 4;
-export const INTEGRATION_PARTS = Object.freeze(['rest', 'api-1', 'api-2']);
+export const INTEGRATION_PARTS = Object.freeze(['rest', 'commerce', 'api']);
+/** The packages that have a part of their own; `rest` runs every other one. */
+export const OWN_PART_PACKAGES = Object.freeze({ commerce: COMMERCE_PACKAGE, api: API_PACKAGE });
 
 export const E2E_PACKAGE = '@fixora/e2e-tests';
 export const E2E_CONFIG = 'src/playwright.config.ts';
@@ -102,21 +107,26 @@ export function integrationPlan({ part, scope, affected, integrationPackages }) 
   const narrow = scope === 'affected';
   if (narrow && !(affected instanceof Set))
     throw new UsageError('affected scope without a package set');
-  const apiParts = INTEGRATION_PARTS.filter((name) => name.startsWith('api-')).length;
-  if (part.startsWith('api-')) {
-    if (narrow && !affected.has(API_PACKAGE)) return [];
-    const index = part.slice('api-'.length);
-    return [task(API_PACKAGE, 'test:integration', [`--shard=${index}/${String(apiParts)}`])];
+  const own = OWN_PART_PACKAGES[part];
+  if (own !== undefined) {
+    if (narrow && !affected.has(own)) return [];
+    return [turbo('run', 'test:integration', `--filter=${own}`)];
   }
+  const elsewhere = Object.values(OWN_PART_PACKAGES);
   const concurrency = `--concurrency=${String(INTEGRATION_CONCURRENCY)}`;
   if (!narrow) {
     return [
-      turbo('run', 'test:integration', concurrency, `--filter=!${API_PACKAGE}`),
+      turbo(
+        'run',
+        'test:integration',
+        concurrency,
+        ...elsewhere.map((name) => `--filter=!${name}`),
+      ),
       pnpm('test:integration:recovery'),
     ];
   }
   const packages = [...integrationPackages]
-    .filter((name) => name !== API_PACKAGE && affected.has(name))
+    .filter((name) => !elsewhere.includes(name) && affected.has(name))
     .sort();
   if (packages.length === 0) return [];
   return [
