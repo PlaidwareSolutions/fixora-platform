@@ -13,9 +13,9 @@
  * the restore drill rehearsal; `commerce` and `api` run one of those two packages each. Every part
  * has its own runner, PostgreSQL and Redis. Until 2027-01-02 Commerce ran in `rest` and the API in
  * two halves: Commerce alone took 24 to 27 min of the 26 to 34 min of `rest`, and an API half took
- * 10, so the same three runners now carry more even parts. Under the `affected` scope (`scripts/ci-prepare.mjs`: a pull request that changes only
- * documentation, domain packages or web apps) the parts run only the changed packages and the
- * packages that depend on them (Turborepo's graph); the restore drill, which reads only the
+ * 10, so the same three runners now carry more even parts. Under the `affected` scope
+ * (`scripts/ci-prepare.mjs`: a pull request that changes only documentation, domain packages or web
+ * apps) the parts run only the changed packages and the packages that depend on them (Turborepo's graph); the restore drill, which reads only the
  * database package and the recovery scripts (both `full`-scope paths), runs only in the full scope.
  * Every other scope runs everything: the scope fails toward the full gate.
  *

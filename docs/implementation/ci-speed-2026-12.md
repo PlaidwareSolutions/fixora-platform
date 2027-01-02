@@ -17,6 +17,8 @@ superseded runs on every ref). Run 46586539092 (2026-12-01, `main`, warm cache):
 
 ## 2. What changed
 
+The integration parts described in sections 2 to 4 were replaced on 2027-01-02: see section 7.
+
 | Change | Where |
 | --- | --- |
 | Browser suites in four parts, each on its own runner with its own PostgreSQL, API and web servers | `ci.yml` matrix, `scripts/ci-suites.mjs` |

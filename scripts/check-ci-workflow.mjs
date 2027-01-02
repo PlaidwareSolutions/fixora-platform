@@ -49,8 +49,8 @@ import { fileURLToPath } from 'node:url';
 export const WORKFLOW_PATH = '.github/workflows/ci.yml';
 
 /**
- * The integration step: one part of the suites (`scripts/ci-suites.mjs`: every package but the API
- * four at a time then the restore drill rehearsal, or half of the API's files). Since 2026-11 (CI run
+ * The integration step: one part of the suites (`scripts/ci-suites.mjs`: Commerce, the API,
+ * or every other package four at a time and then the restore drill rehearsal). Since 2026-11 (CI run
  * time) each package's suites run in their own database and, with
  * `FIXORA_INTEGRATION_REDIS_ISOLATION=1`, their own logical Redis database
  * (`@fixora/test-utils/integration`), so packages no longer share the schemas they drop; files still
