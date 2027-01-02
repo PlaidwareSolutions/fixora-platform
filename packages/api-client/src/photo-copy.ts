@@ -1,0 +1,69 @@
+import { photoParts, photoTypeOf } from './photo-parts.js';
+
+/**
+ * The copy of a chosen photo that may leave this device: the picture alone, without what the phone
+ * wrote beside it (place, time, device). A JPEG or PNG keeps its picture byte for byte; any other
+ * picture (HEIC, for one) is drawn again as JPEG or PNG. A file that is not a picture (a PDF, a video: G-HO-005-1) goes through as it is.
+ * Every app that sends a photo takes this one copy, before its size and type are declared.
+ */
+
+/** Browsers refuse a canvas over about 16 million points. */
+const LONGEST_SIDE = 4096;
+const QUALITY = 0.92;
+/** The brands of the HEIF family, in the first box of the file. */
+const HEIF = /^ftyp(hei[cxms]|hev[cxms]|mif[12]|msf1|avi[fs])$/;
+
+async function isPicture(file: Blob): Promise<boolean> {
+  if (file.type.toLowerCase().startsWith('image/')) return true;
+  const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  return photoTypeOf(head) !== undefined || HEIF.test(String.fromCharCode(...head.slice(4)));
+}
+
+/** A `File` stays one, with its name and time, so that the same choice is known again. */
+function wrap(parts: readonly BlobPart[], type: string, file: Blob): Blob {
+  return file instanceof File
+    ? new File([...parts], file.name, { type, lastModified: file.lastModified })
+    : new Blob([...parts], { type });
+}
+
+async function withoutDetails(file: Blob, as: Blob): Promise<Blob | undefined> {
+  const made = photoParts(new Uint8Array(await file.arrayBuffer()));
+  return made === undefined ? undefined : wrap(made.parts, made.type, as);
+}
+
+async function drawnAgain(file: Blob, type: string): Promise<Blob | undefined> {
+  const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  try {
+    const scale = Math.min(1, LONGEST_SIDE / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext('2d');
+    if (context === null) return undefined;
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const drawn = await new Promise<Blob | null>((resolve) => {
+      canvas.toBlob(resolve, type, QUALITY);
+    });
+    return drawn ?? undefined;
+  } finally {
+    bitmap.close();
+  }
+}
+
+/**
+ * `undefined` when the details cannot be taken out here: such a photo is never sent, and the person
+ * is told. `allowed` is the server's list of types.
+ */
+export async function photoCopy(file: Blob, allowed: readonly string[]): Promise<Blob | undefined> {
+  try {
+    if (!(await isPicture(file))) return file;
+    const clean = await withoutDetails(file, file);
+    if (clean !== undefined) return clean;
+    const type = ['image/jpeg', 'image/png'].find((known) => allowed.includes(known));
+    if (type === undefined) return undefined;
+    const drawn = await drawnAgain(file, type);
+    return drawn === undefined ? undefined : await withoutDetails(drawn, file);
+  } catch {
+    return undefined;
+  }
+}

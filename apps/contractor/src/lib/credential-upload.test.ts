@@ -87,6 +87,46 @@ describe('uploadEvidence: the request and the confirm go out for one person', ()
   });
 });
 
+describe('uploadEvidence: a photo of a document', () => {
+  const marker = (code: number, ...body: number[]) => [0xff, code, 0, body.length + 2, ...body];
+  const PICTURE = [
+    ...marker(0xc0, 8, 0, 20, 0, 40, 1, 1, 0x11, 0),
+    ...marker(0xda, 1, 1, 0, 0, 63, 0),
+    5,
+    0xff,
+    0xd9,
+  ];
+  const sending = async (file: Blob) => {
+    const w = await world(false);
+    const bodies: Blob[] = [];
+    const transport: Transport = (request) => {
+      bodies.push(request.body);
+      return Promise.resolve({ status: 200 });
+    };
+    const result = await uploadEvidence({ ...w.deps, transport }, CREDENTIAL, file);
+    return { result, bodies, sent: w.sent };
+  };
+
+  it('goes out without what the phone wrote beside the picture', async () => {
+    const note = marker(0xe1, ...new TextEncoder().encode('Exif PLACE'));
+    const photo = new Blob([Uint8Array.from([0xff, 0xd8, ...note, ...PICTURE])], {
+      type: 'image/jpeg',
+    });
+    const { result, bodies } = await sending(photo);
+    expect(result).toEqual({ kind: 'received' });
+    expect(new Uint8Array((await bodies[0]?.arrayBuffer()) ?? new ArrayBuffer(0))).toEqual(
+      Uint8Array.from([0xff, 0xd8, ...PICTURE]),
+    );
+  });
+
+  it('is not sent at all when that cannot be taken out; a PDF goes as it is', async () => {
+    const odd = await sending(new Blob(['not a picture'], { type: 'image/heic' }));
+    expect(odd).toEqual({ result: { kind: 'not_clean' }, bodies: [], sent: [] });
+    const pdf = new Blob(['%PDF-1.4'], { type: 'application/pdf' });
+    expect((await sending(pdf)).bodies).toEqual([pdf]);
+  });
+});
+
 /** A server that behaves like the Supply evidence commands: a key is answered once and then replayed. */
 async function server(script: {
   /** The answer of the n-th confirm that the server carried out is lost or unreadable. */
