@@ -43,6 +43,7 @@ import {
   serviceIdentityFrom,
   singleFlight,
   createLogExporter,
+  type Telemetry,
   createTelemetry,
 } from '@fixora/platform-observability';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
@@ -203,6 +204,8 @@ export interface ApiBootstrapOptions {
   readonly signal: AbortSignal;
   /** The log destination; standard output by default. */
   readonly sink?: LogSink;
+  /** Called once with the process's telemetry; `main.ts` gives its error reporter to the last-resort handler. */
+  readonly onTelemetry?: (telemetry: Telemetry) => void;
   /** Called once the server is bound, with the address (a smoke test's hook on `PORT=0`). */
   readonly onListening?: (address: ListeningAddress) => void;
   /** Creates the database handle; `createDatabase` by default (a test injects a fake, FIX-DEP-007 D4). */
@@ -260,14 +263,6 @@ function aborted(signal: AbortSignal): Promise<void> {
   });
 }
 
-/** The stable, value-free facts of a start-up failure's cause (a driver code such as `ECONNREFUSED`), when it has one. */
-function causeCode(error: unknown): string | undefined {
-  const cause: unknown = error instanceof Error ? error.cause : undefined;
-  if (!(cause instanceof Error)) return undefined;
-  const code: unknown = (cause as { code?: unknown }).code;
-  return typeof code === 'string' ? code : cause.name;
-}
-
 /**
  * The `fixora-api` process (FIX-API-001, decisions D1, D5 and D6): load and validate the
  * configuration (runtime, database, api), create the logger, the database handle (asserting the
@@ -280,7 +275,7 @@ function causeCode(error: unknown): string | undefined {
  * only with label reading, the one feature that binds a bucket, FIX-DIAG-013); listen until the signal aborts; then stop accepting, give in-flight requests the
  * request deadline, close the remaining connections and the database. A configuration error throws
  * before anything is opened; a stop signal during start-up ends the process without listening; a
- * start-up failure is logged as one, with its cause's code and never a value. Nothing here reads a
+ * start-up failure is logged as one, with our own code and never a value. Nothing here reads a
  * secret except the database adapter that needs it. Since FIX-RISK-002 (D7) the declared code
  * policies pass through `createDeclaredPolicies` right after the configuration, so an invalid
  * entry also throws before anything is opened.
@@ -409,6 +404,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     let draining = false;
     // FIX-OBS-002: the Day-1 sink is the log at debug until the owner selects a vendor
     const telemetry = createTelemetry({ identity, exporter: createLogExporter(logger) });
+    options.onTelemetry?.(telemetry);
     // FIX-ID-002 D4, D5: the Customer & Identity application and the actor step over its facade;
     // no test-only system-actor override (D10)
     // FIX-ID-004 D7: the identity commands append through the same one outbox (FIX-HOME-004 H-2)
@@ -1103,11 +1099,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     }
   } catch (error) {
     if (!started) {
-      const code = causeCode(error);
-      logger.error('fixora-api failed to start', {
-        ...describeError(error),
-        ...(code === undefined ? {} : { cause_code: code }),
-      });
+      // the driver's code and the place are in the line of `uncaught.ts`, from closed lists
+      logger.error('fixora-api failed to start', describeError(error));
     }
     throw error;
   } finally {

@@ -225,6 +225,15 @@ or product policy, and nothing cut is silently dropped.
   `onSinkError` hook, and a hook that throws is contained as well.
 - The stdout sink writes best effort; nothing is buffered or retried here.
 
+## An error nobody caught
+
+`installUncaughtHandler({ service, source })` of `@fixora/platform-observability/uncaught` is the first
+import of every backend `main.ts` (through its own `uncaught.ts`). It writes one safe line, tells the
+error reporter and ends the process with code 1, at once: see
+`docs/implementation/uncaught-error-output-plan.md`. To find the cause, take `positions` and
+`service_version` of the line: the file and line of the built code of that commit. Never add a listener
+for `uncaughtException` or `unhandledRejection` elsewhere.
+
 ## Readiness (FIX-OBS-001)
 
 `evaluateReadiness(checks, { timeoutMs })` runs a deployable's readiness checks concurrently under one

@@ -2369,6 +2369,10 @@
       "why": "Names an environment; refuses nobody.",
       "code": [
         {
+          "file": "platform/observability/src/uncaught.ts",
+          "text": "const ENVIRONMENTS: readonly string[] = ['development', 'staging', 'production'];"
+        },
+        {
           "file": "platform/events/src/actors.ts",
           "text": "\"The Engagement delivery drill of FIX-VS-010 (plan section 12, ADR-0012 R4): the in-app channel's part when a named administrator makes one waiting in-app notice of the one named test customer fail in Development or Staging. The actor of the send and of the failed answer it records; the administrator has an audit row of their own in the same transaction. It is never on in Production and calls no provider.\","
         },
