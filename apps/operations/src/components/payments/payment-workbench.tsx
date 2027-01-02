@@ -15,6 +15,8 @@ import { NotTakenActions } from './not-taken-actions';
 import { missingPayoutItem } from '../../lib/payments/charge-check';
 import {
   COMMAND_LABEL,
+  HOLD_ENDED,
+  HOLD_ENDED_NEXT,
   PAYMENT_STATE,
   PAYOUT_STATE,
   disputeText,
@@ -134,7 +136,9 @@ function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
       <h2 id="payment-title">The payment</h2>
       <dl>
         <dt>State</dt>
-        <dd data-testid="payment-state">{PAYMENT_STATE[stateOf(payment)]}</dd>
+        <dd data-testid="payment-state">
+          {payment.hold_ended === true ? HOLD_ENDED : PAYMENT_STATE[stateOf(payment)]}
+        </dd>
         <dt>Last changed</dt>
         <dd>{when(payment.state_changed_at)}</dd>
         <dt>Work order</dt>
@@ -426,7 +430,8 @@ export function PaymentBody({
             settle it now. Tell the commerce lead.
           </p>
         ) : null}
-        {offered === 0 && !isBeyondReading(payment) ? (
+        {payment.hold_ended === true ? <p data-testid="hold-ended">{HOLD_ENDED_NEXT}</p> : null}
+        {offered === 0 && payment.hold_ended !== true && !isBeyondReading(payment) ? (
           <p data-testid="no-action">There is nothing to do on this payment now.</p>
         ) : null}
         {shown < offered ? (

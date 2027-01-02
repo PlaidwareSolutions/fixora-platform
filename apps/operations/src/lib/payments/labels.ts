@@ -27,6 +27,11 @@ export const PAYMENT_STATE: Readonly<Record<PaymentState, string>> = Object.free
   VOIDED: 'The hold was freed, nothing was charged',
 });
 
+/** `AUTHORIZED`, while the card provider keeps the hold no longer (`hold_ended`; G-COM-006-1). */
+export const HOLD_ENDED = 'The hold on the card has ended, not charged';
+export const HOLD_ENDED_NEXT =
+  'The card provider keeps nothing on the card any more, so the card cannot be charged here. If the job goes on, the customer’s payment page asks for a new hold.';
+
 /** `RELEASED` is sent, never "paid": only the provider's report makes it so (D-6). */
 export const PAYOUT_STATE: Readonly<Record<PayoutState, string>> = Object.freeze({
   NOT_ELIGIBLE: 'Not ready to be sent',
@@ -255,6 +260,15 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
   PAY_WAITS_REFUND_UNCLEAR: kind(
     'The company’s pay waits because it is not certain whether a refund was paid',
     'A refund of this payment was sent, and Fixora cannot tell for certain whether the customer got the money: the outcome is unclear, or it was tried more than once. First press “Check with the provider” at that refund on this page. If the page then asks somebody to confirm what the provider shows, do that. If this item still cannot be closed afterwards, tell the commerce lead: it stays while the refund holds the pay. Fixora does not close it by itself: once the reason is gone, a person closes it. Never pay the company outside Fixora because of it: it could be paid twice.',
+  ),
+  // G-COM-006-1; this wording waits for approval
+  HOLD_ENDS_SOON: kind(
+    'The hold on the customer’s card ends soon',
+    'No charge of the card is recorded yet, and the card provider keeps the hold for about one more day, or less. If the provider did not answer lately, the hold may have ended already. Find out how the job stands. If a charge was already asked for, do not ask for another one: follow the item about that charge first, and this payment’s page offers the customer no new hold until it is settled. If none was asked for and the work is completed, charge the card now, on this payment’s page: Fixora never does that by itself. If the job takes longer, the hold runs out, and nothing can be charged on it any more. Fixora does not hold the amount again by itself. Tell the customer that their payment page will then ask for a new hold. Never ask for a card number. Then close this item. Fixora tells you once more when the hold has run out.',
+  ),
+  HOLD_LAPSED: kind(
+    'The hold on the customer’s card has ended, and nothing was charged',
+    'The card provider keeps no amount on the card any more, so this payment cannot be charged as it is. If a charge was already asked for, follow the item about that charge first: until it is settled, the customer’s payment page asks for no new hold. If none was asked for and the job goes on, the customer’s payment page asks for a new hold. Tell the customer to look there, and never ask for a card number. If the work is done already, tell the commerce lead: Fixora does not charge the customer again by itself, and what happens then is not decided. Close this item when the customer knows, or when the commerce lead has it.',
   ),
   // G-COM-002-20 part 3; this wording waits for approval
   UNMATCHED_PAYOUT: kind(

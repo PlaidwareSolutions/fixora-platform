@@ -51,8 +51,8 @@ The three erasure runbooks (account, diagnosis media, home waitlist) were not in
 | G-PROD-006-1 | The audited staff script (`scripts/staff/staff-call.mjs`) has no Production target, so the staff-driven repairs the runbooks name have no Production path yet | messaging, worker backlog |
 | G-PROD-006-2 | **Built** (`docs/implementation/G-PROD-006-2-plan.md`). A consumer that used up its attempts gets the event again through `requestEventRedelivery` (G-PLAT-EVT-REDELIVER-1, #555). An event the dispatcher parked before publishing is started again through `restartParkedEvent`, with the same right (owner decision of 2026-12-25) | worker backlog |
 | G-PROD-006-3 | **Closed by G-ENG-005-3 (#561).** `fixora-worker` samples `engagement.notification.failed_final` and `.needs_person`, by channel. No alert uses them yet (OD-W11-22) | messaging |
-| G-PROD-006-4 | **Built** (section 3.1). Before it, the authentication provider adapter wrote no log line of its own and no authentication metric existed | authentication |
-| G-PROD-006-5 | **Open** (found 2026-12-31, section 9). Monitoring of incoming payment reports. Needed before live money. Detail with the engineering lead | payment |
+| G-PROD-006-4 | **Built for Fixora's own servers** (section 3.1); the signal from the browser is under way (`docs/implementation/G-PROD-006-4-plan.md`). Before it, the authentication provider adapter wrote no log line of its own and no authentication metric existed | authentication |
+| G-PROD-006-5 | **Built for test money in #1357, still blocks real payments** (`docs/implementation/G-PROD-006-5-plan.md`). Monitoring of incoming payment reports: staff see a record when an expected one is missing, and when a correctly signed one is refused. Still open: it messages nobody, and the wait of 60 minutes is a demo value (OD-W11-22) | payment |
 
 ### 3.1 G-PROD-006-4 built (2026-12-25)
 
@@ -165,7 +165,8 @@ command and label it names was looked up in the code. Three things were wrong or
 | Reports that Fixora refuses (a wrong webhook secret, another API version) had no steps in the guide | `platform/payments-stripe/src/verifier.ts`, `platform/webhooks/src/errors.ts`; the resend limits of `payment-webhook-resend.md` |
 | One label was quoted in words the page no longer uses | `apps/operations/src/lib/payments/labels.ts` |
 
-**Found, not built here:** G-PROD-006-5, monitoring of incoming payment reports. Detail with the engineering lead.
+**Found, not built here:** G-PROD-006-5, monitoring of incoming payment reports. Built for test money in #1357, still
+blocks real payments. The guide now names its two records, and no longer says that every `commerce-check-...` record is a check that failed.
 
 **What is left for DONE:** the names of the people on call (FD-15, OD-W11-09) and the Production rollback of
 FIX-DEP-008. The outline's rule stands: every prefixed dependency is met before DONE. **FIX-PROD-006 stays

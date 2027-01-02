@@ -1,5 +1,5 @@
 {
-  "version": 56,
+  "version": 58,
   "entries": [
     {
       "key": "anonymous",
@@ -1144,6 +1144,22 @@
       "owner": "engagement",
       "since": 56,
       "description": "The Engagement consumer of PAYEE_SETUP_REQUESTED (FIX-CON-013 Part 3; FIX-ENG-004 plan section 4, ADR-0012 R4): creates and queues one PAYEE_SETUP_REQUESTED in-app notice for each current administrator of the company, as Customer & Identity names them, only when that person can read in-app notices; writes only engagement rows, its audit rows and the outbox events of the commands it runs."
+    },
+    {
+      "key": "engagement.delivery-drill",
+      "actor_id": "b9866191-dff0-4da7-895b-9aa3858df5f8",
+      "kind": "automation",
+      "owner": "FIX-VS-010",
+      "since": 57,
+      "description": "The Engagement delivery drill of FIX-VS-010 (plan section 12, ADR-0012 R4): the in-app channel's part when a named administrator makes one waiting in-app notice of the one named test customer fail in Development or Staging. The actor of the send and of the failed answer it records; the administrator has an audit row of their own in the same transaction. It is never on in Production and calls no provider."
+    },
+    {
+      "key": "operations.manual-action-settlement",
+      "actor_id": "21f61a7b-6c15-42d1-afec-0a26b2d00887",
+      "kind": "automation",
+      "owner": "operations",
+      "since": 58,
+      "description": "The Operations job that settles a manual action whose answer never came (G-OPS-003-3, ADR-0012 R4): asks the owning domain whether the operation was carried out, records the finish the answer proves with its event, and tells staff once when no answer can be had. The actor of those audit rows, of the event and of a case it opens. It never carries an action out."
     }
   ]
 }

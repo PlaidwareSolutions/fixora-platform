@@ -41,6 +41,7 @@ describe('the api configuration section', () => {
       'SERVICE_EVIDENCE_ALLOWED_CONTENT_TYPES',
       'SERVICE_EVIDENCE_MAX_SIZE_BYTES',
       'TECHNICIAN_CUSTOMER_DISCLOSURE',
+      'ENGAGEMENT_DELIVERY_DRILL_RECIPIENT',
       'API_LOG_LEVEL',
     ]);
     for (const key of [
@@ -86,7 +87,8 @@ describe('the api configuration section', () => {
         !key.startsWith('DIAGNOSIS_MEDIA_') &&
         !key.startsWith('SUPPLY_EVIDENCE_') &&
         !key.startsWith('SERVICE_EVIDENCE_') &&
-        key !== 'TECHNICIAN_CUSTOMER_DISCLOSURE'
+        key !== 'TECHNICIAN_CUSTOMER_DISCLOSURE' &&
+        key !== 'ENGAGEMENT_DELIVERY_DRILL_RECIPIENT'
       )
         expect(field.spec.owner).toBe('FIX-API-001');
     }

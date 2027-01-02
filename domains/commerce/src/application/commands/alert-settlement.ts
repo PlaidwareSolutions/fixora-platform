@@ -76,6 +76,8 @@ export const ONE_PERSON_KINDS: ReadonlySet<string> = new Set([
   'PAY_WAITS_DISPUTE_UNSETTLED',
   'PAY_WAITS_REFUND_PAID',
   'PAY_WAITS_REFUND_UNCLEAR',
+  'HOLD_ENDS_SOON',
+  'HOLD_LAPSED',
 ] as const satisfies readonly ReconciliationKind[]);
 
 const PAYOUT_KINDS: ReadonlySet<string> = new Set([
@@ -201,7 +203,8 @@ export async function twoNeededFor(
     makesHold(request) &&
     // whatever it was opened for: an item keeps the kind it was opened with
     request.reconciliationItemId === item.id &&
-    request.resolution === 'APPLIED' &&
+    // decided in whatever way: also a request that the provider refused says nothing about the other hold
+    request.resolution !== null &&
     (await isOtherHoldNamed(runtime, tx, payment, request))
   ) {
     return 'HOLD_SAID_OTHERWISE';

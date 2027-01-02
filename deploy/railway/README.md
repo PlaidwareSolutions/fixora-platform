@@ -208,6 +208,14 @@ tell testers not to enter a real address before the switch goes on.
 `fixora-api` refuses to start with it in Production, and the rules refuse it there, until counsel's
 answer is recorded.
 
+### The delivery failure drill (FIX-VS-010, plan section 12)
+
+`ENGAGEMENT_DELIVERY_DRILL_RECIPIENT` of `fixora-api` is **set in no manifest**, which is off: the route
+`failNotificationForDrill` answers "not found". Its value is the user id of one made-up customer, and an
+administrator can then make one waiting in-app message to that customer fail. The owner sets it for a run on
+Staging and empties it afterwards. It is one of three refusals in Production: `fixora-api` does not start with it,
+the command refuses every environment but Development and Staging whatever the setting says, and the rules refuse it.
+
 ### The AI provider of the AI worker (FIX-DIAG-007 Part 2, ADR-0016)
 
 `fixora-ai-worker` selects its AI provider with `DIAGNOSIS_AI_PROVIDER`, **`none` in both manifests**

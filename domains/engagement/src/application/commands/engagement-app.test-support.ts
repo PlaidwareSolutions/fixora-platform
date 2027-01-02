@@ -94,7 +94,12 @@ export function newWorld(
     /** FIX-ENG-007 Part B: the unsubscribe links, the opt-out port, the email channel, address and switch-on. */
     readonly extra?: Pick<
       EngagementApplicationDeps,
-      'unsubscribeLinks' | 'marketingOptOut' | 'emailChannel' | 'deliveryAddress' | 'emailSwitchOn'
+      | 'unsubscribeLinks'
+      | 'marketingOptOut'
+      | 'emailChannel'
+      | 'deliveryAddress'
+      | 'emailSwitchOn'
+      | 'deliveryDrill'
     >;
   } = {},
 ): World {

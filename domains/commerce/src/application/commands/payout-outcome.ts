@@ -11,8 +11,13 @@ import {
   readPaymentCallStanding,
 } from '@fixora/platform-payments';
 
-import type { Payout, PayoutReleaseIntent } from '../../domain/aggregates/model.js';
+import type {
+  Payout,
+  PayoutReleaseIntent,
+  ReconciliationItem,
+} from '../../domain/aggregates/model.js';
 import { RECONCILE_PAYMENTS_ACTOR } from './actors.js';
+import { type AlertMeaning, type ItemRequest, twoNeededFor } from './alert-settlement.js';
 import { openItemForRelease } from './payout-advance.js';
 import { contestOf } from './payout-claims.js';
 import type { PayoutRuntime } from './payout-commands.js';
@@ -140,6 +145,24 @@ export async function isPayoutContested(
   if (!contested && !several) return false;
   if (moved && (await paymentConfirmed(runtime, tx, request))) return false;
   return !(await isSettledSince(runtime, tx, request, namedLast));
+}
+
+/**
+ * Why two people have to end this item of a payment, or `null` when one person closes it. The one rule for the
+ * commands that close it and for the page that offers one way or the other (`alert-view.ts`).
+ */
+export async function twoNeededToClose(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  item: ReconciliationItem,
+  about: ItemRequest,
+): Promise<AlertMeaning | null> {
+  const meaning = await twoNeededFor(runtime, tx, item, about);
+  if (meaning !== null) return meaning;
+  const { payout, release } = about;
+  if (payout === undefined || release === undefined) return null;
+  // G-COM-005-56: whatever the alert says, more payouts or more requests are named than fit together
+  return (await isPayoutContested(runtime, tx, payout, release)) ? 'PAYOUT_SAID_OTHERWISE' : null;
 }
 
 /**

@@ -265,6 +265,7 @@ Audit payloads summarize change without copying unnecessary sensitive content.
 - `RetryFailedPayout`
 - `SubscriptionRenewalProjection`
 - `ComparePayouts` (amendment 2026-12-30, a payout that the provider never reported)
+- `WatchCardHolds` (amendment 2026-12-31, a card hold that ends before it is charged)
 
 Jobs MUST define idempotency, retryability, timeout, backoff, terminal failure handling and Ops escalation.
 
@@ -1025,7 +1026,7 @@ PARTIALLY_REFUNDED -> CAPTURED
 - **Section 15.** `payment.reconcile.read-result` and `payment.reconcile.confirm` name it too.
 - **Section 16.** One new column, `platform.payment_closed_call_reads.hold_shown`, only on reads of a request for a hold. "Made" is never kept as the finding `SUCCEEDED`, which for a hold means "charged".
 - **Two holds were named for one such request (G-COM-005-48).** For a first hold one person looks at every hold of the homeowner, and another one confirms that nothing was taken, never before 23 hours after the request; the same when only one was named and a hold was also reported that names no request of Fixora. For a new hold in place of an earlier one, and for a first hold once one of them was said to be charged, each is asked about by its own reference, one at a time, and two people settle each: gone, or charged and then recorded. One that stands settles nothing, also with exactly the asked amount: staff cancel it at the provider first. Once every one is settled, the payment of a first hold ends and a new card can be entered; an earlier hold stays.
-- **The lost answer to such a request was found later (G-COM-005-51).** What a look or a report shows is about one hold. While more than one is named, one person cannot confirm it, and the same two ways serve the request. An answer of the call's own is applied all the same, and its item stays open: it stops a new card, also after a decline, until two people closed it. A report without an amount names a hold as any other. When a charge or a hold is recorded, a person keeps an item about another hold of the payment that is said to be charged.
+- **The lost answer to such a request was found later (G-COM-005-51).** What a look or a report shows is about one hold. While more than one is named, one person cannot confirm it, and the same two ways serve the request. An answer of the call's own is applied all the same, and its item stays open: it stops a new card, also after a decline or a refusal, until two people closed it; and while the payment itself waits for the look at every hold, only that look ends the item. A report without an amount names a hold as any other. When a charge or a hold is recorded, a person keeps an item about another hold of the payment that is said to be charged.
 - **Not decided:** what follows when a request stays "pending" at the provider for good. The same owner's question as for a refund.
 
 # Amendment 2026-12-30: Fixora's fee after a refund, as the provider shows it (G-COM-005-41; sections 8 and 16)
@@ -1451,3 +1452,17 @@ A report can link a payout at the provider to one payout of Fixora while that pa
 - **After a payout was released or paid,** an alert about its request that one person could close before needs two while more than one payout is known for the request. A new report or answer opens it again.
 - **The regular check** opens an alert for a request that waits and has none.
 - The rules in full: PN-1 to PN-9 of `docs/implementation/FIX-COM-005-plan.md`.
+
+# Amendment 2026-12-31: a card hold that ends before it is charged (G-COM-006-1; sections 7, 8, 9 and 16)
+
+**Status: in force for test money only, once its pull request is merged; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** No state, arrow, event or permission is new.
+
+- **The check.** `WatchCardHolds`, a job of the worker, looks once a day at every card hold that stands and is not charged yet, and again when its end or the notice of it is due. The provider's own record says until when it keeps the hold. A hold that is being freed, that was charged, or that a new one took the place of, is not looked at. The daily look goes on until the payment moves or staff were told that the hold ended.
+- **Staff are told twice, each once for a hold:** `HOLD_ENDS_SOON` 24 hours before the end (at once when it is learned later), and `HOLD_LAPSED` once the provider's record shows that the hold ended, or still names an end that has passed. The 24 hours are a placeholder and an open question to the owners. One person closes either one. An open one stops no charge, refund, payout or closing.
+- **When the provider shows a charge that Fixora never asked for,** staff get one item, `PROVIDER_ANSWER_CONFLICT`, about the request that made the hold. The payment then counts as said to be charged: no charge and no new hold is asked for, and nobody is told that the hold ended, until two people settled it at the provider. When a charge of the same hold was asked for and its outcome is not proven, that request's own check settles it, and no second item is opened.
+- **When the provider names no end,** staff are told by the shortest time it documents for a payment made online, four days and 18 hours. That time never says that a hold ended.
+- **When it cannot look.** A hold that was not shown for two days: the worker's list of failed jobs says so (`commerce-check-card-holds`).
+- **The provider's time takes the place of the seven days** wherever Commerce asks whether a hold is over. The seven days stay where no such time is known; they let a new hold be asked for, and never say that the earlier one ended, so the homeowner is told then that both may show. One place needs both to have passed: closing the last alert of a charge that was never sent, which lets a card be entered again without a question to the provider. Two holds must not stand at once.
+- **Section 8.** `GetPayment`, for the homeowner and for staff, has the optional `hold_ended`, only when the provider's record or the end that it named says that a hold that was not charged is over. Operations offers no charge then. The homeowner's page then no longer says that money is reserved.
+- **What stays open.** What follows a hold that ended (G-COM-006-1). Fixora holds nothing again by itself.
+- **Section 16.** New: `commerce.hold_looks`, what the provider showed of a hold, and what staff were told. CONFIDENTIAL, never changed or deleted.

@@ -272,6 +272,17 @@ describe('the other answers', () => {
       holdStands: true,
     });
     invalid(() => readStatusAnswer({ found: false, holdStands: true, heldAmount: '5.00' }));
+    // G-COM-006-1: and until when it is kept
+    const holdEndsAt = new Date('2026-12-31T10:00:00Z');
+    expect(readStatusAnswer({ found: false, holdStands: true, holdEndsAt })).toEqual({
+      found: false,
+      holdStands: true,
+      holdEndsAt,
+    });
+    expect(readStatusAnswer({ found: false, holdEndsAt })).toEqual({ found: false });
+    invalid(() =>
+      readStatusAnswer({ found: false, holdStands: true, holdEndsAt: new Date(Number.NaN) }),
+    );
     expect(
       readStatusAnswer({
         found: true,

@@ -140,6 +140,7 @@ import {
 } from './composition/service-execution.js';
 import {
   composeEngagementApplication,
+  deliveryDrillFrom,
   createEngagementContactFactsAdapter,
 } from './composition/engagement.js';
 import { composeEcosystem } from './composition/ecosystem.js';
@@ -149,6 +150,7 @@ import {
   engagementUnsubscribeSection,
 } from './composition/engagement-unsubscribe.js';
 import { composePayments, paymentsSection } from './composition/payments.js';
+import { createBrowserSignInReports } from './composition/browser-sign-in-reports.js';
 import { watchRefusedReports } from './composition/refused-reports.js';
 import { watchProviderReads } from './composition/provider-read-alert.js';
 import {
@@ -318,6 +320,12 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
   // refused here, before anything opens, in production or without its secret
   const scriptedPartner = scriptedPartnerSwitchFrom(
     config.integrationScriptedPartner,
+    config.runtime.APP_ENV,
+  );
+  // FIX-VS-010 plan section 12: the delivery failure drill; off unless its one test customer is named,
+  // and refused here, before anything opens, in any environment but Development and Staging
+  const deliveryDrill = deliveryDrillFrom(
+    config.api.ENGAGEMENT_DELIVERY_DRILL_RECIPIENT,
     config.runtime.APP_ENV,
   );
   // FIX-VS-002 Part 2: the private object store of this environment, only when all five storage keys
@@ -715,6 +723,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       contactFacts: createEngagementContactFactsAdapter(identityFacade),
       // FIX-ENG-007 D-10: the keyring that verifies an unsubscribe link; absent, every link is refused
       ...(unsubscribeLinks === undefined ? {} : { unsubscribeLinks }),
+      ...(deliveryDrill === undefined ? {} : { deliveryDrill }),
     });
     // FIX-ECO-002 (plan D-9, D-10, D-17): the Ecosystem staff application on the request pool. The
     // credential variables are read by name only from the process environment's INTEGRATION_SECRET_*
@@ -855,6 +864,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             catalog: flagCatalog,
             staffGrants: customerIdentity.application.staffGrants,
           }),
+          // G-PROD-006-4: what the apps report about failed browser sign-ins, at a bounded cost
+          browserSignIn: { take: createBrowserSignInReports({ database, logger, telemetry }) },
           // FIX-MGMT-008 Part 2 (ADR-0024): the business settings and the public support contact
           businessSettings: composeBusinessSettingRoutes({
             database,

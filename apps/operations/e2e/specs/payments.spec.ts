@@ -1711,7 +1711,7 @@ test('the keyboard alone charges a payment: every control is reached, with a vis
   noViolations(ps);
 });
 
-test('a dispute that matches no payment: the page and the confirmation warn, and the payout can still be sent', async ({
+test('a dispute that matches no payment: the page and the confirmation say so, and the buttons stay for everybody', async ({
   page,
 }) => {
   const ps = new PaymentStub();
@@ -1769,6 +1769,7 @@ test('a dispute that matches no payment: the page and the confirmation warn, and
   await axe(page);
   await tabTo(step.getByRole('button', { name: /^Confirm: / }));
   await page.keyboard.press('Enter');
+  // the item was closed meanwhile; while it is open the server refuses (UNMATCHED_DISPUTE_OPEN)
   await expect(done(page)).toBeVisible();
   expect(ps.requestsTo(/\/release$/)).toHaveLength(1);
   noViolations(ps);

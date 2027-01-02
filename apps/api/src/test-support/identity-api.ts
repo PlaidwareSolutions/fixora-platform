@@ -179,6 +179,7 @@ import {
   composeServiceApplication,
 } from '@fixora/domain-service-execution/application';
 import type {
+  DeliveryDrillSettings,
   EngagementApplication,
   UnsubscribeLinks,
 } from '@fixora/domain-engagement/application';
@@ -717,6 +718,8 @@ export interface StartIdentityApiOptions {
    * is refused alike.
    */
   readonly engagementUnsubscribeLinks?: UnsubscribeLinks;
+  /** FIX-VS-010 plan section 12: the drill's one test customer; absent, as deployed, it is off. */
+  readonly engagementDeliveryDrill?: DeliveryDrillSettings;
   /**
    * FIX-PROD-004: the file store of the Diagnosis and Supply routes, for a drill over the real
    * adapter; the in-memory one when absent.
@@ -1321,6 +1324,9 @@ export async function startIdentityApi(
     ...(options.engagementUnsubscribeLinks === undefined
       ? {}
       : { unsubscribeLinks: options.engagementUnsubscribeLinks }),
+    ...(options.engagementDeliveryDrill === undefined
+      ? {}
+      : { deliveryDrill: options.engagementDeliveryDrill }),
     contactFacts: {
       contactFacts(request) {
         contactReads += 1;
@@ -1447,6 +1453,7 @@ export async function startIdentityApi(
           catalog: composeFlagCatalog(options.flagDefinitions ?? []),
           staffGrants: application.staffGrants,
         }),
+        browserSignIn: { take: () => undefined },
         // FIX-MGMT-008 Part 2: the business settings, in the suite's environment
         businessSettings: composeBusinessSettingRoutes({
           database: faults,

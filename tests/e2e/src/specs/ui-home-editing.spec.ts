@@ -161,6 +161,61 @@ for (const form of ['address', 'numbers'] as const) {
   });
 }
 
+test('a number saved later is said by the heading that takes the focus, also when the form is gone', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  const owner = await signInAs('homeowner');
+  const householdId = await createHouseholdFor(owner);
+  const propertyId = await createPropertyFor(owner, householdId);
+  const item = await furnace(owner, propertyId);
+  await page.goto(`/property/equipment/${item}?property=${propertyId}`);
+  const form = page.getByTestId('identify-equipment');
+  const said = page.getByTestId('just-saved');
+  const back = page.getByRole('link', { name: 'Back to the equipment list' });
+  // one that fails says nothing of a success
+  const url = /\/equipment\/[^/]+\/identification$/;
+  await page.route(url, (route) => route.abort('failed'));
+  await form.getByLabel('Model number').fill('FX-99');
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(form.locator('section.state')).toBeVisible();
+  await expect(said).toHaveCount(0);
+  await page.unroute(url);
+  // with Enter in the field: the focus is there until it is saved
+  await form.getByLabel('Model number').press('Enter');
+  await expect(said).toHaveText('Model number saved');
+  await expect(said).toBeFocused();
+  await checkAccessibility();
+  // the last one: the form goes away, and the focus stays
+  await form.getByLabel('Serial number').fill('SN-1');
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(said).toHaveText('Serial number saved');
+  await expect(form).toHaveCount(0);
+  await expect(said).toBeFocused();
+
+  // both at once, and somebody who has gone on meanwhile is not called back
+  const second = await createPropertyFor(owner, householdId);
+  const other = await furnace(owner, second);
+  await page.goto(`/property/equipment/${other}?property=${second}`);
+  let release = (): void => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(url, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await form.getByLabel('Model number').fill('FX-1');
+  await form.getByLabel('Serial number').fill('SN-2');
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+  await back.focus();
+  release();
+  await expect(said).toHaveText('Model number and serial number saved');
+  await expect(form).toHaveCount(0);
+  await expect(back).toBeFocused();
+});
+
 test('an item without a number: refused as out of date it can be saved again only with the new version', async ({
   page,
   signInAs,

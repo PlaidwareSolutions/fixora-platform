@@ -4,11 +4,15 @@ import { PROVIDER_OUTCOME_UNKNOWN } from '@fixora/platform-adapters';
 import type { Database, Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { runWithContext } from '@fixora/platform-observability';
+import { readPaymentWebhook } from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
+  paymentWebhookData,
+  recordTestWebhookReceipt,
   scriptedFailure,
   succeed,
+  verifiedPaymentWebhook,
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
@@ -121,6 +125,8 @@ describe('a payment is read as of one moment', () => {
   /** The hold is charged, and a refund of a part of it is asked for. */
   async function refundAsked(): Promise<{
     readonly refundId: string;
+    /** The provider's reference of the refund. */
+    readonly reference: string;
     readonly followUp: FollowUp;
   }> {
     await app.providerCalls.advance(await asked('SUCCEEDED'));
@@ -140,9 +146,10 @@ describe('a payment is read as of one moment', () => {
         expectedVersion,
       }),
     );
-    fake.scripts.refund.script(answer('SUCCEEDED', `re_${randomUUID()}`, PART));
+    const reference = `re_${randomUUID()}`;
+    fake.scripts.refund.script(answer('SUCCEEDED', reference, PART));
     const refundId = (await app.queries.getPayment(viewer(), id)).refunds[0]?.id ?? '';
-    return { refundId, followUp: followUpOf(refund) };
+    return { refundId, reference, followUp: followUpOf(refund) };
   }
 
   beforeEach(() => {
@@ -328,9 +335,47 @@ describe('a payment is read as of one moment', () => {
     expect((await app.queries.getPayment(viewer(), id)).version).toBe(seen.version + 1);
   });
 
-  test('nothing moves: one read, and no lock', async () => {
-    await app.providerCalls.advance(await asked('SUCCEEDED'));
-    const statements: string[] = [];
+  /** A refund is recorded as paid; `reported` is the provider's report that this very refund failed. */
+  async function refundPaid() {
+    const { refundId, reference, followUp } = await refundAsked();
+    await app.providerCalls.advance(followUp);
+    const reported = async () => {
+      const eventId = `evt_${randomUUID()}`;
+      const verified = await verifiedPaymentWebhook(
+        eventId,
+        paymentWebhookData({
+          subject: 'REFUND',
+          outcome: 'DECLINED',
+          providerReference: reference,
+          amount: null,
+          operationId: null,
+          occurredAt: new Date(),
+        }),
+      );
+      await inTx(async (tx) => {
+        await recordTestWebhookReceipt(tx, fake.providers.provider, eventId);
+        await app.providerWebhooks.record(
+          tx,
+          await readPaymentWebhook(tx, verified, fake.providers.provider),
+        );
+      });
+    };
+    return { refundId, reported };
+  }
+
+  test('staff: a report that a paid refund failed comes during the read: its alert and the refund tell the same', async () => {
+    const { refundId, reported } = await refundPaid();
+    // after the refunds were judged, before the rest of the page is read
+    const raced = between(/FROM commerce\.disputes/, reported);
+    const seen = await raced.queries.getPaymentAsStaff(id);
+    expect(seen.reconciliation_items).toMatchObject([{ status: 'OPEN' }]);
+    expect(seen.refunds).toMatchObject([{ id: refundId, in_question: true }]);
+    expect(seen).toEqual(await app.queries.getPaymentAsStaff(id));
+  });
+
+  /** The database, with every statement that a query sends to it. */
+  function counted() {
+    const sent: { readonly sql: string; readonly params: string }[] = [];
     const database = handle.db();
     const counting: Database = {
       ...database,
@@ -339,13 +384,38 @@ describe('a payment is read as of one moment', () => {
           work({
             ...tx,
             query: (sql: string, params?: readonly unknown[]) => {
-              statements.push(sql.trimStart());
+              sent.push({ sql: sql.trimStart(), params: JSON.stringify(params ?? []) });
               return tx.query(sql, params as never);
             },
           }),
         ),
     };
+    return { counting, sent };
+  }
+
+  test('staff: the page asks the database for nothing twice, but for the look at its end whether something moved', async () => {
+    await app.providerCalls.advance((await refundAsked()).followUp);
+    const { counting, sent } = counted();
+    const seen = await over(counting).getPaymentAsStaff(id);
+    expect(seen.refunds).toHaveLength(1);
+    const again = sent.filter(
+      ({ sql, params }, at) =>
+        sent.findIndex((one) => one.sql === sql && one.params === params) !== at,
+    );
+    const looks = ['payments', 'provider_call_intents', 'reconciliation_items'];
+    expect(again).toHaveLength(looks.length);
+    looks.forEach((table, at) => {
+      expect(again[at]?.sql).toContain(`FROM commerce.${table}`);
+    });
+    // and that look is the very last thing it does
+    expect(sent.slice(-3)).toEqual(again);
+  });
+
+  test('nothing moves: one read, and no lock', async () => {
+    await app.providerCalls.advance(await asked('SUCCEEDED'));
+    const { counting, sent } = counted();
     await over(counting).getPayment(viewer(), id);
+    const statements = sent.map(({ sql }) => sql);
     expect(
       statements.filter((sql) => sql.includes('FROM commerce.kept_hold_decisions')),
     ).toHaveLength(1);
