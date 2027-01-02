@@ -232,7 +232,11 @@ export function AnalyticsScreen() {
       <ScreenHead
         title="Analytics"
         lead="What the platform measures, and whether its counts are up to date."
-        again={{ what: 'the analytics', onClick: refresh, disabled: reading }}
+        again={{
+          what: 'the analytics',
+          onClick: refresh,
+          reading,
+        }}
         aboutTitle="When a figure is shown"
         about={
           view === undefined ? undefined : (

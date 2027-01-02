@@ -11,6 +11,7 @@ import type {
   TechnicianResponse,
   TradeResponse,
 } from '@fixora/api-client';
+import { usePageRead } from '@fixora/staff-shell';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { holdsAny } from '../access';
@@ -97,7 +98,8 @@ function useRead<T>(
   const { reporter } = useServices();
   const [state, setState] = useState<Loaded<T>>({ phase: 'loading' });
   const [tick, setTick] = useState(0);
-  const [answered, setAnswered] = useState(-1);
+  // with the read it answers: a read that changes, such as a longer list, is under way until answered
+  const [answered, setAnswered] = useState<{ readonly read: typeof read; readonly tick: number }>();
   const latest = useRef(0);
   const refresh = useCallback(() => {
     setTick((value) => value + 1);
@@ -109,7 +111,7 @@ function useRead<T>(
     const run = ++latest.current;
     void read(deps).then((result) => {
       if (run !== latest.current) return;
-      setAnswered(tick);
+      setAnswered({ read, tick });
       if (result.ok) {
         setState({ phase: 'ready', data: result.data });
         return;
@@ -130,7 +132,15 @@ function useRead<T>(
     });
   }, [deps, read, tick, reporter, reportRoute]);
 
-  return { state, refresh, busy: deps !== undefined && answered !== tick, offline };
+  const busy =
+    deps !== undefined &&
+    read !== undefined &&
+    !(answered?.read === read && answered.tick === tick);
+  usePageRead(
+    busy,
+    state.phase === 'failed' || (state.phase === 'ready' && state.stale !== undefined),
+  );
+  return { state, refresh, busy, offline };
 }
 
 // the queue ------------------------------------------------------------------------------------------
@@ -421,8 +431,8 @@ export interface SkillsData {
   readonly trades: readonly TradeResponse[];
 }
 
-/** Read again whenever the technician's own read shows another version. */
-export function useSkills(technicianId: string, technicianVersion: number): ReadState<SkillsData> {
+/** Read again whenever the technician is: after a command, and with the page's "Refresh". */
+export function useSkills(technicianId: string, record: WorkbenchData): ReadState<SkillsData> {
   const deps = useCredentialDeps();
   const read = useCallback(
     async (d: CredentialDeps): Promise<CredentialResult<SkillsData>> => {
@@ -442,9 +452,9 @@ export function useSkills(technicianId: string, technicianVersion: number): Read
         },
       };
     },
-    // the version is a reason to read again, not an input of the read
+    // the page's read is a reason to read again, not an input of the read
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [technicianId, technicianVersion],
+    [technicianId, record],
   );
   return useRead(deps, read, '/ops/credentials');
 }
@@ -453,17 +463,17 @@ export function useSkills(technicianId: string, technicianVersion: number): Read
 
 export type AvailabilityData = TechnicianAvailabilityResponse;
 
-/** Read again whenever the technician's own read shows another version. */
+/** Read again whenever the technician is: after a command, and with the page's "Refresh". */
 export function useAvailability(
   technicianId: string,
-  technicianVersion: number,
+  record: WorkbenchData,
 ): ReadState<AvailabilityData> {
   const deps = useCredentialDeps();
   const read = useCallback(
     (d: CredentialDeps) => readAvailability(d, technicianId),
-    // the version is a reason to read again, not an input of the read
+    // the page's read is a reason to read again, not an input of the read
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [technicianId, technicianVersion],
+    [technicianId, record],
   );
   return useRead(deps, read, '/ops/credentials');
 }
