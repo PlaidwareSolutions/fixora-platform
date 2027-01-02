@@ -1,9 +1,9 @@
 /**
- * Merge queue: testing two or three pull requests together (2026-12-01, owner go-ahead to make the
- * queue faster).
+ * Merge queue: testing up to six pull requests together (2026-12-01, owner go-ahead to make the
+ * queue faster; up to three until 2027-01-01).
  *
  * One at a time, the queue merges at most one pull request per CI run of about 20 minutes. When the
- * first two or three entries are each ready (green on their own head, no unresolved conversation),
+ * first two to six entries are each ready (green on their own head, no unresolved conversation),
  * the queue instead builds one combined head: `main`, then each entry merged in, in queue order,
  * with a progress-report-only conflict resolved by `main`'s own reconcile as in
  * merge-queue-resolve.mjs. It pushes that head to a branch of its own (`merge-queue/batch-<numbers>`)
@@ -36,7 +36,7 @@ import {
 
 export const BATCH_PREFIX = 'merge-queue/batch-';
 /** The most entries tested together. */
-export const BATCH_SIZE = 3;
+export const BATCH_SIZE = 6;
 /** Marks the batch pull request's body; the JSON after it names the members and the base. */
 export const BATCH_MARKER = 'merge-queue-batch';
 /** Added to a batch pull request's body when its CI failed, so its members go one at a time. */

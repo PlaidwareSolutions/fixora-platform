@@ -8,7 +8,7 @@
 #   static       lint, format:check, typecheck, test:architecture, test, build, bundles:check,
 #                contracts:validate, db:validate (no service)
 #   integration  the integration suites and the restore drill rehearsal (PostgreSQL and Redis), in
-#                three parts on three runners: every package but the API, and each half of the API
+#                three parts on three runners: Commerce, the API, and every other package
 #   browser      the browser end-to-end suites (PostgreSQL), in four parts on four runners
 #   checks       the gate: needs all three, runs always, and fails unless every one succeeded
 #
@@ -122,14 +122,13 @@ jobs:
     name: integration
     runs-on: ubuntu-latest
     if: github.event.pull_request.draft != true
-    # each part about 8 min of suites at most (run of 2026-12-01: the API 8.4 min of 15 in one job)
-    # plus setup and the builds they depend on. The cap was 30; part "rest" takes 20 to 29 min and was
-    # cut off with no failed test (runs of 2026-12-30), so it is 45 by an owner's word of that day
+    # the cap was 30; a part cut off with no failed test (runs of 2026-12-30) made it 45 by an owner's
+    # word of that day. Since 2027-01-02 Commerce, the longest package, has a part of its own
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        part: [rest, api-1, api-2]
+        part: [rest, commerce, api]
     services:
       postgres:
         image: postgres:16
@@ -189,9 +188,9 @@ jobs:
       # suites (unit and integration) run; every other run skips it.
       - run: pnpm ci:media-tools
         if: steps.scope.outputs.media_tools == 'true'
-      # The part's suites (scripts/ci-suites.mjs): `rest` runs every package but the API four at a
-      # time and then the restore drill rehearsal (FIX-DATA-006 D5); `api-1` and `api-2` each run half
-      # of the API's files. As before (CI run time, 2026-11), each package's suites run in their own
+      # The part's suites (scripts/ci-suites.mjs): `rest` runs every package but Commerce and the
+      # API four at a time and then the restore drill rehearsal (FIX-DATA-006 D5); `commerce` and `api`
+      # run one of those two packages each. As before (CI run time, 2026-11), each package's suites run in their own
       # database on the one server, `fixora_test__<package>`, created empty before its files and
       # dropped after them by the Vitest global setup of @fixora/platform-database, so the suites
       # that drop the schemas they own (FIX-SEC-003 S-11, D-11) never see another package's schemas;
