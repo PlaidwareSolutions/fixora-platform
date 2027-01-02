@@ -1,8 +1,10 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useId, useRef } from 'react';
 
 import { useServices } from '../../lib/app-context';
+import { PAYMENT_OFF_TEXT } from '../../lib/payment/entry';
 import { type PaymentAsk, loadPaymentAsk, loadPaymentReader } from '../../lib/payment/load';
 import { ASK_COPY, NOT_THE_PAYER, paymentWordingShown } from '../../lib/payment/status';
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
@@ -32,7 +34,7 @@ const canBeAsked = (outcome: WorkOutcome): boolean =>
 export function usePaymentAsk(
   work: AskedWork | undefined,
   tick = 0,
-): PaymentAsk | 'none' | 'refused' | undefined {
+): PaymentAsk | 'off' | 'none' | 'refused' | undefined {
   const { api, settings } = useServices();
   const isShown = paymentWordingShown(settings.appEnv);
   // no price is confirmed yet, and no earlier work can have been charged
@@ -77,7 +79,7 @@ export function PaymentWay({
   readonly requestId: string;
   readonly ask: ReturnType<typeof usePaymentAsk>;
 }) {
-  if (ask === 'none') return <PaymentLink requestId={requestId} />;
+  if (ask === 'none' || ask === 'off') return <PaymentLink requestId={requestId} />;
   if (ask !== 'refused') return null;
   return (
     <p data-testid="payment-not-yours">
@@ -96,6 +98,20 @@ export function PaymentAskCard({
 }) {
   const heading = useId();
   if (ask === undefined || ask === 'none' || ask === 'refused') return null;
+  if (ask === 'off') {
+    return (
+      <section data-testid="payment-ask" data-ask="off" aria-labelledby={heading}>
+        <h2 id={heading}>The payment for this work</h2>
+        <p>
+          {PAYMENT_OFF_TEXT}{' '}
+          <Link className="in-text" href={ROUTES.support}>
+            Fixora support can help
+          </Link>{' '}
+          <Placeholder status="not-for-release" testId="payment-ask-not-for-release" />
+        </p>
+      </section>
+    );
+  }
   const { title, text, link } = ASK_COPY[ask];
   return (
     <section data-testid="payment-ask" data-ask={ask} aria-labelledby={heading}>

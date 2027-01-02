@@ -30,9 +30,12 @@ export function statusBody(
     beside?: unknown;
   } | null,
   workOrderId = WO,
+  /** `payment_available`; absent as an older API sends it. */
+  available?: boolean,
 ) {
   return {
     work_order_id: workOrderId,
+    ...(available === undefined ? {} : { payment_available: available }),
     ...(payment?.beside === undefined ? {} : { charged_beside: payment.beside }),
     payment:
       payment === null

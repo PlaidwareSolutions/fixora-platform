@@ -36,6 +36,9 @@ export function fallbackKindFor(appEnv: ClientSettings['appEnv']): 'fixture' | '
   return appEnv === 'development' ? 'fixture' : 'unavailable';
 }
 
+/** The server takes no payment (`payment_available`): said before anything is pressed, in the words of the refusal (`COMMAND_WORDS.notAvailable`). */
+export const PAYMENT_OFF_TEXT = 'Payment cannot be taken in this app now. Nothing was charged.';
+
 /** What the entry hands back. Only `method` carries anything, and that is an opaque reference. */
 export type EntryResult =
   { readonly kind: 'method'; readonly reference: string } | { readonly kind: 'cancelled' };
