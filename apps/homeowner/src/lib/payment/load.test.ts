@@ -542,6 +542,46 @@ describe('what the pages of the work say that the payment page waits for', () =>
     }
   });
 
+  it('the server takes no payment: `off` in place of each of them, and only then', async () => {
+    const said = async (
+      payment: Parameters<typeof statusBody>[0],
+      available: boolean | undefined,
+    ) => {
+      const { api } = fake({
+        getPaymentStatus: statusBody(payment, WO, available),
+        getCurrentScope: scopeBody({}),
+      });
+      const answer = await loadPaymentAsk(api, WO, C);
+      return answer !== 'pending' && answer.ok ? answer.data : answer;
+    };
+    const raise = { state: 'AUTHORIZED', raise: 'NEEDED' };
+    for (const payment of [null, { state: 'CREATED' }, { state: 'AUTH_FAILED' }, raise]) {
+      expect(await said(payment, false)).toBe('off');
+      for (const available of [true, undefined])
+        expect(await said(payment, available)).not.toBe('off');
+    }
+    expect(await said({ state: 'AUTHORIZED' }, false)).toBe('none');
+  });
+
+  it('the payment page reads the same word', async () => {
+    for (const [available, off] of [
+      [false, true],
+      [true, undefined],
+      [undefined, undefined],
+    ] as const) {
+      const { api } = fake({
+        getServiceRequest: request('SCHEDULED'),
+        listWorkOrdersForServiceRequest: list,
+        getPaymentStatus: statusBody(null, WO, available),
+        getCurrentScope: scopeBody({}),
+      });
+      const answer = await loadServicePayment(api, REQUEST, C);
+      expect(answer).toMatchObject({ ok: true, data: { kind: 'payment' } });
+      if (answer === 'pending' || !answer.ok || answer.data.kind !== 'payment') return;
+      expect(answer.data.paymentOff).toBe(off);
+    }
+  });
+
   it('after the work ended: one read says whether this reader is refused, and nothing is asked for', async () => {
     const reader = async (status: Record<string, number> = {}) => {
       const { api, calls } = fake({ getPaymentStatus: statusBody(null) }, status);

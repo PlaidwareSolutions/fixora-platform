@@ -39,13 +39,14 @@ import {
   noCardWhy,
   offerOf,
   paymentWordingShown,
+  raiseCopyOf,
   refreshDelay,
 } from '../../lib/payment/status';
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
 import { ROUTES } from '../../lib/routes';
 import { Protected } from '../protected';
 import { StateView } from '../state-view';
-import { EntryUnavailable, type OpenEntry, PaymentEntry } from './payment-entry';
+import { EntryUnavailable, type OpenEntry, PaymentEntry, PaymentOff } from './payment-entry';
 import {
   ChargeDifferenceSection,
   DraftWording,
@@ -137,7 +138,16 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
   const startButton = useRef<HTMLButtonElement>(null);
   const noCardText = useRef<HTMLParagraphElement>(null);
   const wasEntering = useRef(false);
-  const entryOffer = entryOfferFor(settings.appEnv);
+  // the server takes no payment: said before anything is pressed, and nothing is asked for or sent
+  const isOff =
+    state.phase === 'success' && state.data.kind === 'payment' && state.data.paymentOff === true;
+  // a new total would be asked for: with payment off its section has no button, so the reason stands below
+  const isRaiseOff =
+    isOff &&
+    state.data.raise !== null &&
+    state.data.payment?.chargeInDoubt !== true &&
+    raiseCopyOf(state.data.raise).ask !== undefined;
+  const entryOffer = isOff ? 'unavailable' : entryOfferFor(settings.appEnv);
 
   // MAJOR-1: an unsettled send is live while the read still shows what it showed before the send;
   // any change the server reads back settles it (its notice goes with it)
@@ -507,13 +517,13 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
       {data.kind === 'unreadable' ? <PaymentUnreadable onRetry={retry} /> : null}
       {data.kind === 'payment' ? (
         <>
-          <ScopeSection scope={data.scope} toAuthorize={isToAuthorize(data)} />
+          <ScopeSection scope={data.scope} toAuthorize={!isOff && isToAuthorize(data)} />
           <StatusSection
             payment={data.payment}
             ranOut={isHoldRanOut(data.raise, data.payment)}
             mayHaveRunOut={mayHoldHaveRunOut(data.raise, data.payment)}
             owedBeside={besideOwed(data)}
-            next={nextStep(data)}
+            next={isOff && offerOf(data) !== 'none' ? null : nextStep(data)}
             stale={state.stale}
             onRetry={retry}
           />
@@ -554,9 +564,15 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
           {why === null ? null : (
             <NoCardSection why={why} requestId={requestId} text={noCardText} />
           )}
-          {entering === undefined && entryOffer === 'unavailable' && offerOf(data) !== 'none' ? (
+          {entering === undefined &&
+          entryOffer === 'unavailable' &&
+          (offerOf(data) !== 'none' || isRaiseOff) ? (
             // MINOR-4: no card entry here, so nothing is offered and nothing is sent
-            <EntryUnavailable />
+            isOff ? (
+              <PaymentOff />
+            ) : (
+              <EntryUnavailable />
+            )
           ) : entering === undefined ? (
             <OfferSection
               offer={

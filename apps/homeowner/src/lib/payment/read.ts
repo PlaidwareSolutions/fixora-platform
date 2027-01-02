@@ -132,6 +132,10 @@ export type StatusAnswer =
     }
   | { readonly kind: 'unreadable' };
 
+/** Whether the server says that it takes no payment at all. Absent: an API older than this page, as before. */
+export const saysPaymentOff = (raw: unknown): boolean =>
+  isRecord(raw) && own(raw, 'payment_available') === false;
+
 /** `PaymentStatusResponse`: the newest payment of the work order, or none. */
 export function parsePaymentStatus(raw: unknown, workOrderId: string): StatusAnswer {
   if (!isRecord(raw) || !sameId(own(raw, 'work_order_id'), workOrderId)) {
