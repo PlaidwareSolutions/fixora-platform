@@ -141,6 +141,17 @@ describe('FIX-FUL-001 AC-1, AC-2, AC-4, AC-6: the fulfillment schema', () => {
     }
   });
 
+  test('the assignments of one request are indexed, the ended ones too', async () => {
+    const indexes = await rows<{ indexdef: string }>(
+      `SELECT indexdef FROM pg_indexes
+       WHERE schemaname = 'fulfillment' AND indexname = 'assignments_request_idx'`,
+    );
+    // to the end of the line: no condition that leaves the ended ones out
+    expect(indexes.map((index) => index.indexdef)).toEqual([
+      expect.stringMatching(/ON fulfillment\.assignments USING btree \(service_request_id\)$/),
+    ]);
+  });
+
   test('every table carries its classification comment, and the location table is RESTRICTED', async () => {
     const comments = await rows<{ name: string; comment: string | null }>(
       `SELECT c.relname AS name, obj_description(c.oid) AS comment
