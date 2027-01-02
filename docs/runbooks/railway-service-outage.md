@@ -25,6 +25,8 @@ This runbook covers a Railway service that is down or crash-looping. A bad deplo
 | `/health` not 200, or no answer | the five web apps. It says that the app's server runs, not that its pages work |
 | Deployment state `CRASHED`, or restarts climbing (restart policy `ON_FAILURE`, at most 10) | Railway service view |
 | The AI worker has no health check: a crash shows only as its deployment state and logs (`fixora-ai-worker failed to start`) | `fixora-ai-worker` |
+| `<service> ended by an uncaught exception` or `<service> ended by an unhandled rejection`: a fault in our code ended the process. `positions` and `service_version` name the place; the error's text is left out on purpose | the service's logs; give both to the engineering lead |
+| `<service> goes on after an uncaught exception` or `... an unhandled rejection`, `<service> failed to answer a request`, `<service> reported an error` or `... a text`: a web application met a fault and still runs. A single one needs no action: a visitor's request can cause it. The same one again and again does. `route`, if present, `error_class` and `service_version` say where; `config_findings` names a missing or wrong setting | the service's logs; give them to the engineering lead |
 | `database ledger is ahead of this build; not starting` (Production) or `DATABASE_MIGRATION_DRIFT` | the service's logs: a deployment problem, see `bad-deployment-rollback.md` |
 | The smoke fails | `scripts/railway/smoke.mjs`, run by hand |
 | Alert | **none yet** (OD-W11-22: readiness first) |

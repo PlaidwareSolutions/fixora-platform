@@ -34,6 +34,20 @@ async function fillAddress(page: Page, postal: string): Promise<void> {
   await page.getByLabel('ZIP code').fill(postal);
 }
 
+test('an address that cannot be sent leads to the first field that needs something', async ({
+  page,
+  signInAs,
+}) => {
+  await createHouseholdFor(await signInAs('homeowner'));
+  await page.goto('/property/onboard');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByLabel('Street address')).toBeFocused();
+  await expect(page.getByLabel('Street address')).toHaveAttribute('aria-invalid', 'true');
+  await fillAddress(page, '77');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByLabel('ZIP code')).toBeFocused();
+});
+
 test('AC-01, AC-07, AC-12: an address in the open zone is saved, access arrives, the equipment step is optional', async ({
   page,
   signInAs,
@@ -638,6 +652,75 @@ test('AC-11: out of area without joining, the address is saved with no market an
   expect(await getEffectiveConsent(principal)).toEqual(
     expect.not.arrayContaining([expect.objectContaining({ status: 'GRANTED' })]),
   );
+});
+
+test('a home whose answer was lost is one home: after a reload it is offered, the same address is the same request, another one is asked about', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  test.setTimeout(90_000);
+  const principal = await signInAs('homeowner');
+  await createHouseholdFor(principal);
+  const keys: string[] = [];
+  let lose = true;
+  await page.route('**/api/v1/properties', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    keys.push(route.request().headers()['idempotency-key'] ?? '');
+    if (!lose) return route.continue();
+    await route.fetch();
+    return route.abort('connectionreset');
+  });
+  const homes = async () =>
+    (await api<{ properties: unknown[] }>(principal, 'GET', '/properties')).body.data?.properties
+      .length ?? -1;
+  const before = await homes();
+  const notice = page.getByTestId('unanswered-home');
+  await fillAddress(page, FIXTURE_ZIPS.open[0]);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(notice).toContainText('A new home can take a moment to appear');
+  await drainOutbox();
+  await page.reload();
+  await expect(notice.getByTestId('unanswered-home-recent')).toContainText(FIXTURE_ADDRESS.line1);
+  await checkAccessibility();
+  // looking at a home ends nothing
+  await notice.getByTestId('unanswered-home-recent').getByRole('link').first().click();
+  await expect(page).toHaveURL(/\/property\?property=/);
+  await page.goBack();
+  await expect(notice.getByTestId('unanswered-home-recent')).toContainText(FIXTURE_ADDRESS.line1);
+  // another address is not added by itself
+  lose = false;
+  await fillAddress(page, FIXTURE_ZIPS.open[0]);
+  await page.getByLabel('Street address').fill('77 Another Street');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  const question = page.getByTestId('another-home');
+  await expect(question).toContainText('Is this another home?');
+  await checkAccessibility();
+  await drainOutbox();
+  expect(await homes()).toBe(before + 1);
+  await question.getByRole('button', { name: 'Go back' }).click();
+  await expect(question).toHaveCount(0);
+  // the same address is the same request
+  await page.getByLabel('Street address').fill(FIXTURE_ADDRESS.line1);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByTestId('created')).toBeVisible();
+  await drainOutbox();
+  expect(await homes()).toBe(before + 1);
+  expect(new Set(keys).size).toBe(1);
+  await page.goto('/property/onboard');
+  await expect(page.getByLabel('Street address')).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  // the person finds it in the list: nothing is waited for any more, also after a reload
+  lose = true;
+  await fillAddress(page, FIXTURE_ZIPS.open[0]);
+  await page.getByLabel('Street address').fill('78 Another Street');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await notice.getByRole('button', { name: 'My home is in this list' }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+  await page.reload();
+  await expect(page.getByLabel('Street address')).toBeVisible();
+  await expect(notice).toHaveCount(0);
 });
 
 test('AC-09: a household member is refused creation and the screen says so', async ({

@@ -970,7 +970,9 @@ main a.row-link {
 }
 
 /* the short code behind what a person is called: for support, not the name itself */
+/* a code is read out and compared, so it never breaks over two lines */
 .ref {
+  white-space: nowrap;
   color: var(--muted);
   font-size: 0.8125rem;
   font-weight: 400;

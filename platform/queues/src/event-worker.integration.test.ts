@@ -11,10 +11,12 @@ import { redisSection } from './config.js';
 import {
   type EventJob,
   type EventJobWorkerSettings,
+  MAX_STALLED_COUNT,
   createEventJobWorker,
 } from './event-worker.js';
 import { type QueueConnection, createQueueConnection } from './queue-connection.js';
 import { createTestQueueHarness, type TestQueueHarness } from './test-queue-harness.js';
+import { createTestRedisProxy, type TestRedisProxy } from './test-redis-proxy.js';
 
 /**
  * FIX-ID-004 D8 against a real Redis: the event job worker hands each published `event.dispatch`
@@ -187,6 +189,146 @@ describe('FIX-ID-004 event job worker against a real Redis', () => {
     await until(async () => (await harness?.counts('core-jobs'))?.delayed === 0);
     expect((await harness.counts('core-jobs')).failed).toBe(0);
     expect(recorded).toHaveLength(1);
+    controller.abort();
+    await running;
+    await publisher.close();
+  });
+
+  /** One job that takes `workMs`, in hand while `meanwhile` happens; how it ended. */
+  async function oneJob(options: {
+    readonly settings: EventJobWorkerSettings;
+    readonly workMs: number;
+    readonly meanwhile: (stop: () => void, proxy: TestRedisProxy) => Promise<void>;
+  }) {
+    if (connection === undefined) throw new Error('not initialised');
+    // keys of its own: another worker's last look for stalled jobs holds off every other look
+    const own = createTestQueueHarness({
+      connection,
+      environment: 'development',
+      logger,
+      run: `stall-${randomUUID().slice(0, 8)}`,
+    });
+    const { prefix } = own;
+    const proxy = await createTestRedisProxy(redisUrl());
+    const through = createQueueConnection({
+      config: { REDIS_URL: new SecretValue(proxy.url) },
+      logger,
+    });
+    const publisher = createBullmqEventPublisher({
+      connection,
+      environment: 'development',
+      logger,
+      createQueue: own.createQueue,
+    });
+    const event = envelope('slow');
+    const starts: number[] = [];
+    let recorded = 0;
+    const worker = createEventJobWorker({
+      connection: through,
+      environment: 'development',
+      logger,
+      settings: options.settings,
+      prefix,
+      stalledIntervalMs: 200,
+      process: async (job) => {
+        if (job.id !== event.event_id) return;
+        starts.push(job.attempt);
+        await new Promise((resolve) => setTimeout(resolve, options.workMs));
+      },
+      onExhausted(job) {
+        if (job.id === event.event_id) recorded += 1;
+        return Promise.resolve();
+      },
+    });
+    const controller = new AbortController();
+    const running = worker.run(controller.signal);
+    await publisher.publish(event);
+    await until(() => starts.length === 1);
+    await options.meanwhile(() => {
+      controller.abort();
+    }, proxy);
+    const key = `${prefix}:core-jobs:${event.event_id}`;
+    const direct = connection.client;
+    await until(async () => (await direct.hget(key, 'finishedOn')) !== null, 20_000);
+    const stalls = Number((await direct.hget(key, 'stc')) ?? 0);
+    controller.abort();
+    await running;
+    await publisher.close();
+    await through.close();
+    await proxy.close();
+    await own.close();
+    return { starts: starts.length, stalls, recorded };
+  }
+
+  // the lock lasts 1,600 ms: twice the time limit
+  const SLOW: EventJobWorkerSettings = { ...SETTINGS, maxAttempts: 8, jobTimeoutMs: 800 };
+
+  test('a slow job, and one whose worker is asked to stop and may finish, is no stall', async () => {
+    expect(
+      await oneJob({ settings: SLOW, workMs: 700, meanwhile: () => Promise.resolve() }),
+    ).toEqual({ starts: 1, stalls: 0, recorded: 0 });
+    expect(
+      await oneJob({
+        settings: SLOW,
+        workMs: 700,
+        meanwhile: (stop) => {
+          stop();
+          return Promise.resolve();
+        },
+      }),
+    ).toEqual({ starts: 1, stalls: 0, recorded: 0 });
+  });
+
+  test('Redis away for less than the lock is no stall; away for longer it is one, and the job ends well', async () => {
+    const away = (ms: number) => async (_stop: () => void, proxy: TestRedisProxy) => {
+      await proxy.become('down');
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      await proxy.become('up');
+    };
+    expect(await oneJob({ settings: SLOW, workMs: 300, meanwhile: away(500) })).toEqual({
+      starts: 1,
+      stalls: 0,
+      recorded: 0,
+    });
+    expect(await oneJob({ settings: SLOW, workMs: 300, meanwhile: away(3_000) })).toEqual({
+      starts: 2,
+      stalls: 1,
+      recorded: 0,
+    });
+  }, 60_000);
+
+  test('a job that only fails keeps every attempt above the stall limit', async () => {
+    if (connection === undefined || harness === undefined) throw new Error('not initialised');
+    const publisher = createBullmqEventPublisher({
+      connection,
+      environment: 'development',
+      logger,
+      createQueue: harness.createQueue,
+    });
+    const event = envelope('always');
+    const attempts: number[] = [];
+    const recorded: number[] = [];
+    const worker = createEventJobWorker({
+      connection,
+      environment: 'development',
+      logger,
+      settings: { ...SETTINGS, maxAttempts: MAX_STALLED_COUNT + 3 },
+      prefix: harness.prefix,
+      process(job) {
+        if (job.id === event.event_id) attempts.push(job.attempt);
+        return Promise.reject(new Error('handler failed'));
+      },
+      onExhausted(job) {
+        if (job.id === event.event_id) recorded.push(job.attempt);
+        return Promise.resolve();
+      },
+    });
+    const controller = new AbortController();
+    const running = worker.run(controller.signal);
+    await publisher.publish(event);
+    await until(() => recorded.length === 1);
+    expect(attempts).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(recorded).toEqual([6]);
     controller.abort();
     await running;
     await publisher.close();

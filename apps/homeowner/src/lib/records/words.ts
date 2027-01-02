@@ -103,6 +103,12 @@ export const RECORD_WORDS = Object.freeze({
   refused: 'Your account cannot add or correct entries for this home. Nothing was recorded.',
   invalid: 'Fixora did not accept this entry. Nothing was recorded. Check the entry and try again.',
   confirmClosed: 'The entry on this page changed before you confirmed, so nothing was sent.',
+  // the form of a correction, also of one that was sent and refused
+  correctionClosed:
+    'The entry on this page was changed, so this form was closed. Nothing was recorded from it.',
+  // sent once without an answer, then what this page shows changed
+  confirmClosedUnclear:
+    'This page changed before Fixora confirmed what you sent. It may have been recorded. Check the entries here before you send it again.',
   gone: 'Nothing was recorded.',
   // a send without a clear answer may have arrived: "nothing was recorded" is not known
   notConfirmed:

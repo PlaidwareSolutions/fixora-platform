@@ -312,11 +312,11 @@ describe('the parallel jobs and the gate (owner decision 2026-11-29)', () => {
   });
 
   test('the parts of the integration and browser jobs stay fixed and all run (CI speed, 2026-12)', () => {
-    const integration = '        part: [rest, api-1, api-2]\n';
+    const integration = '        part: [rest, commerce, api]\n';
     const browser = '        part: [1, 2, 3, 4]\n';
     assert.ok(workflow.includes(integration) && workflow.includes(browser));
     for (const weakened of [
-      workflow.replace(integration, '        part: [rest, api-1]\n'),
+      workflow.replace(integration, '        part: [rest, api]\n'),
       workflow.replace(browser, '        part: [1, 2, 3]\n'),
       workflow.replace('      fail-fast: false\n', '      fail-fast: true\n'),
       workflow.replace('      fail-fast: false\n', ''),

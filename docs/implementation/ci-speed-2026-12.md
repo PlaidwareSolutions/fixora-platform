@@ -17,6 +17,8 @@ superseded runs on every ref). Run 46586539092 (2026-12-01, `main`, warm cache):
 
 ## 2. What changed
 
+The integration parts described in sections 2 to 4 were replaced on 2027-01-02: see section 7.
+
 | Change | Where |
 | --- | --- |
 | Browser suites in four parts, each on its own runner with its own PostgreSQL, API and web servers | `ci.yml` matrix, `scripts/ci-suites.mjs` |
@@ -131,3 +133,15 @@ It exists because an Ubuntu mirror outage (apt exit 100, main 31051f39, #560, #5
 parts whose suites did not need the missing packages, which are mostly optional fonts. A permanent
 install-deps failure shows up as the same annotation on every run; treat a repeat on `main` as a
 defect. `scripts/ci-media-tools.mjs` runs `apt-get` without retries and is not covered yet.
+
+## 7. Integration parts by package (2027-01-02)
+
+Measured over the 45 newest green full runs (2026-12-31 to 2027-01-02), median minutes: `rest` 29.1 (longest 39.3), browser 1
+to 4 24.4, 16.8, 20.0 and 18.3, `api-1` 10.1, `api-2` 10.7, `static` 6.0, the whole run 35.2. In three
+runs read in full, the Commerce suites took 24 to 27 of the 26 to 34 minutes of `rest`, and one file,
+`payouts.integration.test.ts`, 21 to 23 of them.
+
+The three integration parts are therefore `rest` (every package but two, and the restore drill),
+`commerce` and `api` (whole). The number of runners stays the same, and so does the one required
+status, `checks`. The same suites run. To be measured on the first runs: no part was timed in this
+form before. What bounds `commerce` is the payouts file, because a file runs on one worker.

@@ -72,6 +72,17 @@ describe('the appointment panel (FIX-HO-009)', () => {
     expect(none).not.toContain('reschedule-open');
     expect(none).not.toContain('cancel-open');
   });
+  it('a window that is over is not called expected, and says where to ask', () => {
+    const over = { startsAt: '2020-03-01T15:00:00.000Z', endsAt: '2020-03-01T17:00:00.000Z' };
+    const html = panel({ ...model('scheduled'), window: over });
+    expect(html).toContain('This time has passed, and we have no newer update on your visit.');
+    expect(html).toContain('href="/support"');
+    expect(html).not.toContain('is expected in this window');
+    // the actions stay the server's
+    expect(html).toContain('reschedule-open');
+    expect(panel(model('scheduled'))).toContain('Your technician is expected in this window.');
+    expect(panel({ ...model('enroute'), window: over })).not.toContain('This time has passed');
+  });
   it('each action stands alone', () => {
     const only = (allowance: AppointmentView['allowance']) =>
       panel({ ...model('scheduled'), allowance });

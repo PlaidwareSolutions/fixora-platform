@@ -1,4 +1,10 @@
-import type { ApiClient, ApiResult, CommandOutcome, Intent } from '@fixora/api-client';
+import {
+  type ApiClient,
+  type ApiResult,
+  type CommandOutcome,
+  type Intent,
+  mayBeCarriedOut,
+} from '@fixora/api-client';
 
 import type { ViewState } from '../../components/state-view';
 import { stateToSay } from '../commands';
@@ -21,10 +27,14 @@ export interface RecordAction {
   readonly correcting?: string;
 }
 
-/** One intent per form (the step) and per body confirmed (the payload) (D-11). */
+/**
+ * One intent per form (the step) and per body confirmed (the payload) (D-11). A new entry is a step for
+ * each body: the server takes a second entry with the same words, so one whose answer was lost keeps its
+ * code until it is answered, also when another entry was sent in between.
+ */
 export function actionStep(action: RecordAction): string {
   return action.correcting === undefined
-    ? `${action.draft.kind}:new:${action.propertyId}`
+    ? `${action.draft.kind}:new:${action.propertyId}:${actionPayload(action)}`
     : `${action.draft.kind}:correct:${action.correcting}`;
 }
 
@@ -76,7 +86,13 @@ export type RecordResult =
   /** 400: the server did not accept the body. */
   | { readonly kind: 'invalid' }
   /** Anything else: the shared state, the form kept for a retry with the same key. */
-  | { readonly kind: 'failed'; readonly state: ViewState; readonly reference?: string };
+  | {
+      readonly kind: 'failed';
+      readonly state: ViewState;
+      readonly reference?: string;
+      /** The entry may have been recorded: no answer says that it was not. */
+      readonly unclear?: true;
+    };
 
 export function settleAction(outcome: CommandOutcome<unknown>, action: RecordAction): RecordResult {
   if (outcome.ok) {
@@ -95,11 +111,20 @@ export function settleAction(outcome: CommandOutcome<unknown>, action: RecordAct
   const state = stateToSay(outcome);
   if (state === 'forbidden') return { kind: 'refused' };
   if (state === 'validation') return { kind: 'invalid' };
-  return { kind: 'failed', state, reference: outcome.failure.correlationId };
+  return {
+    kind: 'failed',
+    state,
+    reference: outcome.failure.correlationId,
+    ...(mayBeCarriedOut(outcome) ? { unclear: true as const } : {}),
+  };
 }
 
-/** Whether the page reads the lists again after this result: every answer but a failed send. */
-export const rereads = (result: RecordResult): boolean => result.kind !== 'failed';
+/**
+ * Whether the page reads the lists again after this result: after every answer, and after a send that
+ * may have arrived, so that the entry is seen if it was recorded. Not after one that did not.
+ */
+export const rereads = (result: RecordResult): boolean =>
+  result.kind !== 'failed' || result.unclear === true;
 
 /** Whether the form closes after this result (an entry was recorded, or it can no longer be sent as is). */
 export const closesForm = (result: RecordResult): boolean =>

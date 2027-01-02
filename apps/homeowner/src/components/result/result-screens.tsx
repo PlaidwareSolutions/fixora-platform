@@ -42,7 +42,7 @@ function ResultScreen({ caseId }: { readonly caseId: string }) {
       stale={state.stale}
       onRetry={retry}
       onNext={onNext}
-      booking={<BookingEntry caseId={caseId} />}
+      booking={(notice) => <BookingEntry caseId={caseId} notice={notice} />}
     />
   );
 }

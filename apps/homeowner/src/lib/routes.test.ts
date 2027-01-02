@@ -7,6 +7,7 @@ const id = '11111111-1111-4111-8111-111111111111';
 describe('the homeowner routes (K1)', () => {
   it('builds the FIX-HO-002 routes', () => {
     expect(ROUTES.propertyOnboarding).toBe('/property/onboard');
+    expect(ROUTES.propertyOnboardingFirst).toBe('/property/onboard?for=diagnosis');
     expect(ROUTES.propertyOnboardEquipment(id)).toBe(`/property/onboard/equipment?property=${id}`);
     expect(ROUTES.propertyOnboardDone(id)).toBe(`/property/onboard/done?property=${id}`);
     expect(ROUTES.waitlist).toBe('/waitlist');

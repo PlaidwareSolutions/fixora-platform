@@ -263,6 +263,8 @@ Register IDs and recommendations are in `docs/execution/wave-2/founder-decisions
 
 **2026-11-07, A-2: Parts 1 and 3 in one pull request.** Was: "each part is its own pull request, merged in this order", and Part 3 "needs Part 2 done in at least Development". Now: Parts 1 and 3 may share one pull request when Part 1's commits come before Part 3's. The purpose of the fixed order (the control first; the setting and the screens only let a person satisfy it) is kept by the fail-closed window and rule R-1: without the Part 2 setting the screens cannot enrol anyone, and staff cannot pass a staff route. Part 2 remains a precondition for enrolment working and for the live proof of AC-14, and the owner's cue for Part 2 (Development) is given when that pull request merges. Part 4 stays its own pull request, last. Lead decision 2026-11-07, recorded under delegated spec-amendment authority (resolves plan mismatches M1 and M13).
 
+**2027-01-01, A-3: staff sessions count the authenticator app as the second kind (AC-02).** Was: at least one authenticator kind, `totp` or passkey. Now: at least one authenticator kind, `totp`, until the staff applications themselves offer passkeys. A tightening; recorded on ADR-0014 as a note of the same date.
+
 ## Definition of Done
 
 Ticked for Parts 1 and 3 (PR #242). Part 4 carries its own items (AC-11, AC-12) under amendment A-2.

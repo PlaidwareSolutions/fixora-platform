@@ -575,6 +575,8 @@ describe('every staff route through the real pipeline (AC-02, AC-03)', () => {
       expect(await answer(route, 'one-factor')).toBe('AUTH_MULTI_FACTOR_REQUIRED');
       // a passkey counts as one factor (ADR-0014 open decision, engineering default; D9)
       expect(await answer(route, 'passkey')).toBe('AUTH_MULTI_FACTOR_REQUIRED');
+      // the staff authenticator kind is the app alone (ADR-0014 note of 2027-01-01)
+      expect(await answer(route, 'passkey-email')).toBe('AUTH_MULTI_FACTOR_REQUIRED');
       // no authenticator kind, or an unknown vendor factor: refused (HIGH review M-A, M-B)
       expect(await answer(route, 'email-password')).toBe('AUTH_MULTI_FACTOR_REQUIRED');
       expect(await answer(route, 'email-oauth')).toBe('AUTH_MULTI_FACTOR_REQUIRED');
@@ -585,13 +587,8 @@ describe('every staff route through the real pipeline (AC-02, AC-03)', () => {
       expect(await answer(route, 'no-facts')).toBe('AUTH_SESSION_TOO_OLD');
       expect(await answer(route, 'homeowner')).toBe('AUTH_SESSION_TOO_OLD');
       // past the staff rules: the deny-all authoriser (or the body and key checks before it) answers
-      for (const who of ['staff', 'passkey-email'] as const) {
-        const passed = await answer(route, who);
-        expect(
-          STAFF_REFUSALS.has(passed),
-          `${route.operationId} answered ${passed} to ${who}`,
-        ).toBe(false);
-      }
+      const passed = await answer(route, 'staff');
+      expect(STAFF_REFUSALS.has(passed), `${route.operationId} answered ${passed}`).toBe(false);
     },
   );
 });
@@ -737,12 +734,20 @@ describe('staff strength follows the allowing grant, whatever the route (H-S1)',
     expect(await ask('staff', SHARED_KEY_PROBE, 'too-old')).toBe('AUTH_SESSION_TOO_OLD');
     expect(await ask('staff', SHARED_KEY_PROBE, 'homeowner')).toBe('AUTH_SESSION_TOO_OLD');
     expect(await ask('staff', SHARED_KEY_PROBE, 'staff')).toBe('HTTP_200');
-    expect(await ask('staff', SHARED_KEY_PROBE, 'passkey-email')).toBe('HTTP_200');
+    expect(await ask('staff', SHARED_KEY_PROBE, 'passkey-email')).toBe(
+      'AUTH_MULTI_FACTOR_REQUIRED',
+    );
   });
 
   test('the same key for a homeowner, household owner or contractor_admin grant is untouched', async () => {
     for (const through of ['homeowner', 'householdOwner', 'contractorAdmin', 'none']) {
-      for (const who of ['homeowner', 'one-factor', 'no-facts', 'no-start'] as const) {
+      for (const who of [
+        'homeowner',
+        'one-factor',
+        'passkey-email',
+        'no-facts',
+        'no-start',
+      ] as const) {
         expect(await ask(through, SHARED_KEY_PROBE, who), `${through} / ${who}`).toBe('HTTP_200');
       }
     }

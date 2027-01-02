@@ -150,3 +150,17 @@ The result is 38 gates open, 0 unregistered, 0 stale, 0 disagreements. The class
 Also found now: a refusal ending in `_UNDECIDED`, `_UNCONFIGURED` or `_NOT_CONFIGURED`, and an empty `{}` table. The new lines went to existing entries, and three help texts that describe a refusal moved from `N-02` to `PR-06`. The scope note that the Operations screen hides in Production, because it is refused there, moved from `N-02` to `RG-11` (three lines). One entry is new, `OUT-03` (notice templates and trial variants: records of a database). No gate was added, lifted or marked met: 38 gates open, 0 unregistered, 0 stale, 0 disagreements. Fifteen rules were each broken once by hand; each time a named test failed.
 
 **The second acceptance criterion** ("fails when a refusal or placeholder exists that the checklist does not list") stays unticked. The check runs in CI, and one of each form it knows, added by hand, fails it. Read strictly the sentence covers every refusal, and a search of the text cannot promise that: the forms left in section 5 are not seen.
+
+## Note 2027-01-01: keeping periods by name
+
+**Plan (tests and tooling only, tier STANDARD).** The lines of `platform/retention/src/registry.ts` that leave a keeping period open are equal, and the register only counted them (20 and 7). A period decided for one record type while another was left open in the same change passed unseen; so did any record type made by one of the file's helpers, which hold one such line for many types. The check now loads that file, a list of data without imports, and compares the ids of the open record types with the new list `deferredClasses` of the register: 193 today. A new id is "not in the register", a missing one "no longer found". The existing entries and counts stay as they are, and no keeping period changes. From now on a change that adds, decides or removes such a record type updates the list. **Still a limit:** other equal lines (counts of 2 or 3) are only counted.
+
+**Proof:** the cases "the record types whose keeping period is undecided" in `check.test.mjs`; the swap and the helper case failed before the change. By hand on this repository, then undone: a swap of two types in the real file gives 1 unregistered and 1 stale, both by name; the check before the change gives 0 and 0. Four rules were each broken once (new ids, missing ids, the list's soundness, an empty or nameless registry); each time a named test failed. The result on this repository is unchanged: 38 gates open, 0 unregistered, 0 stale, 0 disagreements.
+
+**Work that waits for `main` on 2027-01-01 and changes this file.** A branch that adds, decides or removes an open record type must change `deferredClasses` too, whichever of the two comes to `main` second:
+
+| Branch | Record type | The list |
+| --- | --- | --- |
+| #1367 (migration 0202) | adds `commerce-hold-look`, open | add the id |
+| Every branch that contains it | the same one, and none of their own | nothing more once #1367 has it |
+| FIX-DIAG-014 and FIX-TECH-024 | change the words of `diagnosis-label-read-call`, which stays open | nothing for their own change |

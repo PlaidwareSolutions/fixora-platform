@@ -8,6 +8,7 @@ import { describe, test } from 'node:test';
 
 import {
   BATCH_PREFIX,
+  BATCH_SIZE,
   FAILED_MARKER,
   batchBody,
   buildBatch,
@@ -116,6 +117,33 @@ describe('buildBatch', () => {
     assert.equal(s.g(s.origin, 'show', `${tip}:two.txt`), '2');
     assert.equal(s.g(s.origin, 'show', `${tip}:shared.txt`), 'three');
     assert.equal(s.g(s.origin, 'show', `${tip}:${REPORT_PATH}`), 'title\nAs of: one\nend');
+    assert.equal(s.worktrees(), 1);
+  });
+
+  test('six members that all change the report become one batch that holds every one of them', async () => {
+    const s = setup();
+    const members = [11, 12, 13, 14, 15, 16].map((n) => {
+      s.g(s.work, 'checkout', '-q', '-B', `feat/${String(n)}`, s.mainSha);
+      writeFileSync(join(s.work, REPORT_PATH), `title\nAs of: ${String(n)}\nend\n`);
+      writeFileSync(join(s.work, `${String(n)}.txt`), `${String(n)}\n`);
+      s.g(s.work, 'add', '.');
+      s.g(s.work, 'commit', '-qm', String(n));
+      s.g(s.work, 'push', '-q', 'origin', `feat/${String(n)}`);
+      return {
+        number: n,
+        headRef: `feat/${String(n)}`,
+        headSha: s.g(s.work, 'rev-parse', 'HEAD'),
+      };
+    });
+    const out = await call(s, [], { members });
+    assert.equal(out.built, true);
+    assert.equal(out.branch, `${BATCH_PREFIX}11-12-13-14-15-16`);
+    assert.equal(out.members.length, 6);
+    for (const m of members) {
+      assert.equal(s.g(s.origin, 'merge-base', '--is-ancestor', m.headSha, out.headSha), '');
+      assert.equal(s.g(s.origin, 'show', `${out.headSha}:${String(m.number)}.txt`), `${m.number}`);
+    }
+    assert.equal(s.g(s.origin, 'show', `${out.headSha}:${REPORT_PATH}`), 'title\nAs of: 11\nend');
     assert.equal(s.worktrees(), 1);
   });
 
@@ -261,6 +289,17 @@ describe('batch body', () => {
     const body = batchBody({ members, baseSha: 'c'.repeat(40) });
     assert.deepEqual(parseBatchBody(body), { baseSha: 'c'.repeat(40), members, failed: false });
     assert.equal(parseBatchBody(`${body}\n\n${FAILED_MARKER}`).failed, true);
+  });
+
+  test('a body of two up to the most members is read, one more is not', () => {
+    const baseSha = 'c'.repeat(40);
+    const of = (n) =>
+      Array.from({ length: n }, (_, i) => ({ number: i + 1, headSha: `${i}`.repeat(40) }));
+    assert.equal(BATCH_SIZE, 6);
+    for (const n of [2, 3, 6]) {
+      assert.deepEqual(parseBatchBody(batchBody({ members: of(n), baseSha })).members, of(n));
+    }
+    assert.equal(parseBatchBody(batchBody({ members: of(7), baseSha })), null);
   });
 
   test('anything the queue could not have written is ignored', () => {

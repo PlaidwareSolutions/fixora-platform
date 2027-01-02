@@ -138,6 +138,17 @@ describe('the actions offered per request state (D-4; AC-1)', () => {
     expect(markup).not.toContain('No windows');
   });
 
+  it.each(['ASSIGNED', 'SCHEDULED'] as const)(
+    'a job in %s whose times have passed says so and offers the takeover',
+    (state) => {
+      const reason = 'ASSIGNED_TIMES_PASSED';
+      const markup = body(dispatchWorkbench({ request: exception({ state, reason }) }));
+      expect(markup).toContain('The customer’s times have passed and no visit is booked');
+      expect(markup).not.toContain('Assigned times passed');
+      expect(has(markup, 'take-over')).toBe(true);
+    },
+  );
+
   it('the codes are in the details for support and nowhere else', () => {
     const markup = body(
       dispatchWorkbench({

@@ -285,7 +285,7 @@ Carried from earlier registers and relevant here (references only, section 3).
 - **Options.** (A) Before any real user: alerts on readiness failure, outbox backlog and oldest age, dead-lettered jobs, failed payments and notifications (FIX-OBS-003 metrics), error-rate spikes, backup failure; each alert naming its runbook. (B) Logs only. (C) A with dashboards first.
 - **Engineering recommendation.** A; no vendor implied.
 - **Placeholder until decided (fails closed).** A as a checklist line; blocking until a sink exists.
-- **A value for the owner (2026-12-31, G-PROD-006-5).** After how many minutes staff see that an expected payment report is missing: `PAYMENT_REPORT_WAIT_MINUTES`, 10 minutes to 3 days. 60 is a demo value, used until the owner decides.
+- **A value for the owner (2026-12-31, G-PROD-006-5).** After how many minutes staff see that expected payment reports stay away: `PAYMENT_REPORT_WAIT_MINUTES`, 10 minutes to 3 days. 60 is a demo value, used until the owner decides.
 
 ### OD-W11-23 Migration credential and Production release step (mechanics; carries M8, M5) — Adopt recommended
 
@@ -395,7 +395,7 @@ Carried from earlier registers and relevant here (references only, section 3).
   | --- | --- | --- |
   | G-PROD-004-2 | A way to send a refused or unknown email again. `FAILED_FINAL` is final and no command or script does it | Any service notice or real campaign by email |
   | G-PROD-004-3 | An alert for an email with an unknown outcome. Today it is a log line and, later, an audit row that late delivery reports share | The same |
-  | G-PROD-004-4 | The provider's error code in the AI worker's log, to tell an outage from a rejected request or a case with nothing to send | Running AI for real customers |
+  | G-PROD-004-4 | The provider's error code in the AI worker's log, to tell an outage from a rejected request or a case with nothing to send. **Built 2027-01-01** (`providerCallFailureCode`) | Nothing any more; it blocked running AI for real customers |
   | G-PROD-004-5 | `PROVIDER_UNAVAILABLE` in the published answers of the upload confirmations, which already return it | Nothing; it goes with the next contract change |
 
 - **Options.** (A) Each is built before what it blocks. (B) Accept them and rely on people reading logs.

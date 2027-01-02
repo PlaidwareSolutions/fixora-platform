@@ -143,7 +143,9 @@ describe('requireMultiFactor (ADR-0014 decision 3)', () => {
   // FIX-SEC-004 HIGH review M-A and M-B (lead ruling 2026-11-07, founder ratification queued)
   test.each([
     [['email_code', 'totp'], undefined],
-    [['passkey', 'email_code'], undefined],
+    [['passkey', 'email_code'], 'AUTH_MULTI_FACTOR_REQUIRED'],
+    [['passkey', 'password', 'email_code'], 'AUTH_MULTI_FACTOR_REQUIRED'],
+    [['passkey', 'totp'], undefined],
     [['password', 'totp'], undefined],
     [['email_code', 'password'], 'AUTH_MULTI_FACTOR_REQUIRED'],
     [['email_code', 'oauth'], 'AUTH_MULTI_FACTOR_REQUIRED'],
@@ -165,8 +167,8 @@ describe('requireMultiFactor (ADR-0014 decision 3)', () => {
     ).toBe(expected);
   });
 
-  test('the authenticator kinds are TOTP and passkey; other never counts', () => {
-    expect(AUTHENTICATOR_FACTORS).toEqual(['totp', 'passkey']);
+  test('the one authenticator kind is the authenticator app; other never counts', () => {
+    expect(AUTHENTICATOR_FACTORS).toEqual(['totp']);
     expect(COUNTED_FACTORS).not.toContain('other');
   });
 

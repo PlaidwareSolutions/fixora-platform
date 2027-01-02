@@ -297,6 +297,44 @@ test('the takeover (AC-1): a request whose technician can no longer serve it is 
   noViolations(ds);
 });
 
+test('the customer’s times have passed: the takeover never sends staff to assign somebody else, and points to the close', async ({
+  page,
+}) => {
+  const ds = new DispatchStub();
+  ds.serviceRequests = [
+    serviceRequest(1, {
+      state: 'ASSIGNED',
+      reason: 'ASSIGNED_TIMES_PASSED',
+      version: 4,
+      candidates: [stubCandidate(1), stubCandidate(2, { rank: 2 })],
+      assignment: {
+        id: '00000990-0000-4000-8000-000000000000',
+        technician_id: technicianId(1),
+        candidate_id: stubCandidate(1).id,
+      },
+    }),
+  ];
+  await enter(page, ds, workbench(1));
+  await expect(page.getByTestId('request-reason')).toHaveText(
+    'The customer’s times have passed and no visit is booked',
+  );
+  const takeOver = panel(page, 'take-over');
+  await takeOver.getByLabel('Reason').selectOption('CUSTOMER_REQUEST');
+  await takeOver.getByRole('button', { name: 'Review and confirm' }).click();
+  const statement = page.getByTestId('take-over-statement');
+  await expect(statement).toContainText('no other technician can set a visit');
+  await expect(statement).not.toContainText('assigned again');
+  await takeOver.getByRole('button', { name: /^Confirm: / }).click();
+  await decided(page, 'no technician can set a visit: do not assign another one');
+  await decided(page, 'The customer can cancel the request and send a new one.');
+  await expect(page.locator('main')).not.toContainText('Assign another technician below');
+  // where the message sends the person: both steps are on this page now
+  await expect(panel(page, 'record-contact')).toBeVisible();
+  await expect(panel(page, 'close-asked')).toBeVisible();
+  await axe(page);
+  noViolations(ds);
+});
+
 test('assigned here, taken over here: the page agrees with itself, without a visit named that never was', async ({
   page,
 }) => {

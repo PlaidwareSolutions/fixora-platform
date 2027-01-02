@@ -47,6 +47,10 @@ export const RENEW_OPEN_JOB_FAILURE_SQL =
 export const RESOLVE_QUIET_JOB_FAILURE_SQL =
   "UPDATE platform.job_failures SET status = 'resolved', resolved_at = now() WHERE job_type = $1 AND job_id = $2 AND status = 'open' AND last_failed_at <= now() - make_interval(secs => $3::float8 / 1000)";
 
+/** Closes every open record of a job type but those named in `$2`. */
+export const RESOLVE_OTHER_JOB_FAILURES_SQL =
+  "UPDATE platform.job_failures SET status = 'resolved', resolved_at = now() WHERE job_type = $1 AND job_id <> ALL($2::text[]) AND status = 'open'";
+
 export const JOB_FAILURE_OPEN_WITH_SQL =
   "SELECT 1 FROM platform.job_failures WHERE job_type = $1 AND job_id = $2 AND status = 'open' AND last_error_code = $3";
 

@@ -114,3 +114,11 @@ Recorded by the engineering lead under delegated authority; the owner is told (t
 ## Note, 2026-12-25 (making a member a company administrator needs the same; G-OPSW-007-8)
 
 The recommended option, taken by the lead under the part-owner's standing instruction of 2026-12-24, not a separate answer. `changeOrganizationMemberRoles` follows the rule of the note above whenever the roles it sets include `contractor_admin`, for staff and for a company's own administrator. The request names the complete set and the rule is asked before anything is looked up, so a change that only keeps that role needs the recent sign-in too. A set without it does not, so an administrator can always be demoted at once.
+
+## Note, 2027-01-01 (staff sessions count the authenticator app as the second kind)
+
+The recommended option, taken by the lead under the part-owner's standing instruction, not a separate answer. A tightening of decisions 1 and 3; homeowner, technician and company rules are unchanged.
+
+1. **The authenticator kind of decision 3 is `totp`** (`AUTHENTICATOR_FACTORS` in `platform/auth/src/recent.ts`), until the staff applications themselves offer passkeys. The staff applications enrol an authenticator app and nothing else, so no staff flow changes. The requirement that adds passkeys to them adds the kind back, with a note here. A passkey still counts as one kind beside the app; the open decision on whether it counts as two is unchanged.
+2. **The authentication time of decision 1 is the latest time of a named factor kind.** `other` gives no time, as it gives no second factor. Every factor kind Fixora offers is named, so no person's sign-in changes.
+3. **One sign-in holds one session.** When the provider answers the authenticator step with another session, the earlier one is ended at the provider. A failure of that is logged and does not stop the sign-in. The start and the end of the sign-in do not move.
