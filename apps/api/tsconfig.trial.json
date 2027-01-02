@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "${configDir}/build",
+    "declaration": false,
+    "declarationMap": false
+  },
+  "include": ["src/test-support/label-trial-command.ts"]
+}

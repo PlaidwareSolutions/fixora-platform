@@ -16,7 +16,8 @@
     "test:contract": "vitest run --config vitest.contract.config.ts",
     "load": "vitest run --config vitest.integration.config.ts load-journeys",
     "measure:label-read": "vitest run --config vitest.integration.config.ts label-read-memory",
-    "measure:label-set": "vitest run --config vitest.integration.config.ts label-set"
+    "measure:label-set": "vitest run --config vitest.integration.config.ts label-set",
+    "trial:label-set": "tsc -p tsconfig.trial.json && node build/test-support/label-trial-command.js"
   },
   "dependencies": {
     "@fixora/domain-commerce": "workspace:*",
