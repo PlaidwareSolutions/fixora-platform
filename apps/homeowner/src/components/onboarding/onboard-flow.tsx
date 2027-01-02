@@ -25,7 +25,11 @@ import {
   consentWithoutEntry,
   forNewAddress,
 } from '../../lib/onboarding-property/out-state';
-import { type UnansweredHome, addHome } from '../../lib/onboarding-property/unanswered-homes';
+import {
+  type UnansweredHome,
+  addHome,
+  unknownOf,
+} from '../../lib/onboarding-property/unanswered-homes';
 import { useAlive } from '../../lib/onboarding-property/use-alive';
 import { useCommandBook } from '../../lib/onboarding-property/use-command-book';
 import { usePropertyAccess } from '../../lib/onboarding-property/use-property-access';
@@ -287,6 +291,7 @@ export function OnboardFlow() {
     );
   const question = asking ? (
     <AnotherHomeQuestion
+      unsure={unknownOf(unanswered).length > 1}
       busy={checking || commands.pending !== undefined}
       onYes={() => void create(true)}
       onNo={() => {

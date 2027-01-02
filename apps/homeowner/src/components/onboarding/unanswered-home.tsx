@@ -91,12 +91,9 @@ export function UnansweredHomeView({
           </button>
         </p>
       )}
-      <p>
-        {again}
-        {unknownOf(asked).length > 1
-          ? null
-          : ' It is the same request, so your home is not added twice.'}
-      </p>
+      {unknownOf(asked).length > 1 ? null : (
+        <p>{again} It is the same request, so your home is not added twice.</p>
+      )}
       <p>
         <button
           type="button"
@@ -141,13 +138,18 @@ export function UnansweredHomeNotice({
   );
 }
 
-/** The address is another one than the one without an answer: only the person knows if the home is. */
+/**
+ * The address is another one than the one without an answer, or several were kept over a reload
+ * (`unsure`) and nobody can tell here whether it is one of them: only the person knows the home.
+ */
 export function AnotherHomeQuestion({
   busy,
+  unsure,
   onYes,
   onNo,
 }: {
   readonly busy: boolean;
+  readonly unsure: boolean;
   readonly onYes: () => void;
   readonly onNo: () => void;
 }) {
@@ -155,8 +157,10 @@ export function AnotherHomeQuestion({
     <section className="card" role="alert" data-testid="another-home">
       <h2>Is this another home?</h2>
       <p>
-        This is not the same request as before. If you only corrected it, look for your home above
-        first and change its address there. If you go on, this address is added as one more home.
+        {unsure
+          ? 'We cannot tell whether you sent this address before. If your home is in the list above, do not add it again.'
+          : 'This is not the same request as before. If you only corrected it, look for your home above first and change its address there.'}{' '}
+        If you go on, this address is added as one more home.
       </p>
       <p className="actions">
         <button type="button" disabled={busy} onClick={onYes}>

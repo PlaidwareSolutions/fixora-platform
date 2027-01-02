@@ -416,7 +416,15 @@ describe('a home whose answer was lost', () => {
     const second = { key: 'l', household: 'h', at: AT };
     expect(view(data)).toContain('not added twice');
     expect(view(data, [...asked, { ...second, content: 'x' }])).toContain('not added twice');
-    expect(view(data, [...asked, second])).not.toContain('not added twice');
+    const several = view(data, [...asked, second]);
+    expect(several).not.toContain('not added twice');
+    expect(several).not.toContain('To send it again');
+    const question = html(
+      <AnotherHomeQuestion busy={false} unsure={true} onYes={noop} onNo={noop} />,
+    );
+    expect(question).toContain('We cannot tell whether you sent this address before.');
+    expect(question).toContain('one more home');
+    expect(question).not.toContain('not the same request');
   });
 
   it('a list that could not be read says so', () => {
@@ -425,7 +433,7 @@ describe('a home whose answer was lost', () => {
   });
 
   it('another address: says what going on does, and where to correct one', () => {
-    const text = html(<AnotherHomeQuestion busy={false} onYes={noop} onNo={noop} />);
+    const text = html(<AnotherHomeQuestion busy={false} unsure={false} onYes={noop} onNo={noop} />);
     expect(text).toContain('one more home');
     expect(text).toContain('change its address there');
     // also true of the same address in another household
