@@ -28,6 +28,7 @@ test('the same read with the same values runs once; another value or another sta
 test.each([
   LOCK,
   "SELECT pg_advisory_xact_lock(hashtextextended('x', 0))",
+  'SELECT pg_try_advisory_xact_lock(1)',
   "SELECT nextval('s') AS no",
   'DELETE FROM t',
   'WITH d AS (SELECT 1) SELECT 1',

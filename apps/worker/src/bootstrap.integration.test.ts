@@ -596,6 +596,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-item-settlement',
         'commerce-payout-list-check',
         'commerce-found-payout',
+        'commerce-hold-look',
         'commerce-request-confirmer',
         // G-COM-005-13: the staff checks of an earlier refund
         'commerce-refund-check',

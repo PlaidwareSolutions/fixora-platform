@@ -151,6 +151,10 @@ export async function observed<T>(
     const result = await work();
     try {
       runtime.counter.add(1, { operation, result: 'ok' });
+    } catch {
+      // never fails the work it observes, and a refused count never takes the log line with it
+    }
+    try {
       runtime.logger.info('operations command', {
         operation,
         result: 'ok',

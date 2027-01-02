@@ -173,6 +173,41 @@ export async function readCaptureProcessingFee(
 }
 
 /**
+ * What the provider's record shows of one hold now (G-COM-006-1). `endsAt`: until when it keeps the hold, `null`
+ * when it does not say so. `NOT_SHOWN`: its record says neither that the hold stands, nor that it ended.
+ */
+export type HoldReading =
+  | { readonly shown: 'HELD'; readonly endsAt: Date | null }
+  | { readonly shown: 'ENDED' | 'CHARGED' | 'NOT_SHOWN' };
+
+/**
+ * One hold by its own reference, read as the charge that it may have become. It moves no money, settles no call
+ * record and mints no fact. A provider failure throws, as any read.
+ */
+export async function readHold(
+  providers: RegisteredPaymentProviders,
+  query: { readonly providerReference: string },
+  context: ProviderCallContext,
+): Promise<HoldReading> {
+  assertRegistered(providers, 'readHold');
+  if (!isRecord(query) || !isProviderReference(query.providerReference)) {
+    throw new TypeError('readHold: query needs the reference of the hold');
+  }
+  const { providerReference } = query;
+  const answer = await readBoundStatus(providers, 'CAPTURE', { providerReference }, context);
+  if (!answer.found) {
+    return answer.holdStands === true
+      ? Object.freeze({ shown: 'HELD', endsAt: answer.holdEndsAt ?? null })
+      : Object.freeze({ shown: 'NOT_SHOWN' });
+  }
+  // an answer about another object says nothing about this one, and a charge under way has not ended
+  if (answer.providerReference !== providerReference || answer.status === 'PENDING') {
+    return Object.freeze({ shown: 'NOT_SHOWN' });
+  }
+  return Object.freeze({ shown: answer.status === 'SUCCEEDED' ? 'CHARGED' : 'ENDED' });
+}
+
+/**
  * Every dispute of one captured charge, as the provider's record shows them now (G-COM-005-5,
  * G-COM-005-8). It moves no money, settles no call record and mints no fact: the owning domain keeps
  * what it concludes. A provider failure throws, as any read.
