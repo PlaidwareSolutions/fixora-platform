@@ -198,7 +198,10 @@ describe('the run', () => {
       (step) => (/DELETE/.test(step) ? 500 : undefined),
     ]) {
       const { asked, text, records } = await run(provider({ fault }));
-      assert.equal(asked[1].hidden, true);
+      assert.deepEqual(
+        asked.slice(0, 3).map((one) => one.hidden),
+        [true, true, true],
+      );
       assert.doesNotMatch(text + JSON.stringify(records), new RegExp(SECRET));
       assert.doesNotMatch(
         JSON.stringify(records),
@@ -221,7 +224,10 @@ describe('the run', () => {
 
   test('what it found is shown before the question', async () => {
     const { text } = await run(provider({ sessions: [] }), { answers: { confirm: 'no' } });
-    assert.match(text, /Environment: staging\nPerson: staff@example\.test \(user-test-1, .*\)/);
+    assert.match(
+      text,
+      /Environment: staging \(project-test-[0-9a-f-]+\)\nPerson: staff@example\.test \(user-test-1, .*\)/,
+    );
     assert.match(text, /Authenticator entries: 1\nOpen sessions: 0/);
   });
 
@@ -282,6 +288,7 @@ describe('the run', () => {
     const { code, text, records } = await run(fake);
     assert.equal(code, 1);
     assert.match(text, /NOT DONE: authenticator entries left: 1/);
+    assert.match(text, /Do NOT run this command again yet: ask the person/);
     assert.deepEqual(fake.state[USER].totps, ['totp-test-new']);
     assert.equal(records[1].result, 'incomplete');
   });
@@ -292,6 +299,8 @@ describe('the run', () => {
     assert.equal(code, 1);
     assert.match(text, /REMOVE_REFUSED.*status 500, some_error/);
     assert.match(text, /NOT DONE: authenticator entries left: 1, open sessions left: 0/);
+    assert.match(text, /Before you run this command again, ask the person/);
+    assert.doesNotMatch(text, /Do NOT run/);
     assert.equal(records[1].error_code, 'REMOVE_REFUSED');
   });
 
@@ -320,7 +329,10 @@ describe('the run', () => {
       step === `GET /v1/users/${USER}` && count > 1 ? 'lost' : undefined;
     const { code, text, records } = await run(provider({ fault }));
     assert.equal(code, 1);
-    assert.match(text, /NOT PROVEN/);
+    assert.match(
+      text,
+      /NOT PROVEN[\s\S]*ask the person whether they have set up a new authenticator/,
+    );
     assert.doesNotMatch(text, /Nothing was changed/);
     assert.equal(records[1].result, 'unknown');
   });

@@ -87,13 +87,19 @@ It serves Development and Staging. Production is refused: stop and ask the engin
    ```
 
 3. Answer its questions: the project ID, the secret, and the work email of the person confirmed in step
-   2 of the support path. It stops unless exactly one user has that address.
-4. Read what it found: the environment, the person, the number of authenticator entries and of open
+   2 of the support path. None of the three is shown while you type or paste. It stops unless exactly one user has that address.
+4. Read what it found: the environment and project ID, the person, the number of authenticator entries and of open
    sessions. Compare the user ID with the one the dashboard shows for the person. Type `yes` only if
    all of it is right; anything else changes nothing.
 5. Wait for `DONE`. It is said only after a fresh read shows no authenticator entry and no open session.
-   After `NOT DONE` or `NOT PROVEN`, run the command again; it is safe to repeat. If that does not
-   help, tell the engineering lead.
+   After `NOT DONE` or `NOT PROVEN`, do not run it again at once: another run also removes an
+   authenticator the person has set up since. First ask them, by the channel of step 2 of the support
+   path, whether they have set one up.
+   - They have: stop here.
+   - They have not, and the command said that one was set up during the run: tell the engineering lead
+     before anything else.
+   - They have not, and it did not say so: run the command again. If that does not help, tell the
+     engineering lead.
 6. Clear the clipboard (copy any other text).
 
 The person is signed out everywhere they used this account in that environment, also in the other

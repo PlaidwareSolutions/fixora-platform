@@ -13,7 +13,8 @@
  * - One person per run, by work email. It stops unless exactly one user has that address.
  * - It asks for the project id, the project secret (hidden) and the email at the terminal; nothing is
  *   read from arguments, the environment or files. The terminal's echo is off from before the first
- *   question to the end, so what is typed or pasted early is never shown.
+ *   question to the end and all three answers are hidden, so a secret pasted early, twice or at the
+ *   wrong question is not shown. The project id and the email are shown with what was found.
  * - It shows what it found and changes nothing before a typed `yes`. What was typed before that
  *   question was asked never answers it.
  * - It calls five operations and no other: search a user, read that user, list that user's sessions,
@@ -56,6 +57,11 @@ const USAGE = [
   'Never Production. It asks for the Stytch TEST project id, the project secret and the work email of',
   'one person at the terminal; nothing is read from arguments or files.',
 ].join('\n');
+
+const AGAIN =
+  'Before you run this command again, ask the person whether they have set up a new authenticator since: another run would remove it too.';
+const NEW_ENTRY =
+  'An authenticator was set up during this run. Do NOT run this command again yet: ask the person, by the channel used to confirm who they are, whether they set it up. If yes, stop here. If no, tell the engineering lead first.';
 
 export class RemovalError extends Error {
   constructor(code, message) {
@@ -177,19 +183,18 @@ export async function removeAuthenticator(environment, deps) {
   };
   print(`Remove a lost authenticator app in ${environment}.`);
   print(`Use the Stytch TEST project of ${environment}; this command cannot check that it is.`);
-  const projectId = checkProjectId(await ask('Stytch TEST project id'));
+  const projectId = checkProjectId(await ask('Stytch TEST project id', { hidden: true }));
   const secret = (await ask('Stytch project secret', { hidden: true })).trim();
   if (!SECRET.test(secret)) refuse('REMOVE_SECRET', 'the project secret is empty or unreadable');
   const email = checkEmail(
-    // fresh: a secret pasted twice is never shown at this question
-    await ask('Work email of the person who lost the authenticator', { fresh: true }),
+    await ask('Work email of the person who lost the authenticator', { hidden: true, fresh: true }),
   );
   const context = { fetchImpl: deps.fetchImpl ?? fetch, projectId, secret };
 
   const userId = await findUser(context, email);
   const found = await readPerson(context, userId, email);
   print('');
-  print(`Environment: ${environment}`);
+  print(`Environment: ${environment} (${projectId})`);
   print(`Person: ${email} (${userId}, email addresses: ${String(found.emails)})`);
   print(`Authenticator entries: ${String(found.totps.length)}`);
   print(`Open sessions: ${String(found.sessions.length)}`);
@@ -248,9 +253,10 @@ export async function removeAuthenticator(environment, deps) {
   if (error !== undefined) print(`${error.code}: ${error.message}`);
   print(
     left === undefined
-      ? 'NOT PROVEN: changes may have been made, and the check afterwards failed. Run this command again.'
-      : `NOT DONE: authenticator entries left: ${String(left.totps.length)}, open sessions left: ${String(left.sessions.length)}. Run this command again.`,
+      ? 'NOT PROVEN: changes may have been made, and the check afterwards failed.'
+      : `NOT DONE: authenticator entries left: ${String(left.totps.length)}, open sessions left: ${String(left.sessions.length)}.`,
   );
+  print(left?.totps.some((id) => !found.totps.includes(id)) ? NEW_ENTRY : AGAIN);
   return 1;
 }
 
