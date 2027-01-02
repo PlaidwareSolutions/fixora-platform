@@ -48,6 +48,17 @@ export type SupportContact = {
   readonly placeholder: boolean;
 };
 
+/** What an app says about a failed sign-in step (G-PROD-006-4). send_refused goes only with code_send. */
+export type SignInFailureReportRequest = {
+  readonly app: "homeowner" | "contractor" | "technician";
+  readonly step: "code_send" | "code_confirm" | "password" | "passkey" | "resume";
+  readonly kind: "unavailable" | "not_supported" | "rate_limited" | "send_refused";
+};
+
+export type SignInFailureReportResponse = {
+  readonly received: true;
+};
+
 export type SupportContactResponse = {
   readonly support_contact: {
     readonly phone: string;
@@ -3597,6 +3608,7 @@ export type PaymentResponse = {
   readonly unfinished_work_charge: UnfinishedWorkCharge;
   readonly charge_difference: ChargeDifference;
   readonly charge_in_doubt: boolean;
+  readonly hold_ended?: true;
   readonly dispute_return: DisputeReturn;
 };
 
@@ -3837,6 +3849,7 @@ export type StaffPaymentResponse = {
   readonly unfinished_work_charge: UnfinishedWorkCharge;
   readonly charge_difference: ChargeDifference;
   readonly charge_in_doubt: boolean;
+  readonly hold_ended?: true;
   readonly dispute_return: DisputeReturn;
   readonly dispute_left_aside: {
     readonly amount_minor: number;
@@ -5589,6 +5602,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: AppointmentWindowRequest;
     readonly data: AppointmentCommandResponse;
+  };
+  readonly reportSignInFailure: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: SignInFailureReportRequest;
+    readonly data: SignInFailureReportResponse;
   };
   readonly getBookingOffer: {
     readonly params: undefined;

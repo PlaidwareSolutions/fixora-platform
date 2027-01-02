@@ -7,7 +7,8 @@
  * Searches the code and the Production configuration of the checked tree for every gate that still
  * refuses and every placeholder that is still unset, and compares what it finds with
  * `register.json` and with the paid-pilot readiness checklist. Read only: it opens files of the tree
- * and nothing else. It contacts nothing, starts no process, reads no environment variable and prints
+ * and nothing else, and loads one of them, the retention registry: a list of data that imports
+ * nothing. It contacts nothing, starts no process, reads no environment variable and prints
  * no code line and no value, only files, lines, setting names and the register's own words.
  *
  * Exit 0: nothing blocks. Exit 1: a gate is open, a find is not in the register, a register entry
@@ -15,6 +16,7 @@
  * decides nothing: only the owner signs go or no-go (OD-W11-13).
  */
 import { readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -187,6 +189,20 @@ export function registerProblems(register) {
       }
     }
   }
+  const named = register?.deferredClasses;
+  if (
+    named !== undefined &&
+    !(
+      entries.some(({ id, class: kind }) => id === named?.entry && kind === 'gate') &&
+      isText(named.file) &&
+      Array.isArray(named.ids) &&
+      named.ids.length > 0 &&
+      named.ids.every(isText) &&
+      new Set(named.ids).size === named.ids.length
+    )
+  ) {
+    problems.push('deferredClasses needs a gate, a file and a list of different ids');
+  }
   return problems;
 }
 
@@ -197,6 +213,42 @@ function pathMatcher(pattern) {
     .map((part) => part.replace(/[.[\]\\^$+?(){}|]/g, '\\$&'))
     .join('[^\\].]+');
   return new RegExp(`^${source}$`);
+}
+
+/** The ids of the record types without a decided keeping period, as the retention registry has them (loaded once in a process). */
+function readDeferredClasses(root, file) {
+  let classes;
+  try {
+    classes = createRequire(import.meta.url)(resolve(root, file)).RETENTION_CLASSES;
+  } catch {
+    classes = undefined;
+  }
+  if (!Array.isArray(classes) || classes.length === 0 || !classes.every(({ id }) => isText(id))) {
+    throw new CheckError(`${file} cannot be read as the retention registry`);
+  }
+  if (new Set(classes.map(({ id }) => id)).size !== classes.length) {
+    throw new CheckError(`${file} names a record type twice`);
+  }
+  return classes.filter(({ status }) => status === 'deferred').map(({ id }) => id);
+}
+
+/**
+ * The record types by name. Their lines (`status: 'deferred',`) are equal, so the count of a site
+ * cannot tell one from another, and a helper writes many of them with a single line: a period decided
+ * for one while another is left open would pass unseen.
+ */
+function compareDeferred(root, named) {
+  if (named === undefined) return { unregistered: [], stale: [] };
+  const { entry, file, ids } = named;
+  const now = readDeferredClasses(root, file);
+  return {
+    unregistered: now
+      .filter((id) => !ids.includes(id))
+      .map((id) => ({ file, path: `class ${id}`, rules: ['deferred'] })),
+    stale: ids
+      .filter((id) => !now.includes(id))
+      .map((id) => ({ id: entry, file, path: `class ${id}` })),
+  };
 }
 
 /** Compares what was found with the register. */
@@ -373,7 +425,10 @@ export function runCheck(root) {
   if (problems.length > 0) {
     throw new CheckError(`${REGISTER_PATH} is not sound: ${problems.join('; ')}`);
   }
-  const { states, unregistered, stale } = compare(findAll(root), register);
+  const { states, ...compared } = compare(findAll(root), register);
+  const deferred = compareDeferred(root, register.deferredClasses);
+  const unregistered = [...compared.unregistered, ...deferred.unregistered];
+  const stale = [...compared.stale, ...deferred.stale];
   const checklist = read(root, CHECKLIST_PATH);
   const drift = [
     ...checklistDrift(checklistRows(checklist), states),

@@ -54,5 +54,5 @@ The claim locks the request, then the payment. A report about a recorded charge 
 - **Another reason to stop a tried refund still closes it:** an earlier refund was reported paid. That request may never be sent (G-COM-002-25 plan, section 5).
 - **A dispute reported after the send** cannot be stopped. Since 2026-12-30 two people record such a refund from the provider's record (`FIX-COM-005-plan.md`, last part).
 - **A dispute that names no charge, or a charge Fixora does not know,** stops no refund: Fixora cannot tell whose it is. Since 2026-12-30 it stops every payout (G-COM-005-7).
-- **A dispute report that arrives while its charge is being recorded** locks no payment, because none has the charge yet. It is seen once it is saved. A refund asked for and sent in that moment could be missed.
+- A dispute report that is being saved is waited for since 2027-01-01 (G-COM-002-26-leftovers-plan.md).
 - What real Stripe does is not tested.

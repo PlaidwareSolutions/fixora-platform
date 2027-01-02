@@ -39,6 +39,7 @@
     "@fixora/domain-service-execution": "workspace:*",
     "@fixora/domain-trust-risk": "workspace:*",
     "@fixora/event-types": "workspace:*",
+    "@fixora/platform-auth": "workspace:*",
     "@fixora/platform-config": "workspace:*",
     "@fixora/platform-database": "workspace:*",
     "@fixora/platform-errors": "workspace:*",

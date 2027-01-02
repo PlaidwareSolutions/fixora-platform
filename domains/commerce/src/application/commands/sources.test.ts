@@ -32,7 +32,7 @@ const sources = readdirSync(root, { recursive: true, encoding: 'utf8' })
 // G-COM-002-9: the search for a record whose answer was lost, and the confirmation that looks again
 // G-COM-002-10: the read of a payout nobody reported on, asked by a person
 const PROVIDER_CALLS =
-  /\b(callPaymentProvider|resolvePaymentCall|settleFromRecordedEvent|readCaptureProcessingFee|readClosedCall|readSilentPayout|findCreatedRecord|confirmCreatedRecord|readPayeeStatus|askOnboardingAddress|readNothingTaken|readAndStorePayeeStatus|askPayeeStatus|askWhetherActive|isPayeeReadyForHold)\s*\(/g;
+  /\b(callPaymentProvider|resolvePaymentCall|settleFromRecordedEvent|readCaptureProcessingFee|readClosedCall|readSilentPayout|findCreatedRecord|confirmCreatedRecord|readPayeeStatus|askOnboardingAddress|readNothingTaken|readAndStorePayeeStatus|askPayeeStatus|askWhetherActive|isPayeeReadyForHold|readHold)\s*\(/g;
 const PROVIDER_CALLERS: ReadonlySet<string> = new Set([
   'commands/advance.ts',
   'commands/provider-sweep.ts',
@@ -54,6 +54,8 @@ const PROVIDER_CALLERS: ReadonlySet<string> = new Set([
   // G-COM-002-7: whether a company's account is active, asked and stored in no transaction
   'commands/payee-status.ts',
   'commands/payout-evaluation.ts',
+  // G-COM-006-1: until when a card hold is kept, read in no transaction
+  'commands/hold-looks.ts',
 ]);
 
 /** Time windows, and the comparisons that docs/implementation/FIX-COM-005-plan.md lists under G-COM-005-39. */
@@ -324,10 +326,10 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
     expect(advance.text).toMatch(
       /const \{ operation \} = prepared\.request;\s*const withheld =\s*operation === 'refund' \|\| prepared\.freesReplaced\s*\? undefined\s*: operation === 'releaseAuthorization'\s*\? await withholdIfJobNotEnded\([^;]*\)\s*: await withholdIfNotChargeable\([^;]*\);\s*if \(withheld !== undefined\) return withheld;\s*\}\s*if \(replayed !== undefined\) \{\s*outcome = replayed;\s*\} else if \(prepared\.kind === 'CALL' && providers !== undefined && !onlyReads\) \{\s*const stillOpen = intentStillOpen\([^;]*\);\s*const sent = await callPaymentProvider\(/,
     );
-    // FIX-COM-005 (plans R-9 and F-8): the claim checks the intent, then the time since the first try (G-COM-005-25), then the earlier charges, then
+    // FIX-COM-005 (plans R-9 and F-8): a refund's claim waits for dispute reports being saved, before every other lock (G-COM-002-26); then the claim checks the intent, then the time since the first try (G-COM-005-25), then the earlier charges, then
     // that a refund is of no disputed payment and not sent by whoever dealt with a dispute of it (G-COM-002-26, G-COM-005-34), then the refunds this one replaces; G-COM-005-40: that no record of money given back another way waits; G-COM-002-23: that all refunds fit in the charge; G-COM-002-14: and that no earlier hold, raise or refund is in the way, nor was one doubted since this refund was asked for; G-COM-005-13: that every earlier refund was checked
     expect(advance.text).toMatch(
-      /beforeSend: async \(tx\) => \{\s*await stillOpen\(tx\);\s*await requireRepeatWindow\(runtime, tx, operationId\);\s*await noChargeSinceFirstTry\(runtime, tx, operationId\);\s*await earlierAttemptsStillDeclined\(runtime, tx, operationId\);\s*const stop = await disputeStopsRefund\(runtime, tx, operationId, sentAgainBy\);\s*if \(stop !== undefined\) throw new RefundRetryBlocked\(stop\);\s*if \(!\(await replacedRefundsStillFailed\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('REPLACED_REFUND_IN_DOUBT'\);\s*\}\s*if \(!\(await noOutsideRecordOfRefund\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('OUTSIDE_RECORD_WAITING'\);\s*\}\s*if \(!\(await refundsFitTheCharge\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('EXCEEDS_CHARGE'\);\s*\}\s*await withholdBehindEarlierRequest\(runtime, tx, operationId\);\s*const about = await refundNewsSinceAsked\(runtime, tx, operationId\);\s*if \(about !== undefined\) throw new RefundRetryBlocked\('NEWS_SINCE_ASKED', about\);\s*await withholdBehindUncheckedRefund\(runtime, tx, operationId\);\s*await requireReleaseStillSafe\(runtime, tx, operationId\);\s*\}/,
+      /beforeSend: async \(tx\) => \{\s*if \(prepared\.request\.operation === 'refund'\) \{\s*await runtime\.reconciliation\.lockDisputeReports\(tx, 'SEND'\);\s*\}\s*await stillOpen\(tx\);\s*await requireRepeatWindow\(runtime, tx, operationId\);\s*await noChargeSinceFirstTry\(runtime, tx, operationId\);\s*await earlierAttemptsStillDeclined\(runtime, tx, operationId\);\s*const stop = await disputeStopsRefund\(runtime, tx, operationId, sentAgainBy\);\s*if \(stop !== undefined\) throw new RefundRetryBlocked\(stop\);\s*if \(!\(await replacedRefundsStillFailed\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('REPLACED_REFUND_IN_DOUBT'\);\s*\}\s*if \(!\(await noOutsideRecordOfRefund\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('OUTSIDE_RECORD_WAITING'\);\s*\}\s*if \(!\(await refundsFitTheCharge\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('EXCEEDS_CHARGE'\);\s*\}\s*await withholdBehindEarlierRequest\(runtime, tx, operationId\);\s*const about = await refundNewsSinceAsked\(runtime, tx, operationId\);\s*if \(about !== undefined\) throw new RefundRetryBlocked\('NEWS_SINCE_ASKED', about\);\s*await withholdBehindUncheckedRefund\(runtime, tx, operationId\);\s*await requireReleaseStillSafe\(runtime, tx, operationId\);\s*\}/,
     );
     const check = advance.text.slice(
       advance.text.indexOf('async function withholdIfNotChargeable('),

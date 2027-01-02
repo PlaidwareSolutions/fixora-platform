@@ -79,6 +79,8 @@ export interface PaymentOptions {
     readonly otherCharged?: boolean;
   };
   readonly inDoubt?: boolean;
+  /** The card provider keeps the hold no longer (`hold_ended`). */
+  readonly holdEnded?: boolean;
   readonly requests?: readonly ('WAITING' | 'RESOLVED')[];
   readonly id?: string;
   readonly workOrderId?: string;
@@ -141,6 +143,7 @@ export function paymentBody(o: PaymentOptions = {}) {
             other_payment_charged: o.difference.otherCharged ?? false,
           },
     charge_in_doubt: o.inDoubt ?? false,
+    ...(o.holdEnded === true ? { hold_ended: true } : {}),
     dispute_return:
       o.bankReturn === undefined
         ? null

@@ -154,6 +154,23 @@
       ]
     },
     {
+      "operationId": "reportSignInFailure",
+      "method": "POST",
+      "path": "/api/v1/auth/sign-in-failures",
+      "security": [],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_BODY_INVALID_JSON",
+        "API_BODY_TOO_LARGE",
+        "API_REQUEST_TIMEOUT",
+        "API_UNSUPPORTED_MEDIA_TYPE",
+        "AUTH_SIGN_IN_REPORT_INVALID",
+        "INTERNAL_UNEXPECTED"
+      ]
+    },
+    {
       "operationId": "getBookingOffer",
       "method": "GET",
       "path": "/api/v1/booking/offer",
