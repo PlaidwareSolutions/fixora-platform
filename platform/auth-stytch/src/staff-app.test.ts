@@ -218,6 +218,78 @@ describe('the shared staff-app composition (FIX-SEC-005 Part 2, P2-D1)', () => {
     });
     expect(lines[0]).not.toContain('staff@example.test');
   });
+
+  test('another session at the authenticator step: the earlier one is ended, and a failure of that is logged and stops nothing', async () => {
+    const written: string[] = [];
+    const revoked: unknown[] = [];
+    const answer = (id: string) => ({
+      user_id: 'user-test-1',
+      session_token: `token-of-${id}`,
+      session_jwt: 'aaa.bbb.ccc',
+      session: { session_id: id, user_id: 'user-test-1', started_at: new Date().toISOString() },
+    });
+    const answers: Record<string, unknown> = {
+      '/v1/otps/email/send': { email_id: 'email-test-1' },
+      '/v1/otps/authenticate': answer('session-1'),
+      '/v1/totps/authenticate': answer('session-2'),
+    };
+    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+      written.push(String(chunk));
+      return true;
+    });
+    const outcomes: unknown[] = [];
+    try {
+      const layer = createStaffAppLayer({
+        appName: 'operations-web',
+        settings: settings(LOCAL, PROVIDER),
+        cookieName: '__Host-fixora-mgmt',
+        operations: [],
+        fetch: (input, init) => {
+          const path = new URL(input).pathname;
+          if (path === '/v1/sessions/revoke') {
+            revoked.push(JSON.parse(init?.body as string));
+            return Promise.resolve(new Response('', { status: 503 }));
+          }
+          return Promise.resolve(new Response(JSON.stringify(answers[path]), { status: 200 }));
+        },
+      });
+      let cookie = '';
+      for (const [path, body] of [
+        ['/session/email-code', { email: 'staff@example.test' }],
+        ['/session/email-code/confirm', { code: '123456' }],
+        ['/session/second-factor/challenge', { code: '246810' }],
+      ] as const) {
+        const response = await layer.session(
+          new Request(`http://127.0.0.1:5600${path}`, {
+            method: 'POST',
+            headers: {
+              origin: 'http://127.0.0.1:5600',
+              'content-type': 'application/json',
+              cookie,
+            },
+            body: JSON.stringify(body),
+          }),
+        );
+        cookie = response.headers.get('set-cookie')?.split(';')[0] ?? cookie;
+        outcomes.push(await response.json());
+      }
+    } finally {
+      stdout.mockRestore();
+    }
+    expect(outcomes.at(-1)).toEqual({ outcome: 'verified' });
+    expect(revoked).toEqual([{ session_token: 'token-of-session-1' }]);
+    const lines = written
+      .join('')
+      .split('\n')
+      .filter((line) => line.includes('authentication provider call failed'));
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0] ?? '')).toMatchObject({
+      level: 'warn',
+      operation: 'session_revoke',
+      outcome: 'provider_error',
+    });
+    expect(written.join('')).not.toContain('token-of-');
+  });
 });
 
 describe('sessions in Redis (FIX-SEC-005 Part 3c, ADR-0022)', () => {

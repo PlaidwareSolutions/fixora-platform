@@ -182,6 +182,7 @@ export async function signIn({
   onCall,
   stopped = () => false,
   onNotRevoked = () => undefined,
+  onFirstNotRevoked = () => undefined,
   onMaybeOpen = () => undefined,
 }) {
   const goOn = () => {
@@ -234,6 +235,12 @@ export async function signIn({
     });
     const sessionToken = tokenOf(second, 'session_token');
     current = sessionToken;
+    // one sign-in holds one session: another one with the second factor ends the first
+    const firstId = first.session?.session_id;
+    const secondId = second.session?.session_id;
+    if (typeof firstId === 'string' && typeof secondId === 'string' && firstId !== secondId) {
+      if (!(await revokeQuietly(context, firstToken))) onFirstNotRevoked();
+    }
     goOn();
     return { sessionToken, revoke };
   } catch (error) {
@@ -368,6 +375,7 @@ export async function main(argv, env = process.env, deps = {}) {
       },
       stopped: () => ending,
       onNotRevoked: () => print(NOT_REVOKED),
+      onFirstNotRevoked: () => print(MAYBE_OPEN),
       onMaybeOpen: () => print(MAYBE_OPEN),
     });
     print(

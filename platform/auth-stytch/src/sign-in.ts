@@ -111,11 +111,13 @@ function sessionOf(body: Record<string, unknown>): ProviderSession | undefined {
   const token = body.session_token;
   const jwt = body.session_jwt;
   const started = session?.started_at;
+  const id = session?.session_id;
   if (!isSubject(subject) || !isToken(token) || !isToken(jwt) || !JWT.test(jwt)) return undefined;
   if (typeof started !== 'string' || !ISO_UTC.test(started)) return undefined;
   const startedAt = Date.parse(started);
   if (Number.isNaN(startedAt)) return undefined;
   return Object.freeze({
+    ...(isSubject(id) ? { id } : {}),
     subject,
     sessionToken: new BearerCredential(token),
     bearer: new BearerCredential(jwt),
@@ -180,6 +182,7 @@ const CODE_REFUSALS = [
   'otp_expired',
   'totp_code_not_found',
   'totp_code_expired',
+  'unable_to_auth_totp_code',
 ];
 
 /**
