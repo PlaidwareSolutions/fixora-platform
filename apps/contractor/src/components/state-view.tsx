@@ -113,6 +113,7 @@ export function StateView({
   retryAfterMs,
   headingLevel = 2,
   change = false,
+  words,
 }: {
   readonly state: ViewState;
   readonly reference?: string;
@@ -125,14 +126,17 @@ export function StateView({
   readonly headingLevel?: 1 | 2;
   /** It answers a change the person sent, not the opening of a page. */
   readonly change?: boolean;
+  /** Words that name the thing on this page, where the general ones would say too little. */
+  readonly words?: { readonly title: string; readonly body: string } | undefined;
 }) {
   const Heading = headingLevel === 1 ? 'h1' : 'h2';
   const copy =
-    change && state === 'forbidden'
+    words ??
+    (change && state === 'forbidden'
       ? CHANGE_NOT_ALLOWED
       : change && state === 'timeout'
         ? CHANGE_TIMEOUT
-        : COPY[state];
+        : COPY[state]);
   const alert = state !== 'loading' && state !== 'empty';
   return (
     <section

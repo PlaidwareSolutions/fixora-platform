@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
-import { CredentialList, EligibilityBlock, RosterList } from './roster';
+import { CredentialList, EligibilityBlock, RosterList, TechnicianProblem } from './roster';
 
 const T = {
   id: '0a1b2c3d-1111-4111-8111-111111111111',
@@ -105,5 +105,29 @@ describe('the roster views (FIX-CON-003)', () => {
     expect(renderToStaticMarkup(<CredentialList credentials={[]} />)).toContain(
       'No credentials yet.',
     );
+  });
+});
+
+describe('a technician page that does not open', () => {
+  const problem = (state: 'validation' | 'not_found' | 'forbidden' | 'unavailable') =>
+    renderToStaticMarkup(
+      <TechnicianProblem state={state} reference="ref-1" onRetry={() => undefined} />,
+    );
+
+  it('a broken link says the technician was not found, with the way back to the list', () => {
+    for (const state of ['validation', 'not_found'] as const) {
+      const markup = problem(state);
+      expect(markup).toContain('data-state="not_found"');
+      expect(markup).toContain('<h1>Technician not found</h1>');
+      expect(markup).toContain('href="/technicians"');
+      expect(markup).not.toContain('Check what you entered');
+      expect(markup).not.toContain('Try again');
+    }
+  });
+
+  it('a refusal and an outage keep their own words', () => {
+    expect(problem('forbidden')).toContain('You do not have access');
+    expect(problem('forbidden')).not.toContain('not found');
+    expect(problem('unavailable')).toContain('Try again');
   });
 });
