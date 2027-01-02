@@ -562,3 +562,9 @@ Content decided under G-PROD-005-3 and OD-W2-08 (recommended option, confirmed b
 **Recorded with the FIX-CON-013 plan (`docs/implementation/FIX-CON-013-plan.md`) under the owner's standing delegation for specification amendments (2026-11-03). The text above is unchanged; no command, route, permission, event or migration is added.**
 
 - **Section 8, Query Contract.** `ListOrganizationAdministrators` (Query, facade only) answers the accounts that administer one company now, from current data: the administrator role in that company and an active account. User ids only, never a role, a name or a way of contact. Engagement asks it when it writes a notice about the company, and keeps no copy. An unknown company has none.
+
+# Amendment 2027-01-01: reading one's own consents needs no role (Z-131)
+
+**Recorded with the Z-131 plan (`docs/implementation/Z-131-own-consent-read-plan.md`) under the part-owner's standing instruction of 2026-12-31, recommended option taken. The text above is unchanged; no wording, command, route, permission, role link, event, migration or retention value is added or changed.**
+
+- **Section 8, Query Contract.** `GetEffectiveConsent`, `GetConsentHistory` and `GetVoiceInputConsent` (`consent.read`) are open to every registered person for their own consents, also without a role that holds the key. Until now only withdrawing was. A suspended or closed account still reads none of them, and granting still needs the role. The answers are the same as before and are always about the signed-in person.

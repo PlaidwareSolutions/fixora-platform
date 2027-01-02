@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import {
   type CallResult,
   type IdentityApi,
+  PROVIDER,
   type Principal,
   activeUser,
   startIdentityApi,
@@ -146,11 +148,12 @@ describe('FIX-ID-010 under a test wording', { timeout: 60_000 }, () => {
     await world.sql('UPDATE identity.role_assignments SET revoked_at = now() WHERE user_id = $1', [
       withoutRole.userId,
     ]);
-    // granting and reading need the role, withdrawing does not
+    // granting needs the role; reading (Z-131) and withdrawing do not
     expect(brief(await grant(withoutRole.principal))).toEqual([403, 'AUTH_FORBIDDEN']);
     expect(
       brief(await withdraw(withoutRole.principal, { policy_or_terms_version: 'some-other' })),
     ).toEqual([200, 'WITHDRAWN']);
+    expect((await read(withoutRole.principal)).status).toBe('WITHDRAWN');
     const suspended = await activeUser(a());
     await grant(suspended.principal);
     await world.sql("UPDATE identity.users SET status = 'SUSPENDED' WHERE id = $1", [
@@ -163,6 +166,125 @@ describe('FIX-ID-010 under a test wording', { timeout: 60_000 }, () => {
       [`{${withoutRole.userId},${suspended.userId}}`],
     );
     expect(stored.map((row) => row.version)).toEqual([WORDING, WORDING]);
+  });
+
+  /** The three reads of one's own consent, whole answers. */
+  const reads = async (principal: Principal | undefined, query = '') => {
+    const answers: (readonly [string, CallResult])[] = [];
+    for (const [operationId, path] of [
+      ['getEffectiveConsent', '/api/v1/me/consents'],
+      ['getConsentHistory', '/api/v1/me/consents/history'],
+      ['getVoiceInputConsent', '/api/v1/me/voice-input-consent'],
+    ] as const) {
+      const answer = await a().call({
+        operationId,
+        method: 'GET',
+        path: `${path}${query}`,
+        ...(principal === undefined ? {} : { principal }),
+      });
+      answers.push([operationId, answer]);
+    }
+    return answers;
+  };
+  const shown = async (principal: Principal | undefined, query = '') =>
+    (await reads(principal, query)).map(([name, answer]) => [
+      name,
+      answer.status,
+      answer.code ?? answer.data,
+    ]);
+
+  /** A registered, verified person whom nobody ever gave the homeowner role (no registration). */
+  const personWithoutHomeowner = async (): Promise<Person> => {
+    const principal = a().principal();
+    const userId = randomUUID();
+    await world.sql("INSERT INTO identity.users (id, status) VALUES ($1, 'PENDING_VERIFICATION')", [
+      userId,
+    ]);
+    await world.sql("UPDATE identity.users SET status = 'ACTIVE' WHERE id = $1", [userId]);
+    await world.sql('INSERT INTO identity.user_profiles (user_id) VALUES ($1)', [userId]);
+    await world.sql(
+      'INSERT INTO identity.auth_identity_references (user_id, provider, subject) VALUES ($1, $2, $3)',
+      [userId, PROVIDER, principal.subject],
+    );
+    return { principal, userId };
+  };
+  const rolesOf = async (userId: string) =>
+    (
+      await world.sql<{ key: string }>(
+        'SELECT r.key FROM identity.role_assignments ra JOIN identity.roles r ON r.id = ra.role_id WHERE ra.user_id = $1',
+        [userId],
+      )
+    ).map((row) => row.key);
+
+  test.each(['technician', 'platform_admin'] as const)(
+    'Z-131: a person who only ever was %s reads and withdraws the own consents, and grants none',
+    async (role) => {
+      const person = await personWithoutHomeowner();
+      if (role === 'technician') {
+        await world.enroll(person, (await world.company()).id, role);
+      } else {
+        await world.sql(
+          "INSERT INTO identity.role_assignments (user_id, role_id, scope_type) SELECT $1, id, 'platform' FROM identity.roles WHERE key = $2",
+          [person.userId, role],
+        );
+      }
+      expect(await rolesOf(person.userId)).toEqual([role]);
+      // what somebody with the role who never agreed is told, to the letter
+      const never = await shown((await activeUser(a())).principal);
+      expect(never.map(([, status]) => status)).toEqual([200, 200, 200]);
+      expect(await shown(person.principal)).toEqual(never);
+      expect(brief(await grant(person.principal))).toEqual([403, 'AUTH_FORBIDDEN']);
+      // a consent that is there: given while the person had the role
+      await world.sql(
+        "INSERT INTO identity.consents (user_id, consent_type, scope, status, policy_or_terms_version, effective_at) VALUES ($1, 'voice_input', 'homeowner_account', 'GRANTED', $2, now())",
+        [person.userId, WORDING],
+      );
+      expect((await read(person.principal)).status).toBe('GRANTED');
+      expect(brief(await withdraw(person.principal))).toEqual([200, 'WITHDRAWN']);
+      expect((await read(person.principal)).status).toBe('WITHDRAWN');
+      expect(await history(person.principal)).toEqual([
+        ['voice_input', 'GRANTED', WORDING],
+        ['voice_input', 'WITHDRAWN', WORDING],
+      ]);
+    },
+  );
+
+  test('Z-131: the answer is always about the session: another person, named or not, never shows', async () => {
+    const other = await activeUser(a());
+    await grant(other.principal);
+    const person = await personWithoutHomeowner();
+    const own = await shown(person.principal);
+    expect(own.map(([, status]) => status)).toEqual([200, 200, 200]);
+    expect(JSON.stringify(own)).not.toContain('"GRANTED"');
+    // an account with a consent, and an account that does not exist: one and the same answer
+    for (const id of [other.userId, randomUUID()]) {
+      expect(await shown(person.principal, `?user_id=${id}&userId=${id}`)).toEqual(own);
+    }
+    expect((await read(other.principal)).status).toBe('GRANTED');
+    // signed in but not registered: refused alike, whatever is asked
+    const unregistered = a().principal();
+    for (const query of ['', `?user_id=${other.userId}`, `?user_id=${randomUUID()}`]) {
+      for (const [name, answer] of await reads(unregistered, query)) {
+        expect([name, answer.status]).toEqual([name, 403]);
+        expect(JSON.stringify(answer.body)).not.toContain(other.userId);
+      }
+    }
+    for (const [name, answer] of await reads(undefined)) {
+      expect([name, answer.status]).toEqual([name, 401]);
+    }
+  });
+
+  test('Z-131: a suspended and a closed account without the role read nothing', async () => {
+    for (const status of ['SUSPENDED', 'CLOSED'] as const) {
+      const person = await personWithoutHomeowner();
+      await world.sql('UPDATE identity.users SET status = $2 WHERE id = $1', [
+        person.userId,
+        status,
+      ]);
+      for (const [name, answer] of await reads(person.principal)) {
+        expect([name, ...brief(answer)]).toEqual([name, 403, 'AUTH_FORBIDDEN']);
+      }
+    }
   });
 });
 
