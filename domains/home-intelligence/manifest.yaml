@@ -85,8 +85,6 @@ operations:
     - GetWaitlistDemand
     - GetGeographyPath
     - ListServiceRegions
-    # Amendment 2027-01-02 (FIX-RISK-005): facade only, for the place-hold route
-    - PropertyExists
     # Amendment 2026-11-27 (FIX-HOME-008 D-10): the completed work of a property
     - ListServiceHistory
     # Amendment 2026-11-27 (FIX-HOME-009 D-13): the homeowner's warranty entries and maintenance records
@@ -96,6 +94,8 @@ operations:
     - ListEquipmentForTechnician
     # Amendment 2026-12-28 (OD-W4-09): the address of a job, one line, behind a switch
     - GetServiceAddressForTechnician
+    # Amendment 2027-01-02 (FIX-RISK-005): facade only, for the place-hold route
+    - PropertyExists
   # Section 16
   jobs:
     - MaintenanceDueScan

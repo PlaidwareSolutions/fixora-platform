@@ -2529,6 +2529,10 @@
           "text": "export const REFUSING_BLOCK_SUBJECT: BlockSubjectReader = Object.freeze((): Promise<boolean> =>"
         },
         {
+          "file": "apps/api/src/composition/hold-subject.ts",
+          "text": "export const REFUSING_HOLD_SUBJECT: HoldSubjectReader = Object.freeze((): Promise<boolean> =>"
+        },
+        {
           "file": "apps/api/src/composition/override-scope.ts",
           "text": "export const REFUSING_OVERRIDE_SCOPE: OverrideScopeReader = Object.freeze((): Promise<null> =>"
         },
