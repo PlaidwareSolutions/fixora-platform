@@ -87,6 +87,10 @@ export const OLDEST_RESOLVED_OVERDUE_SQL =
 export const READ_WATCHED_EVENTS_SQL =
   'SELECT id, event_type, event_version, aggregate_type, aggregate_id, payload_json, metadata_json, occurred_at, recorded_at, correlation_id, causation_id, market_id, actor_type, actor_id, attempt_count, last_error, next_attempt_at, published_at FROM platform.outbox_events WHERE published_at IS NOT NULL AND redispatch_settled_at IS NULL AND (published_at, id) > ($1, $2::uuid) ORDER BY published_at, id LIMIT $3';
 
+/** The one stored event a delivered job names (`stored-event.ts`); served by the primary key. */
+export const READ_MATCHING_EVENT_SQL =
+  'SELECT id, event_type, event_version, aggregate_type, aggregate_id, payload_json, metadata_json, occurred_at, recorded_at, correlation_id, causation_id, market_id, actor_type, actor_id, attempt_count, last_error, next_attempt_at FROM platform.outbox_events WHERE id = $1 AND event_type = $2 AND event_version = $3 AND aggregate_type = $4 AND aggregate_id = $5 AND payload_json = $6::jsonb';
+
 export const SETTLE_REDISPATCH_SQL =
   'UPDATE platform.outbox_events SET redispatch_settled_at = $2 WHERE id = ANY($1::uuid[]) AND published_at IS NOT NULL AND redispatch_settled_at IS NULL';
 

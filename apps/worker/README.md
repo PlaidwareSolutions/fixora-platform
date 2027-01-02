@@ -119,7 +119,7 @@ The worker runs a BullMQ consumer runner beside the dispatcher (`createEventJobW
 `@fixora/platform-queues`; routing in `src/consumers.ts`). Each `event.dispatch` job is validated against
 the loaded event contracts, then handed to every consumer registered for its type, each in its own
 transaction under `consumeOnce`, with the event's correlation and the event as causation. A final
-failure writes `platform.job_failures`; a job that is not a valid dispatched envelope, or is well formed but has no matching row in `platform.outbox_events` (same id, type, version, aggregate and payload), is recorded at once under `event-router` and never applied (Redis is not authoritative). If the failure record itself cannot be written the job is delayed and delivered again, never completed. A type no consumer handles completes with no effect.
+failure writes `platform.job_failures`; a job that is not a valid dispatched envelope, or is well formed but has no matching row in `platform.outbox_events` (same id, type, version, aggregate and payload; the consumers get that stored row), is recorded at once under `event-router` and never applied (Redis is not authoritative). If the failure record itself cannot be written the job is delayed and delivered again, never completed. A type no consumer handles completes with no effect.
 Registered consumers: `customer-identity.property-created` (grants the household named in
 `PROPERTY_CREATED` access, through the registered schema), the four Customer & Identity erasure consumers
 (FIX-ID-006 Part B, ADR-0017: `customer-identity.deletion-due` records an erasure intent; `.deletion-cleared`,

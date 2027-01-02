@@ -40,6 +40,7 @@ import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { type FakeProvider, createFakeProvider } from '../test-support/analysis-fakes.js';
+import { createEventJobReader } from '../event-job.js';
 import { AI_ORCHESTRATOR_WAITING } from './errors.js';
 import {
   type Orchestrator,
@@ -806,6 +807,27 @@ describe('FIX-DIAG-007 orchestrator against PostgreSQL', () => {
       ['start-media', stepOperationId(heldEvent, 'start-media')],
       ['route', stepOperationId(heldEvent, 'route')],
     ]);
+  });
+
+  test('a job is read as the stored event, whatever else it says', async () => {
+    const c = await submitted(ALLOW, { assets: 1 });
+    const job = await jobFor(c);
+    const genuine = job.data as EventEnvelope;
+    const read = createEventJobReader({
+      database: db(),
+      contracts,
+      logger,
+      clock: () => new Date(),
+      eventType: CASE_SUBMITTED_EVENT_TYPE,
+      routerJobType: 'fixture-router',
+      refusedMessage: 'fixture job refused',
+      wrongEventIssue: 'another event',
+    });
+    const other = { ...genuine, actor_id: randomUUID(), correlation_id: randomUUID() };
+    expect(await read({ ...job, data: other })).toEqual(genuine);
+    expect(
+      await read({ ...job, data: { ...genuine, aggregate_id: randomUUID() } }),
+    ).toBeUndefined();
   });
 
   test('concurrent deliveries of one event: a loser is refused by the domain, never corrupts, and its retry finds the work done', async () => {
