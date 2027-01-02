@@ -393,7 +393,8 @@ function UnmatchedItem({
           company cannot close this item.
         </p>
       )}
-      <CloseUnmatchedForm context={context} item={item} />
+      {/* a further report is another version of the item: a step opened before it ends */}
+      <CloseUnmatchedForm key={item.version} context={context} item={item} />
     </details>
   );
 }
@@ -444,7 +445,7 @@ export function CompanyItem({
           onRecorded={onRecorded}
         />
       ) : null}
-      {mayClose ? <CloseUnmatchedForm context={context} item={item} /> : null}
+      {mayClose ? <CloseUnmatchedForm key={item.version} context={context} item={item} /> : null}
       {mayClose && (mayOnboard || !isLostCompanyAccount(item)) ? null : (
         <p className="hint" data-testid="not-your-action">
           Some actions are not shown: your account cannot use them.

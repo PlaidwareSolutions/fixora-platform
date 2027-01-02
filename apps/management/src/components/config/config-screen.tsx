@@ -168,7 +168,13 @@ function ContactSetting({
               <SetContactForm key={version} context={context} one={one} version={version} />
             ) : null}
             {earlier === null ? null : (
-              <GoBackForm context={context} one={one} version={version} previous={earlier.value} />
+              <GoBackForm
+                key={`back:${String(version)}`}
+                context={context}
+                one={one}
+                version={version}
+                previous={earlier.value}
+              />
             )}
           </Changes>
         )}

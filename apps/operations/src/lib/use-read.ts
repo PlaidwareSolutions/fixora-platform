@@ -195,7 +195,7 @@ export function useRead<T, R extends ReadRefusal>(
   return {
     state,
     refresh,
-    busy: deps !== undefined && answered?.asked !== asked,
+    busy: deps !== undefined && (answered?.asked !== asked || underWay),
     offline,
     turn: tick,
   };
