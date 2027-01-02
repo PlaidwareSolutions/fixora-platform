@@ -53,6 +53,7 @@ describe('FIX-API-004 versioned updates against a real PostgreSQL', () => {
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
       logger: createLogger({
         identity: {

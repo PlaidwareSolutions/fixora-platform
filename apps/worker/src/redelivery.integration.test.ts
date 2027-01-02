@@ -208,6 +208,7 @@ describe('G-PLAT-EVT-REDELIVER-1 the event-redelivery job against real PostgreSQ
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(required('DATABASE_URL')) },
       logger,
     });

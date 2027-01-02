@@ -13,7 +13,8 @@ export interface TechnicianRef {
 
 /**
  * The credentials and skills the active requirement set demands (OD-W3-02). `null` when no policy
- * supplies one. The production adapter answers `null` until FIX-RISK-013 defines how a requirement
+ * supplies one; a set that could not be read may reject, which every caller reads as no set except the
+ * recalculation, which then records nothing. The production adapter answers `null` until FIX-RISK-013 defines how a requirement
  * set is read, so nobody is eligible and nobody activates (the sequence's stated behaviour).
  */
 export interface EligibilityRequirementsPort {

@@ -60,6 +60,7 @@ describe('FIX-API-004 versioned command against the real database', () => {
   beforeAll(async () => {
     const logger = createLogger({ identity, sink: createMemorySink() });
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
       logger,
     });

@@ -281,10 +281,12 @@ describe('FIX-ID-004 consumer runner against real PostgreSQL and Redis', () => {
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(required('DATABASE_URL')) },
       logger,
     });
     decision = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(required('DATABASE_URL')) },
       logger,
       pool: DECISION_POOL_SETTINGS,

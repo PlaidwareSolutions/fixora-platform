@@ -172,6 +172,7 @@ describe('FIX-PLAT-010 the flag store over PostgreSQL', () => {
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
       logger: logger(),
     });
@@ -668,6 +669,7 @@ describe('FIX-PLAT-010 the flag store over PostgreSQL', () => {
     expect(second).toBe(first);
 
     const unreachable = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue('postgres://fixora@127.0.0.1:1/none') },
       logger: logger(),
     });
@@ -681,6 +683,36 @@ describe('FIX-PLAT-010 the flag store over PostgreSQL', () => {
       expect(off).toMatchObject({ enabled: false, reason: 'source-unavailable' });
     } finally {
       await unreachable.close();
+    }
+  });
+
+  test('G-COM-005-62: a read that waits for a lock too long is off and is not kept; the next one says what is set', async () => {
+    const proposed = await propose(alice, NEW_FLOW.key, {
+      kind: 'change',
+      rules: MARKET_ON,
+      reason: 'pilot market first',
+    });
+    await approve(bob, NEW_FLOW.key, proposed.data.feature_flag_rollout_id);
+    const deciding = createDatabase({
+      lockWaitMs: 200,
+      config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
+      logger: logger(),
+    });
+    try {
+      // the same source, which keeps what it read for 30 seconds
+      const source = createPostgresFlagSource({ database: deciding, catalog });
+      const ask = () =>
+        resolveFlag(
+          { flag: NEW_FLOW, context: { environment: 'staging', market: 'houston' } },
+          { source },
+        );
+      await db().transaction(async (tx) => {
+        await tx.query('LOCK TABLE platform.feature_flags IN ACCESS EXCLUSIVE MODE');
+        expect(await ask()).toMatchObject({ enabled: false, reason: 'source-unavailable' });
+      });
+      expect(await ask()).toMatchObject({ enabled: true, reason: 'rule-on' });
+    } finally {
+      await deciding.close();
     }
   });
 });

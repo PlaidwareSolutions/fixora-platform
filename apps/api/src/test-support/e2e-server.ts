@@ -81,7 +81,12 @@ import {
   createFakeAuthenticationProvider,
 } from '@fixora/platform-auth/testing';
 import { SecretValue } from '@fixora/platform-config';
-import { type Database, createDatabase, databaseSection } from '@fixora/platform-database';
+import {
+  LOCK_WAIT_MS,
+  type Database,
+  createDatabase,
+  databaseSection,
+} from '@fixora/platform-database';
 import {
   BUNDLED_MIGRATION_FUNCTIONS,
   BUNDLED_MIGRATION_TABLES,
@@ -466,6 +471,7 @@ async function addHouseholdMember(
 export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   const logger = createLogger({ identity: IDENTITY, sink: createStdoutSink(), level: 'warn' });
   const database = createDatabase({
+    lockWaitMs: LOCK_WAIT_MS.API,
     config: { DATABASE_URL: new SecretValue(databaseUrl()) },
     logger,
   });
@@ -498,6 +504,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   const application = composition.application;
   // as the bootstrap: the waitlist consent is read through the facade on its own pool (FIX-HOME-006 D8)
   const decisionDatabase = createDatabase({
+    lockWaitMs: LOCK_WAIT_MS.DECISION,
     config: { DATABASE_URL: new SecretValue(databaseUrl()) },
     logger,
   });

@@ -18,7 +18,9 @@ import {
   scopeSeenFor,
 } from './test-support/commerce-payouts.js';
 import { createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
+import { holdLock } from './test-support/held-lock.js';
 import {
+  type CallResult,
   type IdentityApi,
   type Principal,
   activeUser,
@@ -175,8 +177,9 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
       sessions: SESSIONS,
       declared: createDeclaredPolicies(COMMERCE_POLICY_DEFINITIONS),
       commerce: { providers: fake.providers },
-      // review round 2, D: a short deadline, so one statement held by the test outlives it
-      requestTimeoutMs: 4_000,
+      // review round 2, D: a short deadline, so one statement held by the test outlives it; longer than two
+      // waits for a lock, so that one which ends is answered before it (G-COM-005-62)
+      requestTimeoutMs: 8_000,
     });
     world = new SupplyWorld(a());
     await world.start();
@@ -619,7 +622,7 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
     a().faults.onStatement(async (text) => {
       if (armed && text.includes('INSERT INTO commerce.provider_call_intents')) {
         armed = false;
-        await new Promise((resolve) => setTimeout(resolve, 5_000));
+        await new Promise((resolve) => setTimeout(resolve, 9_000));
       }
     });
     const key = randomUUID();
@@ -707,6 +710,9 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
     occurredAt: new Date(),
   });
   let policiesActive = false;
+  /** Made by the tests below, for the ones about a held lock. */
+  let refundable = '';
+  let ready = { payoutId: '' };
   async function activateTestPolicies(): Promise<void> {
     if (policiesActive) return;
     policiesActive = true;
@@ -822,6 +828,7 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
       applied: () => inState(() => staffPayment(refunded.id), 'PARTIALLY_REFUNDED'),
     });
     expect((await staffPayment(refunded.id)).refunds).toHaveLength(1);
+    refundable = refunded.id;
 
     // a payout: released, declined by the provider, then sent again by a person
     const paid = await newPayment(4);
@@ -1150,6 +1157,20 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
       );
     const sent = fake.scripts.createPayout.callCount;
 
+    // G-COM-005-62, LL-9: a read that waits for a lock too long is "not known", never "no block"
+    const release = await holdLock(
+      a().database,
+      'LOCK TABLE risk.eligibility_blocks IN ACCESS EXCLUSIVE MODE',
+    );
+    try {
+      const unread = await act('evaluate');
+      expect(unread.data, JSON.stringify(unread.body)).toMatchObject({
+        eligibility: { eligible: false, reasons: ['RISK_HOLD_UNKNOWN'] },
+      });
+    } finally {
+      await release();
+    }
+
     const first = await block();
     const refused = await act('evaluate');
     expect(refused.status, JSON.stringify(refused.body)).toBe(200);
@@ -1168,11 +1189,141 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
     expect((await act('evaluate')).status).toBe(200);
     expect(await staffPayout(payoutId)).toMatchObject({ state: 'HOLD' });
 
-    await block();
+    const second = await block();
     const stopped = await act('release');
     expect(stopped.status).toBe(409);
     expect(stopped.code).toBe('COMMERCE_PAYOUT_NOT_ELIGIBLE');
     expect(await staffPayout(payoutId)).toMatchObject({ state: 'HOLD' });
     expect(fake.scripts.createPayout.callCount).toBe(sent);
+    await risk((tx) =>
+      a().risk.commands.clearEligibilityBlock(tx, {
+        blockId: second.block.id,
+        reasonCode: 'MANUAL_STAFF_CLEAR',
+        operationId: randomUUID(),
+        actor,
+      }),
+    );
+    ready = { payoutId };
   }, 60_000);
+
+  describe('G-COM-005-62: a step behind a lock that somebody else holds', () => {
+    const ENDED = { status: 503, code: 'DATABASE_SERIALIZATION_FAILURE', retryable: true };
+    const ended = (response: CallResult) => ({
+      status: response.status,
+      code: response.code,
+      retryable: (response.body as { error?: { retryable?: unknown } }).error?.retryable,
+    });
+    const heldRow = (table: 'payments' | 'payouts') =>
+      `SELECT 1 FROM commerce.${table} WHERE id = $1 FOR UPDATE`;
+    const payoutRequests = () =>
+      sql('SELECT operation_id FROM commerce.payout_release_intents WHERE payout_id = $1', [
+        ready.payoutId,
+      ]);
+    /** Once with the lock held, then with the same key and body when it is free. */
+    async function askedAgain(
+      ask: () => Promise<CallResult>,
+      lock: readonly [string, readonly string[]],
+      whileHeld: (first: CallResult) => Promise<void>,
+    ): Promise<void> {
+      const release = await holdLock(a().database, ...lock);
+      try {
+        await whileHeld(await ask());
+      } finally {
+        await release();
+      }
+      const again = await ask();
+      expect(again.status, JSON.stringify(again.body)).toBe(202);
+      expect(again.headers.get('idempotency-replayed')).not.toBe('true');
+    }
+
+    test('a refund ends after three seconds with "try again"; nothing is written or sent, and the same key does it once afterwards', async () => {
+      const id = refundable;
+      const { version, refunds } = await staffPayment(id);
+      const before = fake.scripts.refund.callCount;
+      const key = randomUUID();
+      const body = { expected_version: version, amount: usd(300), reason: 'a second part' };
+      fake.scripts.refund.script(succeed(confirmed('re_held', 300n)));
+      await askedAgain(
+        () =>
+          call(
+            'refundPayment',
+            'POST',
+            `/manage/payments/${id}/refunds`,
+            staff.principal,
+            body,
+            key,
+          ),
+        [heldRow('payments'), [id]],
+        async (first) => {
+          expect(ended(first)).toEqual(ENDED);
+          expect((await staffPayment(id)).refunds).toHaveLength(refunds.length);
+          expect(fake.scripts.refund.callCount).toBe(before);
+        },
+      );
+      await expect.poll(() => fake.scripts.refund.callCount, { timeout: 10_000 }).toBe(before + 1);
+      expect((await staffPayment(id)).refunds).toHaveLength(refunds.length + 1);
+    }, 60_000);
+
+    // LL-9: whatever the release asks on the decision pool, a late answer is neither a yes nor a no that stays
+    test.each([
+      ['the blocks of the company', 'risk.eligibility_blocks'],
+      ['the claims of the job', 'risk.claims'],
+      ['the rule for a release', 'risk.policy_versions'],
+    ])(
+      'a release that cannot read %s in time sends nothing and records nothing',
+      async (_, table) => {
+        const sent = fake.scripts.createPayout.callCount;
+        const requests = (await payoutRequests()).length;
+        const before = await staffPayout(ready.payoutId);
+        const release = await holdLock(
+          a().database,
+          `LOCK TABLE ${table} IN ACCESS EXCLUSIVE MODE`,
+        );
+        try {
+          const refused = await call(
+            'releasePayout',
+            'POST',
+            `/manage/payouts/${ready.payoutId}/release`,
+            staff.principal,
+            { expected_version: before.version, reason: 'the work is done' },
+          );
+          expect(refused.status, JSON.stringify(refused.body)).toBeGreaterThanOrEqual(400);
+          expect(JSON.stringify(refused.body)).not.toMatch(/RISK_HOLD_ACTIVE|"CLAIM_OPEN"/);
+        } finally {
+          await release();
+        }
+        expect(await staffPayout(ready.payoutId)).toEqual(before);
+        expect(await payoutRequests()).toHaveLength(requests);
+        expect(fake.scripts.createPayout.callCount).toBe(sent);
+      },
+      60_000,
+    );
+
+    test('the same release behind a held payout ends with "try again", and the same key sends it once afterwards', async () => {
+      const before = fake.scripts.createPayout.callCount;
+      const { version } = await staffPayout(ready.payoutId);
+      const key = randomUUID();
+      fake.scripts.createPayout.script(succeed(confirmed('po_held', 10_995n)));
+      await askedAgain(
+        () =>
+          call(
+            'releasePayout',
+            'POST',
+            `/manage/payouts/${ready.payoutId}/release`,
+            staff.principal,
+            { expected_version: version, reason: 'the work is done' },
+            key,
+          ),
+        [heldRow('payouts'), [ready.payoutId]],
+        async (first) => {
+          expect(ended(first)).toEqual(ENDED);
+          expect(await payoutRequests()).toEqual([]);
+          expect(fake.scripts.createPayout.callCount).toBe(before);
+        },
+      );
+      await inState(() => staffPayout(ready.payoutId), 'RELEASED');
+      expect(await payoutRequests()).toHaveLength(1);
+      expect(fake.scripts.createPayout.callCount).toBe(before + 1);
+    }, 60_000);
+  });
 });

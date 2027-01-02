@@ -6,6 +6,7 @@ import {
   isProviderLabel,
 } from '@fixora/platform-adapters';
 import {
+  AFTER_OUTSIDE,
   type Database,
   type QueryParam,
   type QueryRow,
@@ -776,8 +777,9 @@ export async function callPaymentProvider(
   let failure: unknown;
   for (let attempt = 1; attempt <= COMPLETION_ATTEMPTS; attempt += 1) {
     try {
-      const { result, conflict, applied } = await database.transaction((tx) =>
-        completeWithConflict(tx, dispatched),
+      const { result, conflict, applied } = await database.transaction(
+        (tx) => completeWithConflict(tx, dispatched),
+        AFTER_OUTSIDE,
       );
       // final check m4: a completion whose update missed (a retry after a commit that did land, or
       // a row settled meanwhile) answers from the record, without the answer's unstored values
@@ -902,7 +904,7 @@ export async function resolvePaymentCall(
       return Object.freeze({ kind: 'NOT_OPEN', result: await resultOf(tx, now, null) });
     }
     return Object.freeze({ kind: 'RESOLVED', result: await resultOf(tx, now, null) });
-  });
+  }, AFTER_OUTSIDE);
 }
 
 /**

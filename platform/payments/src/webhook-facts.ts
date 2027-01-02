@@ -1,5 +1,10 @@
 import { type Money, fromWire, isMoney } from '@fixora/money';
-import { type Database, type Transaction, isInsideTransaction } from '@fixora/platform-database';
+import {
+  AFTER_OUTSIDE,
+  type Database,
+  type Transaction,
+  isInsideTransaction,
+} from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 import {
   type VerifiedWebhook,
@@ -379,7 +384,7 @@ export async function settleFromRecordedEvent(
     if (settled.rowCount !== 1) return 'NOT_OPEN';
     if (fact.amount !== null) await recordAmount(tx, operationId, 'ANSWERED', fact.amount);
     return 'SETTLED';
-  });
+  }, AFTER_OUTSIDE);
 }
 
 /** The API route's after-commit step: `settleFromRecordedEvent` on the delivery's fact. */

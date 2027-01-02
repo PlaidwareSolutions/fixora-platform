@@ -22,8 +22,8 @@ import { buildJobRig, day, seedCredential } from './support.test-support.js';
  */
 
 interface Control {
-  block: 'CLEAR' | 'BLOCKED' | 'UNKNOWN';
-  requirements: 'none' | { codes: string[] };
+  block: 'CLEAR' | 'BLOCKED' | 'UNKNOWN' | 'fails';
+  requirements: 'none' | 'fails' | { codes: string[] };
 }
 
 describe('FIX-SUP-004: EligibilityRecalculation', () => {
@@ -42,19 +42,26 @@ describe('FIX-SUP-004: EligibilityRecalculation', () => {
   const control: Control = { block: 'CLEAR', requirements: { codes: ['FIXTURE_CODE'] } };
   const rig = () =>
     buildJobRig(db(), {
-      blocks: { blockStateOf: () => Promise.resolve(control.block) },
+      blocks: {
+        blockStateOf: () =>
+          control.block === 'fails'
+            ? Promise.reject(new Error('no answer'))
+            : Promise.resolve(control.block),
+      },
       requirements: {
         requirementsFor: () =>
-          Promise.resolve(
-            control.requirements === 'none'
-              ? null
-              : {
-                  policyName: 'supply.eligibility.fixture',
-                  policyVersion: 2,
-                  requiredCredentialCodes: control.requirements.codes,
-                  requiredSkillIds: [],
-                },
-          ),
+          control.requirements === 'fails'
+            ? Promise.reject(new Error('no answer'))
+            : Promise.resolve(
+                control.requirements === 'none'
+                  ? null
+                  : {
+                      policyName: 'supply.eligibility.fixture',
+                      policyVersion: 2,
+                      requiredCredentialCodes: control.requirements.codes,
+                      requiredSkillIds: [],
+                    },
+              ),
       },
     });
 
@@ -185,23 +192,48 @@ describe('FIX-SUP-004: EligibilityRecalculation', () => {
     expect(await decisions(technician.id)).toHaveLength(4);
   });
 
-  test('unknown inputs fail closed: no requirement set and an unknown block state record an ineligible decision', async () => {
+  test('no requirement set is an answer and fails closed: an ineligible decision is recorded', async () => {
     const r = rig();
     control.requirements = 'none';
-    control.block = 'UNKNOWN';
     const technician = await activeTechnician();
     await request('POLICY_VERSION_ACTIVATED');
     await r.run(r.worker.eligibilityRecalculationJob);
     expect((await decisions(technician.id)).at(-1)).toMatchObject({
       eligible: false,
-      reason_codes: expect.arrayContaining([
-        'NO_ACTIVE_REQUIREMENTS',
-        'BLOCK_STATE_UNKNOWN',
-      ]) as string[],
+      reason_codes: ['NO_ACTIVE_REQUIREMENTS'],
     });
     control.requirements = { codes: ['FIXTURE_CODE'] };
-    control.block = 'CLEAR';
   });
+
+  test.each([
+    ['the block state is unknown', { block: 'UNKNOWN' }],
+    ['the block state is not answered', { block: 'fails' }],
+    ['the requirement set is not answered', { requirements: 'fails' }],
+  ] as const)(
+    'G-COM-005-62: %s: nothing is recorded, the request stays owed, and the next run decides',
+    async (_name, unread) => {
+      const r = rig();
+      const technician = await activeTechnician();
+      await seedCredential(db(), {
+        kind: 'LICENSE',
+        expiresAt: day(30),
+        contractorId: technician.contractorId,
+      });
+      await request('ELIGIBILITY_BLOCK_CLEARED');
+      const before = await pending();
+      Object.assign(control, unread);
+      try {
+        expect((await r.run(r.worker.eligibilityRecalculationJob)).outcome).toBe('partial');
+      } finally {
+        Object.assign(control, { block: 'CLEAR', requirements: { codes: ['FIXTURE_CODE'] } });
+      }
+      expect(await decisions(technician.id)).toEqual([]);
+      expect(await pending()).toBe(before);
+      expect((await r.run(r.worker.eligibilityRecalculationJob)).outcome).toBe('succeeded');
+      expect(await decisions(technician.id)).toMatchObject([{ eligible: true }]);
+      expect(await pending()).toBe(0);
+    },
+  );
 
   test('a stopped run leaves its requests pending, and the next run finishes them', async () => {
     const r = rig();

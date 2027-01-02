@@ -7,9 +7,10 @@ import { createRequirementsPort } from './supply-requirements.js';
 /*
  * FIX-RISK-013 D-5, D-6 and D-10: the adapter that feeds Supply's `EligibilityRequirementsPort` from
  * Trust & Risk's requirement-set reader. Only a published `REQUIREMENT_SET` becomes requirements;
- * every other answer, a malformed one and a rejection included, is `null`, which Supply's pure check
- * turns into `NO_ACTIVE_REQUIREMENTS` (not eligible). `fixora-api` holds the same mapping and the same
- * tests (`apps/api/src/composition/supply-requirements.test.ts`).
+ * every other answer, a malformed one included, is `null`, which Supply's pure check turns into
+ * `NO_ACTIVE_REQUIREMENTS` (not eligible). `fixora-api` holds the same mapping and tests
+ * (`apps/api/src/composition/supply-requirements.test.ts`), except that a set that could not be read
+ * rejects here, so that the recalculation writes no decision for it (G-COM-005-62).
  */
 
 const SUBJECT = {
@@ -60,17 +61,25 @@ describe('FIX-RISK-013 the Supply requirements adapter of fixora-worker', () => 
     expect(await port.requirementsFor(SUBJECT)).toBeNull();
   });
 
-  test('a rejection and a synchronous throw are null', async () => {
+  test('a set that could not be read rejects: no answer and no pass', async () => {
+    const port = createRequirementsPort({
+      requirementsFor: () =>
+        Promise.resolve({ kind: 'NO_REQUIREMENT_SET', reason: 'POLICY_UNAVAILABLE' } as never),
+    });
+    await expect(port.requirementsFor(SUBJECT)).rejects.toThrow('could not be read');
+  });
+
+  test('a rejection and a synchronous throw reject', async () => {
     const rejecting = createRequirementsPort({
       requirementsFor: () => Promise.reject(new Error('trust and risk is down')),
     });
-    expect(await rejecting.requirementsFor(SUBJECT)).toBeNull();
+    await expect(rejecting.requirementsFor(SUBJECT)).rejects.toThrow('is down');
     const throwing = createRequirementsPort({
       requirementsFor: () => {
         throw new Error('synchronous failure');
       },
     });
-    expect(await throwing.requirementsFor(SUBJECT)).toBeNull();
+    await expect(throwing.requirementsFor(SUBJECT)).rejects.toThrow('synchronous');
   });
 
   test('the bootstrap builds the reader on the decision pool and composes no placeholder', () => {

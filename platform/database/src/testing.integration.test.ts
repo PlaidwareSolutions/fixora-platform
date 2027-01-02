@@ -46,6 +46,7 @@ describe('recordTransactionWrites against a real PostgreSQL (ADR-0011 T1)', () =
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
       logger: createLogger({ identity, sink: createMemorySink() }),
     });

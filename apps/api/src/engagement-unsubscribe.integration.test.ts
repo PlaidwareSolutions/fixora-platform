@@ -169,6 +169,7 @@ describe('FIX-ENG-007 Part B: the unsubscribe routes over the real pipeline', ()
     sink = createMemorySink();
     const logger = createLogger({ identity, sink });
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
       logger,
     });

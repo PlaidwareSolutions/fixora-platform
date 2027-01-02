@@ -105,6 +105,7 @@ describe('G-COM-004-9: the Operations timeline reads version 2 of a reconciliati
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(required('DATABASE_URL')) },
       logger,
     });

@@ -1,6 +1,7 @@
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import * as testing from '@fixora/platform-database/testing';
-import type { Transaction } from '@fixora/platform-database';
+import { type Transaction, createDatabase } from '@fixora/platform-database';
+import { SecretValue } from '@fixora/platform-config';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import { createLogger, createMemorySink, runWithContext } from '@fixora/platform-observability';
 import { createOutbox } from '@fixora/platform-outbox';
@@ -19,6 +20,7 @@ import { opsCaseRepository } from '../../infrastructure/repositories/ops-case-re
 import {
   appRejection,
   newId,
+  testDatabaseUrl,
   useTestDatabase,
 } from '../../infrastructure/repositories/operations.test-support.js';
 
@@ -524,6 +526,56 @@ describe('FIX-OPS-002 Part 2: manual-action commands', () => {
     expect(await ctx(() => app.completeManualActionExecution(claimed.call))).toBe('NOT_EXECUTING');
     expect(callsFor(action.target_id)).toHaveLength(1);
     expect((await loadAction(action.id))?.version).toBe(done?.version);
+  });
+
+  test('G-COM-005-62: the owning domain did it while somebody holds the action past the limit: the finish waits and is recorded', async () => {
+    const repositoryRoot = findRepositoryRoot(process.cwd());
+    if (repositoryRoot === undefined) throw new Error('no repository root');
+    const limited = createDatabase({
+      lockWaitMs: 200,
+      config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
+      logger,
+    });
+    const actor = user();
+    const action = await authorized(actor);
+    const claimed = (await claim(actor, action.id, action.version)).call;
+    let held: Promise<void> | undefined;
+    const waiting = composeOperationsApplication({
+      outbox: createOutbox({ contracts: loadEventContracts({ repositoryRoot }) }),
+      database: limited,
+      logger,
+      escalationReasons: [],
+      clock: () => clockAt,
+      manualActionKinds: KINDS,
+      manualActionPorts: {
+        TEST_TAKEOVER: async (call) => {
+          const taken = Promise.withResolvers<undefined>();
+          held = db().transaction(async (tx) => {
+            await tx.query('SELECT 1 FROM operations.manual_actions WHERE id = $1 FOR UPDATE', [
+              action.id,
+            ]);
+            taken.resolve(undefined);
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+          });
+          await taken.promise;
+          return {
+            result: 'APPLIED',
+            outcomeCode: 'APPLIED',
+            executionOperationId: call.idempotencyKey,
+          };
+        },
+      },
+    });
+    try {
+      expect(await ctx(() => waiting.completeManualActionExecution(claimed))).toBe('SUCCEEDED');
+      expect(await loadAction(action.id)).toMatchObject({
+        state: 'SUCCEEDED',
+        outcomeCode: 'APPLIED',
+      });
+    } finally {
+      await held;
+      await limited.close();
+    }
   });
 
   test('the completion calls with the stored claim, not the object it was handed', async () => {

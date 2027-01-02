@@ -9,7 +9,12 @@ import type { Driver } from './driver.js';
 import { DATABASE_UNAVAILABLE } from './errors.js';
 import { type AwaitMigrationsOptions, awaitMigrations } from './migrations/pending.js';
 import { createPgDriver } from './pg-driver.js';
-import { type DatabasePoolSettings, assertPoolSettings } from './pools.js';
+import {
+  type DatabasePoolSettings,
+  type LockWait,
+  assertLockWait,
+  assertPoolSettings,
+} from './pools.js';
 import { provisionSchemas } from './provision.js';
 import { elapsedMs, now } from './timing.js';
 import { type Transaction, runTransaction } from './transaction/transaction.js';
@@ -37,6 +42,16 @@ export interface CreateDatabaseOptions {
    * `DECISION_POOL_SETTINGS`; the driver's defaults when absent.
    */
   readonly pool?: DatabasePoolSettings;
+  /**
+   * How long each transaction of this handle waits for one lock (G-COM-005-62): one of
+   * `LOCK_WAIT_MS`, or `'none'` in a test or a tool. Required, so that no deployable forgets it.
+   */
+  readonly lockWaitMs: LockWait;
+}
+
+export interface TransactionOptions {
+  /** Another limit for this one transaction: `LOCK_WAIT_MS.OUTSIDE` after something happened outside. */
+  readonly lockWaitMs?: number;
 }
 
 /**
@@ -77,10 +92,11 @@ export interface Database {
    * `fn`'s value; rejects with `fn`'s thrown value unchanged, with the remembered statement
    * failure when `fn` swallowed one, or with `DATABASE_UNAVAILABLE`, `DATABASE_STATEMENT_FAILED`,
    * `DATABASE_SERIALIZATION_FAILURE` or `DATABASE_COMMIT_UNKNOWN` for the transaction itself.
-   * The `Transaction` is usable only inside `fn`. No nesting, savepoint, isolation option, timeout
-   * or retry exists.
+   * A wait for a lock that reaches the handle's `lockWaitMs`, or this transaction's own, rolls back
+   * with `DATABASE_SERIALIZATION_FAILURE`. The `Transaction` is usable only inside `fn`. No nesting,
+   * savepoint, isolation option, statement timeout or retry exists.
    */
-  transaction<T>(fn: (tx: Transaction) => Promise<T>): Promise<T>;
+  transaction<T>(fn: (tx: Transaction) => Promise<T>, options?: TransactionOptions): Promise<T>;
   /** Closes every connection; safe to call more than once. */
   close(): Promise<void>;
 }
@@ -105,6 +121,7 @@ export function createDatabase(options: CreateDatabaseOptions): Database {
   if (!isLogger(options.logger))
     throw new TypeError('logger must be a platform-observability Logger');
   const pool = options.pool === undefined ? undefined : assertPoolSettings(options.pool);
+  const lockWaitMs = assertLockWait(options.lockWaitMs, 'lockWaitMs');
   const log = options.logger.child({ component: 'platform-database' });
   const driver = createPgDriver(
     options.config.DATABASE_URL.reveal(),
@@ -118,7 +135,7 @@ export function createDatabase(options: CreateDatabaseOptions): Database {
     },
     pool,
   );
-  return createDatabaseWithDriver(driver, log);
+  return createDatabaseWithDriver(driver, log, lockWaitMs);
 }
 
 /**
@@ -136,7 +153,11 @@ export function handleInternals(
 }
 
 /** Internal: the handle over any driver, so the behaviour is tested without a server. */
-export function createDatabaseWithDriver(driver: Driver, log: Logger): Database {
+export function createDatabaseWithDriver(
+  driver: Driver,
+  log: Logger,
+  lockWaitMs: LockWait = 'none',
+): Database {
   let closed = false;
   const assertOpen = (): void => {
     if (closed) throw new TypeError('the database has been closed');
@@ -192,10 +213,17 @@ export function createDatabaseWithDriver(driver: Driver, log: Logger): Database 
       await awaitMigrations(driver, log, options);
     },
 
-    async transaction<T>(fn: (tx: Transaction) => Promise<T>): Promise<T> {
+    async transaction<T>(
+      fn: (tx: Transaction) => Promise<T>,
+      options: TransactionOptions = {},
+    ): Promise<T> {
       assertOpen();
+      const wait =
+        options.lockWaitMs === undefined
+          ? lockWaitMs
+          : assertLockWait(options.lockWaitMs, 'transaction: lockWaitMs');
       // FIX-COM-006 review m1: the unit of work knows it runs inside a transaction
-      return insideTransaction.run(true, () => runTransaction(driver, log, fn));
+      return insideTransaction.run(true, () => runTransaction(driver, log, fn, wait));
     },
 
     async close(): Promise<void> {

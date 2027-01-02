@@ -84,6 +84,7 @@ describe('G-PLAT-EVT-REDELIVER-1 the redelivery request record over PostgreSQL',
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
       logger: createLogger({
         identity: {

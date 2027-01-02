@@ -1,3 +1,4 @@
+import { isWaitLimitFailure } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
 
 /**
@@ -8,6 +9,9 @@ import { isAppError } from '@fixora/platform-errors';
  * calls `work` again, which opens a FRESH transaction (the idempotency record, the policy and port
  * reads and every write run again from the start; the rolled-back attempt left nothing behind).
  *
+ * A lock that was not free in time has the same code and is NOT retried here (G-COM-005-62): the same wait
+ * would begin again, and the caller's ten seconds would pass. The caller may ask again.
+ *
  * ONLY that one code is retried. A `VERSION_CONFLICT` is the client's to resolve; a
  * `DATABASE_COMMIT_UNKNOWN` is never retried automatically (the commit may have succeeded: a retry
  * could duplicate the effect; Architecture Constitution section 23); every other failure propagates.
@@ -17,7 +21,7 @@ export const SERIALIZATION_FAILURE_CODE = 'DATABASE_SERIALIZATION_FAILURE';
 export const MAX_SERIALIZATION_RETRIES = 2;
 
 export const isSerializationFailure = (error: unknown): boolean =>
-  isAppError(error) && error.code === SERIALIZATION_FAILURE_CODE;
+  isAppError(error) && error.code === SERIALIZATION_FAILURE_CODE && !isWaitLimitFailure(error);
 
 export async function retryOnSerializationFailure<T>(
   retries: number,

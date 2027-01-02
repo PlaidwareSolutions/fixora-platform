@@ -284,6 +284,7 @@ describe('createDatabase over the pg driver', () => {
   test('constructs lazily: no connection, no log line, and close is clean', async () => {
     const l = logging();
     const database: Database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(url) },
       logger: l.logger,
     });
@@ -297,10 +298,15 @@ describe('createDatabase over the pg driver', () => {
   test('rejects a configuration that is not the loaded section or a logger that is not one', () => {
     const l = logging();
     expect(() =>
-      createDatabase({ config: { DATABASE_URL: url as unknown as SecretValue }, logger: l.logger }),
+      createDatabase({
+        lockWaitMs: 'none',
+        config: { DATABASE_URL: url as unknown as SecretValue },
+        logger: l.logger,
+      }),
     ).toThrow(TypeError);
     expect(() =>
       createDatabase({
+        lockWaitMs: 'none',
         config: { DATABASE_URL: new SecretValue(url) },
         logger: { info: () => undefined } as unknown as Logger,
       }),

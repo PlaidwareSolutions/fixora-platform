@@ -85,6 +85,7 @@ describe('FIX-OPS-004: the Operations case intake through the real router and Re
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(required('DATABASE_URL')) },
       logger,
     });

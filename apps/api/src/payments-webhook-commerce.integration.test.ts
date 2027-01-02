@@ -29,6 +29,7 @@ import { UNSELECTED_PROVIDER } from './http/authentication.js';
 import { createRouter } from './http/router.js';
 import { type ApiServer, createApiServer } from './http/server.js';
 import { paymentWebhookRoutes } from './routes/payments-webhook.js';
+import { holdLockFor } from './test-support/held-lock.js';
 
 /**
  * FIX-COM-004 Part 2 (plan P2-D4, P2-D8; FIX-COM-006 second review B1) on the real pipeline and
@@ -74,6 +75,8 @@ describe('FIX-COM-004 Part 2: the payments webhook route with Commerce recorder'
   beforeAll(async () => {
     const logger = createLogger({ identity, sink: createMemorySink() });
     database = createDatabase({
+      // one second here, three in the API: a report is saved and applied although it waits longer (G-COM-005-62)
+      lockWaitMs: 1_000,
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
       logger,
     });
@@ -164,6 +167,23 @@ describe('FIX-COM-004 Part 2: the payments webhook route with Commerce recorder'
       expect(await again.json()).toMatchObject({ data: { duplicate: true } });
     }
     expect(await recorded('evt_route_1')).toHaveLength(1);
+  });
+
+  test('a report whose records are held for longer than the limit is saved and applied once; a second delivery is a duplicate', async () => {
+    const over = await holdLockFor(
+      db(),
+      1_600,
+      'LOCK TABLE commerce.provider_events IN SHARE MODE',
+    );
+    const started = Date.now();
+    const text = body('evt_held_lock', { ...capture(12_550), provider_reference: 'ch_held_lock' });
+    const first = await deliver(text);
+    await over();
+    expect(first.status).toBe(202);
+    expect(Date.now() - started).toBeGreaterThan(1_200);
+    expect(await recorded('evt_held_lock')).toHaveLength(1);
+    expect(await (await deliver(text)).json()).toMatchObject({ data: { duplicate: true } });
+    expect(await recorded('evt_held_lock')).toHaveLength(1);
   });
 
   const markers = (eventId: string) =>

@@ -19,7 +19,8 @@ import type { SupplyJobRuntime } from './job-runtime.js';
  * on every read, so a stale, missing or failed run cannot make anyone eligible.
  *
  * Requests are marked `DONE` only after a full pass with no failure; an interrupted or partial run
- * leaves them pending and the next run repeats the pass, which is safe (change-only appends). A
+ * leaves them pending and the next run repeats the pass, which is safe (change-only appends). An
+ * outside input that could not be read is such a failure: no decision is recorded for it. A
  * technician who is newly ineligible is logged by id and reason codes and counted; there is no
  * `OpsCase` to open yet (hand-off H-4). The job asks no other domain's table and writes only
  * `supply`.
@@ -77,7 +78,7 @@ export function createEligibilityRecalculationJob(deps: {
       tx,
       technician.contractorId,
     );
-    const outside = await readOutsideInputs(runtime, tx, aggregate);
+    const outside = await readOutsideInputs(runtime, tx, aggregate, { mustRead: true });
     const evaluatedAt = runtime.clock();
     const result = evaluateEligibility(technician.status, {
       ...outside,

@@ -109,6 +109,7 @@ describe('fixora-api bootstrap against the real database', () => {
       sink: createMemorySink(),
     });
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(required('DATABASE_URL')) },
       logger,
     });

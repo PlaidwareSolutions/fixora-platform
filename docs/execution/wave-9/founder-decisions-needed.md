@@ -464,6 +464,12 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Blocks.** Nothing. The real region adapter and the candidate source (G-GROW-004-2).
 - **Placeholder.** As built (the FIX-ENG-005 D-7 and FIX-FUL-005 H-F5-1 position). Recommended: a per-port deadline as an engineering setting when the candidate source is composed.
 
+### G-GROW-005-3 A person of a campaign whose facts could not be read is left out for good (lead item; raised by the review of G-COM-005-62, 2027-01-01). **Before the first campaign.**
+
+- **Question.** When a fact about a person cannot be read at that moment, the campaign leaves the person out and does not ask again; when the list of people cannot be read, the campaign pauses, and nothing resumes it (G-GROW-003-2). Should a failed read wait for the next run, within a limit of time?
+- **Blocks.** Nothing now: no campaign sends.
+- **Placeholder (fails closed).** As built: nobody gets a message that was not checked. Recommended: ask again in the next run, a few times, and only then leave the person out.
+
 ### G-INT-001-1 Metrics that count distinct households (lead item; raised by the FIX-INT-001 plan, section 5)
 
 - **Question.** Some candidate metrics of OD-W9-13 (the business plan's "repeat rate", "referral rate") count distinct households or people, not events. A distinct count needs a stable key per household in `intelligence`, which OD-W9-15 and section 18 ("minimize PII") argue against, and the key would be person-linked (erasure, OD-W9-21).

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { SecretValue } from '@fixora/platform-config';
 import {
   type Database,
+  type LockWait,
   type Transaction,
   createDatabase,
   databaseSection,
@@ -36,13 +37,20 @@ export function testDatabaseUrl(): string {
   return outcome.value;
 }
 
-export function connectTestDatabase(sink: LogSink = createMemorySink()): Database {
+export function connectTestDatabase(
+  sink: LogSink = createMemorySink(),
+  lockWaitMs: LockWait = 'none',
+): Database {
   const logger = createLogger({
     identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
     sink,
     level: 'debug',
   });
-  return createDatabase({ config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) }, logger });
+  return createDatabase({
+    lockWaitMs,
+    config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
+    logger,
+  });
 }
 
 export const newId = (): string => randomUUID();

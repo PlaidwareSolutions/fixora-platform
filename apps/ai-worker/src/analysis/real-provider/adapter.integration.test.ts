@@ -182,6 +182,7 @@ describe('FIX-DIAG-007 Part 2: the real adapter through the orchestrator (mocked
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(required()) },
       logger: createLogger({ identity, sink: createMemorySink() }),
     });

@@ -139,6 +139,7 @@ describe('the real adapter over Customer & Identity on a one-connection decision
     failing: async () => {
       // a facade over a decision handle that is already closed: every read rejects
       const closed = createDatabase({
+        lockWaitMs: 'none',
         config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
         logger: createLogger({
           identity: {

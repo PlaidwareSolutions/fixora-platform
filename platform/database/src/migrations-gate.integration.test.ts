@@ -95,6 +95,7 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
     const bundled = await readMigrationDirectory(defaultMigrationsDirectory());
     newest = bundled.files.at(-1)?.version ?? 0;
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
       logger: createLogger({
         identity: {

@@ -89,6 +89,7 @@ describe('FIX-ECO-002: RecordInboundWebhook behind the partner ingress', () => {
   beforeAll(async () => {
     const logger = createLogger({ identity, sink: createMemorySink() });
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
       logger,
     });

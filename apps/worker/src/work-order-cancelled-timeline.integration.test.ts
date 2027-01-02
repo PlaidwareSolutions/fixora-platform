@@ -98,6 +98,7 @@ describe('G-COM-004-1 step 1: WORK_ORDER_CANCELLED reaches the Operations timeli
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(required('DATABASE_URL')) },
       logger,
     });

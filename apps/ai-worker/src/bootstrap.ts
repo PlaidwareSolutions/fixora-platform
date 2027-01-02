@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { createDiagnosisApplication } from '@fixora/domain-diagnosis-ai/application';
 import type { DiagnosisGovernance } from '@fixora/domain-diagnosis-ai/application';
 import { type ConfigSource, loadServerConfig } from '@fixora/platform-config';
-import { createDatabase, databaseSection } from '@fixora/platform-database';
+import { LOCK_WAIT_MS, createDatabase, databaseSection } from '@fixora/platform-database';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import {
   type LogSink,
@@ -335,7 +335,11 @@ export async function startAiWorker(options: AiWorkerBootstrapOptions): Promise<
   // the real store, toolkit and writer, before anything opens: an unusable FFmpeg refuses here
   const configured =
     processing === undefined ? undefined : await options.composeMedia?.(processing, { logger });
-  const database = (options.createDatabase ?? createDatabase)({ config: config.database, logger });
+  const database = (options.createDatabase ?? createDatabase)({
+    lockWaitMs: LOCK_WAIT_MS.JOB,
+    config: config.database,
+    logger,
+  });
   const createStore = options.createStore ?? createRedisStore;
   // a property, not a local: it is set inside the start-up closure below
   const progress = { started: false };

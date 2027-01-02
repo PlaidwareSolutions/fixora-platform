@@ -1,6 +1,7 @@
 import type { ManualActionCall } from '@fixora/domain-operations/application';
+import { endedWith } from '@fixora/platform-database/testing';
 import { AppError, defineError } from '@fixora/platform-errors';
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { type ManualActionOwners, createManualActionPorts } from './bootstrap.js';
 
@@ -93,6 +94,61 @@ const call = (kind: string, input = INPUTS[kind] ?? {}): ManualActionCall => ({
   authorizedByUserId: 'user-3',
   reasonCode: 'REASON_1',
   idempotencyKey: 'op-1',
+});
+
+describe('G-COM-005-62: a lock that is not free in time', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  /** One whole wait of the API's 3 seconds, then rolled back. */
+  const waited = (sqlstate = '55P03') => {
+    vi.advanceTimersByTime(3000);
+    return endedWith(sqlstate);
+  };
+
+  test('the same call with the same key is made again, and the answer is the one that came', async () => {
+    vi.useFakeTimers();
+    let tries = 0;
+    const o = owners(() => {
+      tries += 1;
+      if (tries < 3) throw waited();
+    });
+    const ports = createManualActionPorts(o.value);
+    expect(await ports.CREDENTIAL_VERIFY?.(call('CREDENTIAL_VERIFY'))).toMatchObject({
+      result: 'APPLIED',
+    });
+    expect(o.seen).toHaveLength(3);
+    expect(new Set(o.seen.map((s) => JSON.stringify(s.input))).size).toBe(1);
+    expect(o.transactions()).toBe(3);
+  });
+
+  test('no try begins that could not end inside the ten seconds; the last one rolled back is FAILED', async () => {
+    vi.useFakeTimers();
+    const began = performance.now();
+    const o = owners(() => {
+      throw waited();
+    });
+    const ports = createManualActionPorts(o.value);
+    expect(await ports.CREDENTIAL_VERIFY?.(call('CREDENTIAL_VERIFY'))).toEqual({
+      result: 'FAILED',
+      outcomeCode: 'DATABASE_SERIALIZATION_FAILURE',
+      executionOperationId: 'op-1',
+    });
+    expect(o.seen).toHaveLength(3);
+    expect(performance.now() - began).toBeLessThan(10_000);
+  });
+
+  test('another end with the same code is not repeated and stays unresolved', async () => {
+    vi.useFakeTimers();
+    const o = owners(() => {
+      throw waited('40P01');
+    });
+    const ports = createManualActionPorts(o.value);
+    await expect(ports.CREDENTIAL_VERIFY?.(call('CREDENTIAL_VERIFY'))).rejects.toMatchObject({
+      code: 'DATABASE_SERIALIZATION_FAILURE',
+    });
+    expect(o.seen).toHaveLength(1);
+  });
 });
 
 describe('FIX-OPS-002 Part 2: the manual-action adapters', () => {

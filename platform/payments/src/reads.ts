@@ -5,7 +5,7 @@ import {
   isProviderFailure,
   providerFailure,
 } from '@fixora/platform-adapters';
-import type { Database, Transaction } from '@fixora/platform-database';
+import { AFTER_OUTSIDE, type Database, type Transaction } from '@fixora/platform-database';
 import { isRecord } from '@fixora/shared-types';
 
 import {
@@ -449,8 +449,9 @@ export async function observeProviderFact(
   ) {
     return null;
   }
-  const { ask } = await database.transaction((tx) =>
-    joinAsk(tx, providers.provider, answer.subject, answer.providerReference),
+  const { ask } = await database.transaction(
+    (tx) => joinAsk(tx, providers.provider, answer.subject, answer.providerReference),
+    AFTER_OUTSIDE,
   );
   return mintPaymentFact({
     subject: answer.subject,

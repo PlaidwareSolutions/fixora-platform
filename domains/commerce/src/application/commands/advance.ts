@@ -4,7 +4,7 @@ import {
   type ProviderCallContext,
   isProviderFailure,
 } from '@fixora/platform-adapters';
-import { VERSION_CONFLICT, type Transaction } from '@fixora/platform-database';
+import { AFTER_OUTSIDE, VERSION_CONFLICT, type Transaction } from '@fixora/platform-database';
 import { AppError, isAppError } from '@fixora/platform-errors';
 import { getContext, runWithContext } from '@fixora/platform-observability';
 import {
@@ -2308,7 +2308,7 @@ async function askIfNotTaken(
       // a later report about this very hold is old news (G-COM-005-46)
       shownHolds: nothingTaken && read.goneHold !== null ? [read.goneHold] : [],
     });
-  });
+  }, AFTER_OUTSIDE);
 }
 
 /**
@@ -2356,7 +2356,7 @@ async function askForEveryHold(
       startedOrder: read.startedOrder,
       shownHolds: shown.ofRequest,
     });
-  });
+  }, AFTER_OUTSIDE);
 }
 
 /** Keeps what the provider showed, with who asked. */
@@ -2485,7 +2485,7 @@ async function askForRefundList(
     const check = { startedAt, startedOrder, listed };
     const told = await onRefundChecked(runtime, tx, operationId, actor, undefined, check);
     return told ?? resolutionOf(runtime, tx, operationId);
-  });
+  }, AFTER_OUTSIDE);
 }
 
 /**
@@ -3187,7 +3187,10 @@ async function advanceInContext(
       if (about !== undefined) return about;
     }
     if (resolved.kind === 'RESOLVED' || resolved.kind === 'NOT_OPEN') {
-      const saved = await database.transaction((tx) => readUncomparedAnswer(tx, operationId));
+      const saved = await database.transaction(
+        (tx) => readUncomparedAnswer(tx, operationId),
+        AFTER_OUTSIDE,
+      );
       outcome = Object.freeze({
         kind: 'RESULT',
         result: resolved.result,
@@ -3206,7 +3209,7 @@ async function advanceInContext(
       (await database.transaction(async (tx) => {
         const intent = await runtime.intents.loadIntent(tx, operationId);
         return intent !== undefined && (await isFoundBesideAnother(runtime, tx, intent));
-      })))
+      }, AFTER_OUTSIDE)))
   ) {
     // G-COM-002-16: "pending", and nothing was reported since: what the provider's record shows now
     const about = await askTheRecord(runtime, operationId, run.actor);
@@ -3214,13 +3217,19 @@ async function advanceInContext(
   }
   const settled = outcome;
   try {
-    return await database.transaction((tx) => applyOutcome(runtime, tx, operationId, settled, run));
+    return await database.transaction(
+      (tx) => applyOutcome(runtime, tx, operationId, settled, run),
+      AFTER_OUTSIDE,
+    );
   } catch (error) {
     if (!isWriteConflict(error)) throw error;
   }
   // the FIX-COM-003 hand-off: re-read and re-run the rule once, then hand the fact to a person
   try {
-    return await database.transaction((tx) => applyOutcome(runtime, tx, operationId, settled, run));
+    return await database.transaction(
+      (tx) => applyOutcome(runtime, tx, operationId, settled, run),
+      AFTER_OUTSIDE,
+    );
   } catch (error) {
     if (!isWriteConflict(error)) throw error;
   }
@@ -3234,5 +3243,5 @@ async function advanceInContext(
       resolve: false,
       actor: run.actor,
     });
-  });
+  }, AFTER_OUTSIDE);
 }

@@ -95,6 +95,7 @@ describe('a media job that ends its process, in the real AI worker', () => {
   beforeAll(async () => {
     database = createDatabase({
       config: { DATABASE_URL: new SecretValue(required('DATABASE_URL')) },
+      lockWaitMs: 'none',
       logger,
     });
     admin = createDatabaseTestAdmin(database, {

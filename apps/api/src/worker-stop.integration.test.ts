@@ -43,6 +43,7 @@ describe('G-PROD-004-6 the worker process stops without Redis', () => {
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
       logger: createLogger({
         identity: {

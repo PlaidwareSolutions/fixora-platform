@@ -189,6 +189,7 @@ describe('G-COM-002-16: whether the provider shows that a request took nothing',
       sink: createMemorySink(),
     });
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
       logger,
     });

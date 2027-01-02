@@ -471,7 +471,11 @@ describe('FIX-ID-006 Part B account erasure under the two-phase protocol, end to
   }
 
   beforeAll(async () => {
-    database = createDatabase({ config: { DATABASE_URL: new SecretValue(databaseUrl()) }, logger });
+    database = createDatabase({
+      lockWaitMs: 'none',
+      config: { DATABASE_URL: new SecretValue(databaseUrl()) },
+      logger,
+    });
     admin = createDatabaseTestAdmin(database, {
       applyBundledMigrations: true,
       tables: BUNDLED_MIGRATION_TABLES,

@@ -111,6 +111,7 @@ describe.skipIf(!REAL_FFMPEG)(
 
     beforeAll(async () => {
       database = createDatabase({
+        lockWaitMs: 'none',
         config: { DATABASE_URL: new SecretValue(required('DATABASE_URL')) },
         logger,
       });

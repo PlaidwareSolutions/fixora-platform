@@ -1,5 +1,5 @@
 import { NEVER_CANCELLED, type ProviderCallContext } from '@fixora/platform-adapters';
-import type { Database, Transaction } from '@fixora/platform-database';
+import { AFTER_OUTSIDE, type Database, type Transaction } from '@fixora/platform-database';
 import { AppError, isAppError } from '@fixora/platform-errors';
 import { getContext } from '@fixora/platform-observability';
 import {
@@ -384,7 +384,7 @@ async function handToPerson(
     }
     await openHeldItem(runtime, tx, { operationId, paymentId: null }, kind, NAME);
     return held();
-  });
+  }, AFTER_OUTSIDE);
 }
 
 /** The provider refused and did not act: the ask closes and a later request asks anew. */
@@ -534,7 +534,7 @@ export async function startSetup(
         if (other !== 'NO') return true;
         await recordReference(runtime, tx, actor, operationId, providerReference);
         return false;
-      });
+      }, AFTER_OUTSIDE);
       if (spare) throw alreadyOnboarded();
       const answer =
         result.operation === 'onboardPayee'
@@ -544,7 +544,10 @@ export async function startSetup(
     }
     if (result.status === 'NOT_APPLIED') {
       if (!result.retryable) {
-        await database.transaction((tx) => closeAsk(runtime, tx, actor, operationId));
+        await database.transaction(
+          (tx) => closeAsk(runtime, tx, actor, operationId),
+          AFTER_OUTSIDE,
+        );
       }
       warn(runtime, request.name, 'commerce: a payee onboarding call was not taken', result.code);
       throw unavailable();

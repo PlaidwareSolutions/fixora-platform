@@ -1,5 +1,10 @@
 import { type ProviderCallContext, isProviderFailure } from '@fixora/platform-adapters';
-import { type Database, type Transaction, isInsideTransaction } from '@fixora/platform-database';
+import {
+  AFTER_OUTSIDE,
+  type Database,
+  type Transaction,
+  isInsideTransaction,
+} from '@fixora/platform-database';
 import { isRecord } from '@fixora/shared-types';
 
 import { isProviderReference } from './answers.js';
@@ -189,6 +194,7 @@ async function searchRecords(
     async (tx) =>
       (await isTaken(tx, row.provider, reference, operationId)) ||
       (await askHeld(tx, options, reference)),
+    AFTER_OUTSIDE,
   );
   if (taken) return ended({ kind: 'TAKEN' }, listed);
   return ended({ kind: 'FOUND', reference, occurredAt: only.occurredAt }, listed);
@@ -222,7 +228,7 @@ export async function confirmCreatedRecord(
       const others = listed.filter((reference) => reference !== now.provider_reference);
       for (const reference of others) await keepListedRecord(tx, now.operation_id, reference);
       return notOpen(tx, now, others[0]);
-    });
+    }, AFTER_OUTSIDE);
     return Object.freeze({ kind: 'NOT_CONFIRMED', search: settledAs ?? search });
   }
   const { operationId } = call.input;
@@ -253,5 +259,5 @@ export async function confirmCreatedRecord(
         ? { kind: 'RECORDED' as const, result: await resultOf(tx, now, null) }
         : { kind: 'NOT_CONFIRMED' as const, search: await notOpen(tx, now, search.reference) },
     );
-  });
+  }, AFTER_OUTSIDE);
 }

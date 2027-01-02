@@ -99,6 +99,7 @@ describe('FIX-EVT-004 consumer idempotency against a real PostgreSQL', () => {
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
       logger,
     });

@@ -88,7 +88,11 @@ describe('FIX-DEP-008 D-2: the migration and application logins against a real P
   };
 
   beforeAll(async () => {
-    superuser = createDatabase({ config: { DATABASE_URL: new SecretValue(base) }, logger });
+    superuser = createDatabase({
+      lockWaitMs: 'none',
+      config: { DATABASE_URL: new SecretValue(base) },
+      logger,
+    });
     admin = createDatabaseTestAdmin(superuser, {
       tables: BUNDLED_MIGRATION_TABLES,
       functions: BUNDLED_MIGRATION_FUNCTIONS,
@@ -122,6 +126,7 @@ describe('FIX-DEP-008 D-2: the migration and application logins against a real P
     }
 
     appDatabase = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(asLogin(base, app)) },
       logger,
     });

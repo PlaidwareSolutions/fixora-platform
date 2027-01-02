@@ -1,6 +1,6 @@
 import { isZero } from '@fixora/money';
 import { NEVER_CANCELLED, isProviderFailure } from '@fixora/platform-adapters';
-import { type Transaction, isInsideTransaction } from '@fixora/platform-database';
+import { AFTER_OUTSIDE, type Transaction, isInsideTransaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 import { getContext, runWithContext } from '@fixora/platform-observability';
 import { type CaptureFeeReading, readCaptureProcessingFee } from '@fixora/platform-payments';
@@ -179,8 +179,9 @@ export async function runCaptureCheck(
     if (!isProviderFailure(error)) throw error;
     failureCode = error.code;
   }
-  return database.transaction((tx) =>
-    settle(runtime, tx, capture, { reading, failureCode, known }, actor),
+  return database.transaction(
+    (tx) => settle(runtime, tx, capture, { reading, failureCode, known }, actor),
+    AFTER_OUTSIDE,
   );
 }
 

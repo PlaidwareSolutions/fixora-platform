@@ -580,6 +580,10 @@ Not a founder decision (OD-W7-08 option A and OD-W7-22 option A are decided). FI
 - **Engineering recommendation.** A or B, chosen after the vendor-documentation check (vendor facts 3 and 9 of the FIX-ENG-006 plan, section 9), and C in addition. C needs an age nobody has named, so it is not built.
 - **Placeholder until decided (fails closed).** Email stays off (`EMAIL_SWITCH_ON` is `null`, `EMAIL_PROVIDER=none` everywhere); an unknown-outcome attempt stays open and is flagged once for a person by the stale-`SENT` check.
 
+### G-ENG-006-4 An e-mail whose address could not be read ends for good (lead item; raised by the review of G-COM-005-62, 2027-01-01). **Before e-mail is switched on.**
+
+Area: e-mails to people, when a fact they need cannot be read at that moment. **Now:** the notice ends as failed and nothing sends it later, because no rule for repeating an e-mail exists. It is counted and logged for a person, as every final failure. E-mail is switched off, so nobody is affected today. **Remedy:** before anything was handed to the provider, a failed read leaves the notice waiting for the next run, within a limit of time. Owner: the lead.
+
 ### G-HOME-009-1 No maintenance done on a completed job can reach the home record (lead item; with OD-W7-05; raised by the FIX-HOME-009 plan, D-6, 2026-11-27)
 
 Not a founder decision by itself. FIX-HOME-009 records the homeowner's own maintenance entries. Requirement step 3 also names "maintenance recorded on a completed job (through FIX-HOME-008's consumers, as the plan decides)", but **no such data exists**: `SERVICE_OUTCOME_RECORDED` v1 carries a closed outcome code and no maintenance detail, no outcome code is configured (`SERVICE_OUTCOME_CODES_UNCONFIGURED`), a technician finding is free text (never copied, FIX-HOME-008 D-2) and no event names the equipment worked on (G-HOME-008-1). A consumer or a read of the FIX-HOME-008 projections could only invent a maintenance record from a completed job.

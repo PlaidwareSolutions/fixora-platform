@@ -164,6 +164,7 @@ describe('FIX-DIAG-006 media jobs against PostgreSQL', () => {
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(required()) },
       logger: createLogger({ identity, sink: createMemorySink() }),
     });

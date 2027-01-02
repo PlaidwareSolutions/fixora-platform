@@ -45,6 +45,7 @@ const identity = {
 const logger = (): Logger => createLogger({ identity, sink: createMemorySink() });
 const connect = (): Database =>
   createDatabase({
+    lockWaitMs: 'none',
     config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
     logger: logger(),
   });

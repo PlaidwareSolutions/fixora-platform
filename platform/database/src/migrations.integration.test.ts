@@ -110,6 +110,7 @@ describe('FIX-DATA-002 migrations against a real PostgreSQL', () => {
     baselineContent = await readFile(join(scratch, BASELINE), 'utf8');
     driver = createPgDriver(url, () => undefined);
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(url) },
       logger: createLogger({ identity, sink }),
     });

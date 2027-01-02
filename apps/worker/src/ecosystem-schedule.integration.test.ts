@@ -136,6 +136,7 @@ describe('FIX-VS-012 part 2a: the integration lane on its own schedule', () => {
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(required('DATABASE_URL')) },
       logger,
     });

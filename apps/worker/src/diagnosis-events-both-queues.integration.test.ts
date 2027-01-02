@@ -123,6 +123,7 @@ describe('G-OPS-004-7: a submitted case and an uploaded photo reach the timeline
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(required('DATABASE_URL')) },
       logger,
     });

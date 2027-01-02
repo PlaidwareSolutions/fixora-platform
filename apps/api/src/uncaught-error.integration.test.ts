@@ -164,6 +164,7 @@ describe('an error nobody caught, in the real processes', () => {
   beforeAll(async () => {
     database = createDatabase({
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
+      lockWaitMs: 'none',
       logger: createLogger({
         identity: {
           service_name: 'fixora-api',

@@ -50,6 +50,7 @@ describe('browser-sign-in-closing', () => {
   beforeAll(async () => {
     database = createDatabase({
       config: { DATABASE_URL: new SecretValue(databaseUrl()) },
+      lockWaitMs: 'none',
       logger,
     });
     admin = createDatabaseTestAdmin(database, {

@@ -111,6 +111,7 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
       sink: createMemorySink(),
     });
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
       logger,
     });

@@ -227,6 +227,7 @@ describe('FIX-PROD-005 the account erasure decisions in the real worker', () => 
 
   beforeAll(async () => {
     database = createDatabase({
+      lockWaitMs: 'none',
       config: { DATABASE_URL: new SecretValue(required('DATABASE_URL')) },
       logger,
     });

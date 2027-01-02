@@ -37,8 +37,8 @@ export const DATABASE_CONSTRAINT_VIOLATION = defineError({
 });
 
 /**
- * PostgreSQL rolled the transaction back for a concurrency reason (serialization failure 40001 or
- * deadlock 40P01). The whole unit of work may be retried; this package implements no retry loop.
+ * PostgreSQL rolled the transaction back for a concurrency reason (serialization failure 40001,
+ * deadlock 40P01, or 55P03, a lock that was not free in time: G-COM-005-62). The whole unit of work may be retried; this package implements no retry loop.
  */
 export const DATABASE_SERIALIZATION_FAILURE = defineError({
   code: 'DATABASE_SERIALIZATION_FAILURE',

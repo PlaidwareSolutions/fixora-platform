@@ -28,6 +28,7 @@ describe('statement-level error normalisation (FIX-DATA-003 S-6)', () => {
     ['connection', undefined, 'DATABASE_UNAVAILABLE'],
     ['statement', '40001', 'DATABASE_SERIALIZATION_FAILURE'],
     ['statement', '40P01', 'DATABASE_SERIALIZATION_FAILURE'],
+    ['statement', '55P03', 'DATABASE_SERIALIZATION_FAILURE'],
     ['statement', '23505', 'DATABASE_CONSTRAINT_VIOLATION'],
     ['statement', '23503', 'DATABASE_CONSTRAINT_VIOLATION'],
     ['statement', '23502', 'DATABASE_CONSTRAINT_VIOLATION'],

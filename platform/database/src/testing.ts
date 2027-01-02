@@ -17,11 +17,26 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { type Database, handleInternals } from './database.js';
+import { type Database, type TransactionOptions, handleInternals } from './database.js';
 import { runMigrations } from './migrations/runner.js';
 import { APPROVED_SCHEMAS, isApprovedSchema } from './schemas.js';
+import { DriverQueryError } from './driver.js';
+import { normalizeStatementFailure } from './transaction/normalize.js';
 import type { QueryParam } from './transaction/params.js';
 import type { QueryRow, Transaction } from './transaction/transaction.js';
+
+/** The error of a transaction that PostgreSQL ended with this SQLSTATE, as a caller gets it. */
+export const endedWith = (sqlstate: string): Error =>
+  normalizeStatementFailure(
+    new DriverQueryError({
+      kind: 'statement',
+      sqlstate,
+      constraint: undefined,
+      schema: undefined,
+      table: undefined,
+      cause: undefined,
+    }),
+  );
 
 /** The marker every database suite writes as the comment of a schema it created. */
 export const TEST_MARKER =
@@ -840,7 +855,10 @@ export function recordTransactionWrites(database: Database): RecordingDatabase {
     assertSchemas: () => database.assertSchemas(),
     awaitMigrations: (options) => database.awaitMigrations(options),
     close: () => database.close(),
-    async transaction<T>(fn: (tx: Transaction) => Promise<T>): Promise<T> {
+    async transaction<T>(
+      fn: (tx: Transaction) => Promise<T>,
+      options?: TransactionOptions,
+    ): Promise<T> {
       let written: TransactionWrites | undefined;
       const value = await database.transaction(async (tx) => {
         const before = await tupleCounts(tx);
@@ -855,7 +873,7 @@ export function recordTransactionWrites(database: Database): RecordingDatabase {
         );
         written = Object.freeze({ tables: Object.freeze(tables), schemas: Object.freeze(schemas) });
         return result;
-      });
+      }, options);
       if (written !== undefined) writes.push(written);
       return value;
     },

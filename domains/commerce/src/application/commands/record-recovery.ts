@@ -1,5 +1,5 @@
 import { NEVER_CANCELLED, type ProviderCallContext } from '@fixora/platform-adapters';
-import type { Database, Transaction } from '@fixora/platform-database';
+import { AFTER_OUTSIDE, type Database, type Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 import { getContext } from '@fixora/platform-observability';
 import {
@@ -189,11 +189,14 @@ export async function recoverRecord(
   /** What a settled call record says, applied; a call still open there is on its way. */
   const applySettled = async (result: PaymentCallResult): Promise<RecoveryOutcome> => {
     if (result.status === 'SUCCEEDED') {
-      const stored = await database.transaction((tx) => ask.store(tx, result.providerReference));
+      const stored = await database.transaction(
+        (tx) => ask.store(tx, result.providerReference),
+        AFTER_OUTSIDE,
+      );
       return outcome(stored, null, stored === 'RECORDED' ? result : null);
     }
     if (result.status !== 'NOT_APPLIED') return outcome('IN_PROGRESS');
-    if (!result.retryable) await database.transaction((tx) => ask.refused(tx));
+    if (!result.retryable) await database.transaction((tx) => ask.refused(tx), AFTER_OUTSIDE);
     return outcome('NOT_TAKEN');
   };
 
@@ -222,7 +225,8 @@ export async function recoverRecord(
       case 'RESULT':
         break;
     }
-    if (sent.conflict) return outcome(await database.transaction((tx) => ask.conflict(tx)));
+    if (sent.conflict)
+      return outcome(await database.transaction((tx) => ask.conflict(tx), AFTER_OUTSIDE));
     if (sent.result.status !== 'UNKNOWN') return applySettled(sent.result);
     return outcome(sent.repeat === undefined ? 'STILL_UNCLEAR' : `REPEAT_${sent.repeat}`);
   }
@@ -253,7 +257,8 @@ export async function recoverRecord(
         if (search.result.status === 'SUCCEEDED') return outcome('ANSWERED');
         return outcome(search.result.status === 'NOT_APPLIED' ? 'NOT_TAKEN' : 'IN_PROGRESS');
       }
-      if (search.conflict) return outcome(await database.transaction((tx) => ask.conflict(tx)));
+      if (search.conflict)
+        return outcome(await database.transaction((tx) => ask.conflict(tx), AFTER_OUTSIDE));
       return applySettled(search.result);
     default:
       return outcome(search.kind);
