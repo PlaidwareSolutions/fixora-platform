@@ -1451,3 +1451,7 @@ A report can link a payout at the provider to one payout of Fixora while that pa
 - **After a payout was released or paid,** an alert about its request that one person could close before needs two while more than one payout is known for the request. A new report or answer opens it again.
 - **The regular check** opens an alert for a request that waits and has none.
 - The rules in full: PN-1 to PN-9 of `docs/implementation/FIX-COM-005-plan.md`.
+
+# Amendment 2027-01-01: a refused second person leaves an audit row (G-COM-005-10)
+
+- **Section 15.** When a step needs another person than the one who asks (`SECOND_PERSON_NEEDED`, `PAYEE_SET_UP_BY_YOU`, `PAYOUT_SENT_BY_YOU`), the attempt is audited as `<payment | payout | payee | reconciliation-item>.second-person.refused`, with the person, the request's name, the rule and the ids in the request; no amount, reason or provider reference. The refused command leaves nothing behind, so the row is written after it, in its own transaction. The refusal and its answer are unchanged, also when the row cannot be written in time; that is logged.
