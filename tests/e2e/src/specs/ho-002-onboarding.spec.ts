@@ -667,6 +667,11 @@ test('a home whose answer was lost is one home: after a reload it is offered, th
   await page.reload();
   await expect(notice.getByTestId('unanswered-home-recent')).toContainText(FIXTURE_ADDRESS.line1);
   await checkAccessibility();
+  // looking at a home ends nothing
+  await notice.getByTestId('unanswered-home-recent').getByRole('link').first().click();
+  await expect(page).toHaveURL(/\/property\?property=/);
+  await page.goBack();
+  await expect(notice.getByTestId('unanswered-home-recent')).toContainText(FIXTURE_ADDRESS.line1);
   // another address is not added by itself
   lose = false;
   await fillAddress(page, FIXTURE_ZIPS.open[0]);
@@ -687,6 +692,17 @@ test('a home whose answer was lost is one home: after a reload it is offered, th
   expect(await homes()).toBe(before + 1);
   expect(new Set(keys).size).toBe(1);
   await page.goto('/property/onboard');
+  await expect(page.getByLabel('Street address')).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  // the person finds it in the list: nothing is waited for any more, also after a reload
+  lose = true;
+  await fillAddress(page, FIXTURE_ZIPS.open[0]);
+  await page.getByLabel('Street address').fill('78 Another Street');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await notice.getByRole('button', { name: 'My home is in this list' }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+  await page.reload();
   await expect(page.getByLabel('Street address')).toBeVisible();
   await expect(notice).toHaveCount(0);
 });

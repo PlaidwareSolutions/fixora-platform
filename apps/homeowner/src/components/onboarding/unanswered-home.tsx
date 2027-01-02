@@ -4,7 +4,11 @@ import type { PropertyListResponse, PropertyResponse } from '@fixora/api-client'
 import Link from 'next/link';
 
 import { useServices } from '../../lib/app-context';
-import { type UnansweredHome, mayBeIt } from '../../lib/onboarding-property/unanswered-homes';
+import {
+  type UnansweredHome,
+  mayBeIt,
+  unknownOf,
+} from '../../lib/onboarding-property/unanswered-homes';
 import { addressLine } from '../../lib/property-dashboard/views';
 import { ROUTES } from '../../lib/routes';
 import { type LoadState, useLoad } from '../../lib/use-server';
@@ -25,7 +29,8 @@ export function UnansweredHomeView({
   homes,
   again,
   onLook,
-  onOpen,
+  busy,
+  onFound,
 }: {
   /** Oldest first, at least one. */
   readonly asked: readonly UnansweredHome[];
@@ -33,7 +38,10 @@ export function UnansweredHomeView({
   /** How the same address is sent again from here. */
   readonly again: string;
   readonly onLook: () => void;
-  readonly onOpen: (home: PropertyResponse) => void;
+  /** One of them is being sent again. */
+  readonly busy: boolean;
+  /** The person sees in the list the home that the notice speaks of: the first of `asked`. */
+  readonly onFound: () => void;
 }) {
   const first = asked[0];
   if (first === undefined) return null;
@@ -42,13 +50,7 @@ export function UnansweredHomeView({
   const others = list.filter((home) => !recent.includes(home));
   const link = (home: PropertyResponse) => (
     <li key={home.property_id}>
-      <Link
-        className="in-text"
-        href={ROUTES.propertyFor(home.property_id)}
-        onClick={() => {
-          onOpen(home);
-        }}
-      >
+      <Link className="in-text" href={ROUTES.propertyFor(home.property_id)}>
         {addressLine(home.address)}
       </Link>
     </li>
@@ -82,7 +84,19 @@ export function UnansweredHomeView({
           <ul>{others.map(link)}</ul>
         </div>
       )}
-      <p>{again} It is the same request, so your home is not added twice.</p>
+      {list.length === 0 ? null : (
+        <p>
+          <button type="button" className="secondary" disabled={busy} onClick={onFound}>
+            My home is in this list
+          </button>
+        </p>
+      )}
+      <p>
+        {again}
+        {unknownOf(asked).length > 1
+          ? null
+          : ' It is the same request, so your home is not added twice.'}
+      </p>
       <p>
         <button
           type="button"
@@ -100,11 +114,15 @@ export function UnansweredHomeView({
 export function UnansweredHomeNotice({
   asked,
   again,
-  onOpen,
+  busy,
+  onFound,
 }: {
   readonly asked: readonly UnansweredHome[];
   readonly again: string;
-  readonly onOpen: (home: PropertyResponse) => void;
+  /** One of them is being sent again. */
+  readonly busy: boolean;
+  /** The person sees in the list the home that the notice speaks of: the first of `asked`. */
+  readonly onFound: () => void;
 }) {
   const { api } = useServices();
   const { result, retry } = useLoad(
@@ -112,7 +130,14 @@ export function UnansweredHomeNotice({
     'unanswered-home',
   );
   return (
-    <UnansweredHomeView asked={asked} homes={result} again={again} onLook={retry} onOpen={onOpen} />
+    <UnansweredHomeView
+      asked={asked}
+      homes={result}
+      again={again}
+      onLook={retry}
+      busy={busy}
+      onFound={onFound}
+    />
   );
 }
 
@@ -130,9 +155,8 @@ export function AnotherHomeQuestion({
     <section className="card" role="alert" data-testid="another-home">
       <h2>Is this another home?</h2>
       <p>
-        This address is not the one you sent before. If you only corrected it, look for your home
-        above first and change its address there. If you go on, this address is added as one more
-        home.
+        This is not the same request as before. If you only corrected it, look for your home above
+        first and change its address there. If you go on, this address is added as one more home.
       </p>
       <p className="actions">
         <button type="button" disabled={busy} onClick={onYes}>

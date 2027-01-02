@@ -102,6 +102,7 @@ export function createUnansweredHomes(storage: () => StorageLike | undefined): U
     }
   };
   const all = (person: string): readonly UnansweredHome[] => {
+    if (person === '') return []; // nobody is known yet: what is kept is somebody's, and stays
     load();
     if (kept !== undefined && kept.person !== person) write(undefined);
     return kept?.homes ?? [];
@@ -109,9 +110,11 @@ export function createUnansweredHomes(storage: () => StorageLike | undefined): U
   return Object.freeze<UnansweredHomes>({
     all,
     keep(person, home) {
+      if (person === '') return;
       write({ person, homes: [...all(person).filter(({ key }) => key !== home.key), home] });
     },
     remove(person, removed) {
+      if (person === '') return;
       write({ person, homes: all(person).filter(({ key }) => key !== removed) });
     },
     clear() {
@@ -155,6 +158,10 @@ export type AddedHome =
   /** Nothing was added: it is another home than the one without an answer. */
   | { readonly kind: 'ask' };
 
+/** Those kept over a reload: what was sent is not known here. */
+export const unknownOf = (homes: readonly UnansweredHome[]): readonly UnansweredHome[] =>
+  homes.filter((home) => home.content === undefined);
+
 /**
  * Adds a home. While an earlier one has no answer the same address goes out under its code, and
  * another address only once the person confirmed that it is another home.
@@ -164,7 +171,10 @@ export async function addHome(deps: AddHome): Promise<AddedHome> {
   const before = homes.all(person);
   const same = before.find((home) => home.content === content);
   // kept over a reload: what it was is known to the server only, which is asked with this address
-  const unknown = another ? [] : before.filter((home) => home.content === undefined);
+  const unknown = another ? [] : unknownOf(before);
+  // of several nobody can tell here which one this address belongs to, and under a code that never
+  // arrived it would be one more home
+  if (same === undefined && unknown.length > 1) return { kind: 'ask' };
   for (const home of same === undefined ? unknown : [same]) {
     const outcome = await send(home.key);
     if (isOther(outcome)) continue;
@@ -175,8 +185,12 @@ export async function addHome(deps: AddHome): Promise<AddedHome> {
       !outcome.ok &&
       !isUnread(outcome.failure) &&
       !isOutcomeUnknown(outcome.failure);
-    if (outcome.ok || outcome.state === 'aborted' || refused) homes.remove(person, home.key);
-    return { kind: 'sent', outcome };
+    if (outcome.ok || outcome.state === 'aborted' || refused) {
+      homes.remove(person, home.key);
+      return { kind: 'sent', outcome };
+    }
+    // the earlier try may have added it, also when only the kept code tells of that try
+    return { kind: 'sent', outcome: { ...outcome, unclear: true } };
   }
   if (before.length > 0 && !another) return { kind: 'ask' };
   const home: UnansweredHome = { key: newKey(), household, at: now().toISOString(), content };
@@ -188,7 +202,7 @@ export async function addHome(deps: AddHome): Promise<AddedHome> {
 }
 
 /** How far the clocks of this device and of the server may differ. */
-const CLOCKS_MS = 10 * 60_000;
+const CLOCKS_MS = 2 * 60_000;
 
 /** Whether this home may be the one without an answer: it was made when that was sent, or later. */
 export const mayBeIt = (

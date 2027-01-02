@@ -11,6 +11,7 @@ import { AddressFormView } from './address-form';
 import { DoneView } from './done-view';
 import { EquipmentStepView } from './equipment-step-view';
 import { CreatedView, OutOfAreaView } from './outcome-views';
+import type { UnansweredHome } from '../../lib/onboarding-property/unanswered-homes';
 import { AnotherHomeQuestion, UnansweredHomeView } from './unanswered-home';
 import { WaitlistView } from './waitlist-view';
 import { PLACEHOLDER } from '../placeholder';
@@ -359,14 +360,18 @@ describe('a home whose answer was lost', () => {
     postal_code: '75001',
     country_code: 'US',
   });
-  const view = (homes: Parameters<typeof UnansweredHomeView>[0]['homes']): string =>
+  const view = (
+    homes: Parameters<typeof UnansweredHomeView>[0]['homes'],
+    waiting: readonly UnansweredHome[] = asked,
+  ): string =>
     html(
       <UnansweredHomeView
-        asked={asked}
+        asked={waiting}
         homes={homes}
         again="To send it again, enter the same address and press Continue."
         onLook={noop}
-        onOpen={noop}
+        busy={false}
+        onFound={noop}
       />,
     );
   const old = { ...property(null), address: address('1 Old Street') };
@@ -398,6 +403,22 @@ describe('a home whose answer was lost', () => {
     }
   });
 
+  it('the person says that the home is in the list; without a list there is nothing to say so of', () => {
+    const button = 'My home is in this list';
+    for (const properties of [[old], [fresh]])
+      expect(view({ phase: 'success', data: { properties } })).toContain(button);
+    expect(view({ phase: 'success', data: { properties: [] } })).not.toContain(button);
+    expect(view({ phase: 'loading' })).not.toContain(button);
+  });
+
+  it('"not added twice" is said only while the request can be told', () => {
+    const data = { phase: 'success', data: { properties: [old] } } as const;
+    const second = { key: 'l', household: 'h', at: AT };
+    expect(view(data)).toContain('not added twice');
+    expect(view(data, [...asked, { ...second, content: 'x' }])).toContain('not added twice');
+    expect(view(data, [...asked, second])).not.toContain('not added twice');
+  });
+
   it('a list that could not be read says so', () => {
     const failure = { kind: 'network', correlationId: 'c' } as const;
     expect(view({ phase: 'error', state: 'offline', failure })).toContain('could not be read');
@@ -407,5 +428,7 @@ describe('a home whose answer was lost', () => {
     const text = html(<AnotherHomeQuestion busy={false} onYes={noop} onNo={noop} />);
     expect(text).toContain('one more home');
     expect(text).toContain('change its address there');
+    // also true of the same address in another household
+    expect(text).toContain('This is not the same request as before.');
   });
 });

@@ -1,6 +1,7 @@
 import { type ApiResult, type PropertyResponse, runCommand } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
+import { stateToSay } from '../commands';
 import {
   UNANSWERED_HOMES,
   type UnansweredHome,
@@ -102,6 +103,24 @@ const add = async (
   });
   return added.kind === 'ask' ? 'ask' : added.outcome.ok ? 'added' : added.outcome.state;
 };
+/** What the page says of a send that was refused. */
+const refusal = async (
+  api: ReturnType<typeof server>,
+  homes: UnansweredHomes,
+  address: string,
+): Promise<string> => {
+  const added = await addHome({
+    homes,
+    person: 'p',
+    household: 'h',
+    content: address,
+    another: false,
+    now: () => new Date(AT),
+    newKey: () => `k${String(++count)}`,
+    send: (key) => runCommand(api.send(key, address), { sleep: () => Promise.resolve() }),
+  });
+  return added.kind === 'sent' && !added.outcome.ok ? stateToSay(added.outcome) : added.kind;
+};
 const homesAt = (api: ReturnType<typeof server>) => [...api.made.values()];
 
 describe('a home whose answer was lost', () => {
@@ -196,6 +215,36 @@ describe('a home whose answer was lost', () => {
     expect(after.all('p')).toHaveLength(1);
   });
 
+  it('a refused access after an earlier try is not said to be the last word, also after a reload', async () => {
+    const api = server();
+    const { storage } = tab();
+    const page = createUnansweredHomes(storage);
+    api.next.push(403);
+    expect(await refusal(api, page, A)).toBe('forbidden');
+    api.next.push(...LOST);
+    await add(api, page, A);
+    for (const homes of [page, createUnansweredHomes(storage)]) {
+      api.next.push(403);
+      expect(await refusal(api, homes, A)).toBe('key_reused');
+    }
+  });
+
+  it('two kept over a reload, and the first never arrived: asked about before anything is sent', async () => {
+    const api = server();
+    const { storage } = tab();
+    const page = createUnansweredHomes(storage);
+    api.next.push(...DOWN);
+    await add(api, page, A);
+    api.next.push(...LOST);
+    await add(api, page, B, true);
+    const sent = api.keys.length;
+    const after = createUnansweredHomes(storage);
+    expect(await add(api, after, B)).toBe('ask');
+    expect(api.keys).toHaveLength(sent);
+    expect(homesAt(api)).toEqual([B]);
+    expect(after.all('p')).toHaveLength(2);
+  });
+
   it('is kept before it is sent', async () => {
     const api = server();
     const { storage } = tab();
@@ -229,6 +278,16 @@ describe('what the tab keeps', () => {
     expect(data.size).toBe(0);
   });
 
+  it('while nobody is known yet nothing is read, kept or dropped', () => {
+    const { storage } = tab();
+    createUnansweredHomes(storage).keep('p', home('k'));
+    const homes = createUnansweredHomes(storage);
+    expect(homes.all('')).toEqual([]);
+    homes.keep('', home('other'));
+    homes.remove('', 'k');
+    expect(homes.all('p').map(({ key }) => key)).toEqual(['k']);
+  });
+
   it('a storage that cannot be read or written is not written over, and the page knows its own', () => {
     const { data, on, storage } = tab();
     createUnansweredHomes(storage).keep('p', home('before'));
@@ -257,6 +316,7 @@ describe('what the tab keeps', () => {
 it('a home made when it was sent, or later, may be the one; the clocks may differ a little', () => {
   const made = (at: string) => mayBeIt({ created_at: at }, { at: AT });
   expect(made('2026-12-01T09:00:03.000Z')).toBe(true);
-  expect(made('2026-12-01T08:55:00.000Z')).toBe(true);
+  expect(made('2026-12-01T08:59:00.000Z')).toBe(true);
+  expect(made('2026-12-01T08:55:00.000Z')).toBe(false);
   expect(made('2026-12-01T08:00:00.000Z')).toBe(false);
 });

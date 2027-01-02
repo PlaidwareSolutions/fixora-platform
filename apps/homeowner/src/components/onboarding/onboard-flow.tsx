@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
-import { isExpiredAnswer } from '../../lib/commands';
+import { isExpiredAnswer, stateToSay } from '../../lib/commands';
 import { nextRoute } from '../../lib/onboarding';
 import {
   type AddressErrors,
@@ -25,11 +25,7 @@ import {
   consentWithoutEntry,
   forNewAddress,
 } from '../../lib/onboarding-property/out-state';
-import {
-  type UnansweredHome,
-  addHome,
-  mayBeIt,
-} from '../../lib/onboarding-property/unanswered-homes';
+import { type UnansweredHome, addHome } from '../../lib/onboarding-property/unanswered-homes';
 import { useAlive } from '../../lib/onboarding-property/use-alive';
 import { useCommandBook } from '../../lib/onboarding-property/use-command-book';
 import { usePropertyAccess } from '../../lib/onboarding-property/use-property-access';
@@ -162,7 +158,8 @@ export function OnboardFlow() {
     if (!outcome.ok) {
       patch({
         createFailure: {
-          state: outcome.state,
+          // refused now, but an earlier try may have added it: not "your account cannot add a home"
+          state: stateToSay(outcome),
           failure: outcome.failure,
           retryAfterMs: outcome.retryAfterMs,
         },
@@ -277,10 +274,14 @@ export function OnboardFlow() {
             ? 'To send it again, choose the same address and save it as your home.'
             : 'To send it again, enter the same address and press Continue.'
         }
-        onOpen={(home) => {
-          // the person found it: nothing is waited for any more
-          const found = unanswered.filter((asked) => mayBeIt(home, asked)).at(-1);
+        busy={checking || joining || commands.pending !== undefined}
+        onFound={() => {
+          // only this ends the wait: looking at a home says nothing of the one that was sent
+          const [found] = unanswered;
           if (found !== undefined) homes.remove(person, found.key);
+          setAsking(false);
+          setPresses((value) => value + 1);
+          document.querySelector('h1')?.focus();
         }}
       />
     );
