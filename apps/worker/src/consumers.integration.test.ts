@@ -8,6 +8,7 @@ import {
   UNRESOLVED_RETENTION_HOLDS,
 } from '@fixora/domain-customer-identity/application';
 import { createCustomerIdentityFacade } from '@fixora/domain-customer-identity';
+import type { EventEnvelope } from '@fixora/event-types';
 import { PROVIDER_OUTCOME_UNKNOWN, providerFailure } from '@fixora/platform-adapters';
 import { SecretValue } from '@fixora/platform-config';
 import { AppError } from '@fixora/platform-errors';
@@ -697,6 +698,32 @@ describe('FIX-ID-004 consumer runner against real PostgreSQL and Redis', () => {
     await router.process({ ...job(1), data: { ...genuine, payload: reordered } });
     expect(await grants(created.propertyId)).toHaveLength(1);
     expect(owner.householdId).toBe((await grants(created.propertyId))[0]?.household_id);
+  });
+
+  test('a consumer gets the stored event, whatever else the job says', async () => {
+    const received: EventEnvelope[] = [];
+    const reader = fixtureConsumer('customer-identity.fixture-reader', (_tx, event) => {
+      received.push(event);
+      return Promise.resolve('applied' as const);
+    });
+    const { router, owner, row, job, created } = await directRouter([reader]);
+    const genuine = row as EventEnvelope;
+    await router.process({
+      ...job(1),
+      data: {
+        ...genuine,
+        actor_id: randomUUID(),
+        correlation_id: randomUUID(),
+        causation_id: randomUUID(),
+        market_id: randomUUID(),
+        occurred_at: '2020-01-01T00:00:00.000Z',
+        recorded_at: '2020-01-01T00:00:00.000Z',
+      },
+    });
+    expect(received).toHaveLength(1);
+    expect(received[0]).toEqual(genuine);
+    expect(received[0]?.actor_id).toBe(owner.userId);
+    expect(received[0]?.event_id).toBe(created.eventId);
   });
 
   test('FIX-PLAT-011 V-5: a job published for one consumer never runs a held-back consumer on an event recorded before the watermark; one recorded after runs both', async () => {

@@ -22,6 +22,7 @@ import {
 import {
   EVENT_REDELIVERY_CONSUMER_UNKNOWN,
   isJobFailureOpenWith,
+  readMatchingEvent,
   recordJobFailure,
   resolveJobFailure,
 } from '@fixora/platform-outbox';
@@ -97,8 +98,6 @@ export const EVENT_ROUTER_JOB_TYPE = 'event-router';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CONTRACT_VIOLATION = 'EVENT_CONTRACT_VIOLATION';
-const OUTBOX_MATCH_SQL =
-  'SELECT 1 FROM platform.outbox_events WHERE id = $1 AND event_type = $2 AND event_version = $3 AND aggregate_type = $4 AND aggregate_id = $5 AND payload_json = $6::jsonb';
 
 export interface ConsumerRouterOptions {
   readonly database: Pick<Database, 'transaction'>;
@@ -247,32 +246,17 @@ export function createConsumerRouter(options: ConsumerRouterOptions): ConsumerRo
       keepCode: EVENT_CONSUMER_FOLLOW_UP_FAILED.code,
     });
 
-  /**
-   * One read-only lookup (review B): a row of `platform.outbox_events` with the same id, type,
-   * version, aggregate and payload. `payload_json` is jsonb, so the comparison is semantic (key
-   * order and number formatting do not matter), which is what the dispatcher's JSON round trip needs.
-   */
-  const isRecordedEvent = (event: EventEnvelope): Promise<boolean> =>
-    database.transaction(async (tx) => {
-      const result = await tx.query(OUTBOX_MATCH_SQL, [
-        event.event_id,
-        event.event_type,
-        event.event_version,
-        event.aggregate_type,
-        event.aggregate_id,
-        JSON.stringify(event.payload),
-      ]);
-      return result.rows.length > 0;
-    });
-
   /** The envelope of a job, or `undefined` after recording why it is not one. */
   async function envelopeOf(job: EventJob): Promise<EventEnvelope | undefined> {
     const validated =
       job.name === EVENT_DISPATCH_JOB ? validateEvent(contracts, job.data) : undefined;
     let reason: string | undefined;
     if (validated?.ok === true) {
-      // Redis is non-authoritative: a well-formed job is applied only if the outbox holds the event
-      if (await isRecordedEvent(validated.event)) return validated.event;
+      // Redis is non-authoritative (review B): a well-formed job is applied only if the outbox holds
+      // the event, and what the consumers get is the stored event, not the job's copy
+      const delivered = validated.event;
+      const stored = await database.transaction((tx) => readMatchingEvent(tx, delivered));
+      if (stored !== undefined) return stored;
       reason = 'no matching outbox row';
     }
     const data = isRecord(job.data) ? job.data : {};
