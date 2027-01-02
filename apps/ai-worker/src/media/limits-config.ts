@@ -4,7 +4,7 @@ import {
   governanceWithMediaLimits,
   mediaLimitsFromValues,
 } from '@fixora/domain-diagnosis-ai/application';
-import { type SectionValues, defineSection, field } from '@fixora/platform-config';
+import { ConfigError, type SectionValues, defineSection, field } from '@fixora/platform-config';
 
 const OWNER = 'FIX-VS-002';
 
@@ -47,8 +47,37 @@ export const diagnosisMediaSection = defineSection('diagnosisMedia', {
 
 export type DiagnosisMediaConfig = SectionValues<typeof diagnosisMediaSection.fields>;
 
+const KEYS = Object.keys(
+  diagnosisMediaSection.fields,
+) as readonly (keyof typeof diagnosisMediaSection.fields)[];
+
+/** A finding per key, so the start of the worker prints which setting is refused, never a value. */
+function refuse(
+  code: 'CONFIG_MISSING' | 'CONFIG_INVALID',
+  keys: typeof KEYS,
+  message: string,
+): never {
+  throw new ConfigError(
+    keys.map((key) => ({
+      code,
+      section: diagnosisMediaSection.name,
+      key,
+      message,
+      owner: diagnosisMediaSection.fields[key].spec.owner,
+    })),
+  );
+}
+
 /** The limits from the loaded section, or `null` while none is set; a refusal names the keys. */
 export function mediaLimitsFromConfig(config: DiagnosisMediaConfig): MediaLimits | null {
+  const missing = KEYS.filter((key) => config[key] === undefined);
+  if (missing.length > 0 && missing.length < KEYS.length) {
+    refuse(
+      'CONFIG_MISSING',
+      missing,
+      `is missing: ${KEYS.join(', ')} are set together or not at all`,
+    );
+  }
   try {
     return mediaLimitsFromValues({
       allowedContentTypes: config.DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES,
@@ -56,10 +85,12 @@ export function mediaLimitsFromConfig(config: DiagnosisMediaConfig): MediaLimits
       maxAssetsPerCase: config.DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE,
       maxDurationSeconds: config.DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS,
     });
-  } catch (error) {
-    throw new TypeError(
-      `DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES, DIAGNOSIS_MEDIA_MAX_SIZE_BYTES, DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE and DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS: ${error instanceof Error ? error.message : 'invalid'}`,
-      { cause: error },
+  } catch {
+    // the three numbers are judged by their own fields, so only the list can be refused here
+    return refuse(
+      'CONFIG_INVALID',
+      ['DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES'],
+      'must be a comma-separated list of distinct lower-case type/subtype values',
     );
   }
 }

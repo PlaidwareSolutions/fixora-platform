@@ -153,6 +153,23 @@ export interface JobRepository {
     },
   ): Promise<readonly RequestStub[]>;
   /**
+   * THE rule of a job whose times are over: its request is in one of `states` with a live assignment,
+   * that assignment has no open visit (none outside `closedVisitStates`), and the last of the homeowner's
+   * times ended at or before `now`. A time that has not ended counts, also when no visit fits into what is
+   * left of it. `requestId` asks it of one request. The staff list, the staff read and the homeowner's
+   * read all ask here.
+   */
+  listAssignedWithTimesPassed(
+    tx: Transaction,
+    input: {
+      readonly states: readonly ServiceRequestState[];
+      readonly closedVisitStates: readonly AppointmentState[];
+      readonly now: Date;
+      readonly limit: number;
+      readonly requestId?: string;
+    },
+  ): Promise<readonly RequestStub[]>;
+  /**
    * Requests in the given states with a decision carrying the code: the write-once marker of a request a
    * job failed past its limit on and could not send to a person (review item 3).
    */
@@ -413,6 +430,36 @@ export function createJobRepository(): JobRepository {
                          AND d.technician_id = a.technician_id AND d.evaluated_at >= a.assigned_at)
          ORDER BY r.state_changed_at, r.id LIMIT $3`,
         [[...input.states], input.decisionCode, limit],
+      );
+      return Object.freeze(rows.map(toStub));
+    },
+
+    async listAssignedWithTimesPassed(tx, input) {
+      const operation = 'listAssignedWithTimesPassed';
+      assertTransaction(tx, operation);
+      assertStates(input.states, operation);
+      assertThat(isDate(input.now), operation, 'now', 'a valid Date');
+      const { requestId = null } = input;
+      assertThat(
+        requestId === null || isUuid(requestId),
+        operation,
+        'requestId',
+        'a lowercase uuid',
+      );
+      const limit = assertLimit(input.limit, operation);
+      // no time at all: the maximum is null, and the request is not listed
+      const { rows } = await tx.query<RequestStubRow>(
+        `SELECT r.id, r.state, r.state_changed_at
+         FROM fulfillment.service_requests r
+         JOIN fulfillment.assignments a ON a.service_request_id = r.id AND a.ended_at IS NULL
+         WHERE r.state = ANY($1::text[])
+           AND ($5::uuid IS NULL OR r.id = $5)
+           AND NOT EXISTS (SELECT 1 FROM fulfillment.appointments p
+                           WHERE p.assignment_id = a.id AND NOT p.state = ANY($2::text[]))
+           AND (SELECT max(w.ends_at) FROM fulfillment.request_availability_windows w
+                WHERE w.service_request_id = r.id) <= $3
+         ORDER BY r.state_changed_at, r.id LIMIT $4`,
+        [[...input.states], [...input.closedVisitStates], input.now, limit, requestId],
       );
       return Object.freeze(rows.map(toStub));
     },

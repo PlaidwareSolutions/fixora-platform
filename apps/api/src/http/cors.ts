@@ -1,4 +1,4 @@
-import type { AppEnvironment } from '@fixora/platform-config';
+import { type AppEnvironment, ConfigError } from '@fixora/platform-config';
 import { IDEMPOTENCY_KEY_HEADER } from '@fixora/platform-idempotency';
 import { CORRELATION_HEADERS } from '@fixora/platform-observability';
 
@@ -27,56 +27,70 @@ export const NO_CORS_ORIGINS: CorsPolicy = Object.freeze({
 /** The configuration value that allows no origin (an explicit deny, never a default). */
 export const CORS_NONE = 'none';
 
-const KEY = 'API_CORS_ALLOWED_ORIGINS';
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** The requirement that owns the setting: the field of the `api` section names it too. */
+export const CORS_OWNER = 'FIX-SEC-002';
+
+function refuse(message: string): never {
+  throw new ConfigError([
+    {
+      code: 'CONFIG_INVALID',
+      section: 'api',
+      key: 'API_CORS_ALLOWED_ORIGINS',
+      message,
+      owner: CORS_OWNER,
+    },
+  ]);
+}
 
 /**
  * Parses `API_CORS_ALLOWED_ORIGINS` (decision D8): the literal `none`, or a comma-separated list of
  * exact serialised origins (`new URL(o).origin === o`: scheme, lower-case host, port only when not the
  * default; no path, trailing slash, query, fragment or userinfo). `*`, `null` and a duplicate are
  * refused; an origin is `https`, except an `http` loopback origin when `APP_ENV` is `development`.
- * Space around a comma is ignored. A refusal is a `TypeError` naming the key and the item's position,
+ * Space around a comma is ignored. A refusal is a `ConfigError` naming the key and the item's position,
  * never a value, so a start-up failure does not print configuration.
  */
 export function parseCorsOrigins(raw: string, environment: AppEnvironment): CorsPolicy {
-  if (typeof raw !== 'string') throw new TypeError(`${KEY} must be text`);
+  if (typeof raw !== 'string') refuse('must be text');
   if (raw.trim() === CORS_NONE) return NO_CORS_ORIGINS;
   const origins = new Set<string>();
   for (const [index, item] of raw.split(',').entries()) {
     const candidate = item.trim();
     const position = `item ${String(index + 1)}`;
     if (candidate === CORS_NONE) {
-      throw new TypeError(`${KEY}: "none" stands alone; ${position} combines it with origins`);
+      refuse(`"none" stands alone; ${position} combines it with origins`);
     }
     if (candidate === '*' || candidate === 'null') {
-      throw new TypeError(`${KEY}: ${position} is a wildcard or the null origin; name each origin`);
+      refuse(`${position} is a wildcard or the null origin; name each origin`);
     }
     let url: URL;
     try {
       url = new URL(candidate);
     } catch {
-      throw new TypeError(`${KEY}: ${position} is not an origin (scheme://host[:port])`);
+      refuse(`${position} is not an origin (scheme://host[:port])`);
     }
     if (url.username !== '' || url.password !== '') {
-      throw new TypeError(`${KEY}: ${position} carries userinfo; an origin has none`);
+      refuse(`${position} carries userinfo; an origin has none`);
     }
     // new URL keeps '*' in a host, so a wildcard host would start the API with an entry no browser sends
     if (url.hostname.includes('*')) {
-      throw new TypeError(`${KEY}: ${position} is a wildcard or the null origin; name each origin`);
+      refuse(`${position} is a wildcard or the null origin; name each origin`);
     }
     if (url.origin !== candidate) {
-      throw new TypeError(
-        `${KEY}: ${position} is not an exact serialised origin (lower-case scheme://host[:port], no path, trailing slash, query or fragment)`,
+      refuse(
+        `${position} is not an exact serialised origin (lower-case scheme://host[:port], no path, trailing slash, query or fragment)`,
       );
     }
     const loopbackHttp =
       url.protocol === 'http:' && environment === 'development' && LOOPBACK_HOSTS.has(url.hostname);
     if (url.protocol !== 'https:' && !loopbackHttp) {
-      throw new TypeError(
-        `${KEY}: ${position} must be https (http only for a loopback origin when APP_ENV is development)`,
+      refuse(
+        `${position} must be https (http only for a loopback origin when APP_ENV is development)`,
       );
     }
-    if (origins.has(candidate)) throw new TypeError(`${KEY}: ${position} is a duplicate`);
+    if (origins.has(candidate)) refuse(`${position} is a duplicate`);
     origins.add(candidate);
   }
   return Object.freeze({ origins: Object.freeze(origins) });

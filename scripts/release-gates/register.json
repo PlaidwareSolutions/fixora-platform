@@ -2359,6 +2359,26 @@
         {
           "file": "packages/staff-shell/src/services.tsx",
           "text": "const reporter = createReporter(settings.appEnv === 'development' ? consoleSink : silentSink);"
+        },
+        {
+          "file": "apps/contractor/src/instrumentation.ts",
+          "text": "if (process.env.NEXT_RUNTIME !== 'nodejs' || process.env.NODE_ENV !== 'production') return;"
+        },
+        {
+          "file": "apps/homeowner/src/instrumentation.ts",
+          "text": "if (process.env.NEXT_RUNTIME !== 'nodejs' || process.env.NODE_ENV !== 'production') return;"
+        },
+        {
+          "file": "apps/management/src/instrumentation.ts",
+          "text": "if (process.env.NEXT_RUNTIME !== 'nodejs' || process.env.NODE_ENV !== 'production') return;"
+        },
+        {
+          "file": "apps/operations/src/instrumentation.ts",
+          "text": "if (process.env.NEXT_RUNTIME !== 'nodejs' || process.env.NODE_ENV !== 'production') return;"
+        },
+        {
+          "file": "apps/technician/src/instrumentation.ts",
+          "text": "if (process.env.NEXT_RUNTIME !== 'nodejs' || process.env.NODE_ENV !== 'production') return;"
         }
       ]
     },
@@ -2368,6 +2388,10 @@
       "title": "Lists of environment names, help texts and messages",
       "why": "Names an environment; refuses nobody.",
       "code": [
+        {
+          "file": "platform/observability/src/error-line.ts",
+          "text": "const ENVIRONMENTS: readonly string[] = ['development', 'staging', 'production'];"
+        },
         {
           "file": "platform/events/src/actors.ts",
           "text": "\"The Engagement delivery drill of FIX-VS-010 (plan section 12, ADR-0012 R4): the in-app channel's part when a named administrator makes one waiting in-app notice of the one named test customer fail in Development or Staging. The actor of the send and of the failed answer it records; the administrator has an audit row of their own in the same transaction. It is never on in Production and calls no provider.\","

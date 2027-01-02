@@ -19,6 +19,11 @@ export interface ServerSignInFailure {
 
 /** A live provider session as the layer keeps it. */
 export interface ProviderSession {
+  /**
+   * The provider's id of the session, which tells whether a later answer is about the same one; never
+   * shown to the browser. Absent when the provider did not name it.
+   */
+  readonly id?: string;
   /** The provider's id of the person: integration metadata, never shown to the browser as is. */
   readonly subject: string;
   /** The long-lived session token, used only to renew the bearer, add a factor and revoke. */

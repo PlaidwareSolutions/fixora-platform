@@ -1,6 +1,7 @@
 import type { webcrypto } from 'node:crypto';
 
-import { defineSection, field } from '@fixora/platform-config';
+import { ConfigError, defineSection, field } from '@fixora/platform-config';
+import { configFindingsOf, factsOf } from '@fixora/platform-observability/error-line';
 
 type CryptoKey = webcrypto.CryptoKey;
 
@@ -290,7 +291,14 @@ export interface StaffEdgeAccessContext {
   readonly deployed: boolean;
 }
 
-/** Throws, naming keys and never values, when one key is set without the other or is not well formed. */
+const settingRefused = (
+  key: keyof StaffEdgeAccessKeys,
+  code: 'CONFIG_MISSING' | 'CONFIG_INVALID',
+  message: string,
+): ConfigError =>
+  new ConfigError([{ code, section: staffEdgeAccessSection.name, key, message, owner: OWNER }]);
+
+/** Throws a `ConfigError`, naming keys and never values, when one key is set without the other or is not well formed. */
 export function staffEdgeAccessSettingsFrom(
   keys: StaffEdgeAccessKeys,
   context: StaffEdgeAccessContext,
@@ -300,8 +308,10 @@ export function staffEdgeAccessSettingsFrom(
   const hasTeam = teamDomain !== undefined && teamDomain !== '';
   const hasAudience = audience !== undefined && audience !== '';
   if (hasTeam !== hasAudience) {
-    throw new Error(
-      'STAFF_EDGE_ACCESS_TEAM_DOMAIN and STAFF_EDGE_ACCESS_AUDIENCE are set together or not at all',
+    throw settingRefused(
+      hasTeam ? 'STAFF_EDGE_ACCESS_AUDIENCE' : 'STAFF_EDGE_ACCESS_TEAM_DOMAIN',
+      'CONFIG_MISSING',
+      'and the other STAFF_EDGE_ACCESS_* key are set together or not at all',
     );
   }
   if (!hasTeam || !hasAudience) {
@@ -310,10 +320,14 @@ export function staffEdgeAccessSettingsFrom(
       : { mode: 'closed' };
   }
   if (!CLOUDFLARE_TEAM_DOMAIN_PATTERN.test(teamDomain)) {
-    throw new Error('STAFF_EDGE_ACCESS_TEAM_DOMAIN is not a <team>.cloudflareaccess.com domain');
+    throw settingRefused(
+      'STAFF_EDGE_ACCESS_TEAM_DOMAIN',
+      'CONFIG_INVALID',
+      'is not a <team>.cloudflareaccess.com domain',
+    );
   }
   if (!CLOUDFLARE_AUDIENCE_PATTERN.test(audience)) {
-    throw new Error('STAFF_EDGE_ACCESS_AUDIENCE is not an audience tag');
+    throw settingRefused('STAFF_EDGE_ACCESS_AUDIENCE', 'CONFIG_INVALID', 'is not an audience tag');
   }
   return { mode: 'verify', teamDomain, audience };
 }
@@ -447,8 +461,8 @@ export const staffEdgeAccessMisconfigured = (): Response => refusal(403);
 
 /**
  * A reporter of a guard that could not be built (one key without the other, a value that is not
- * one): one structured error line at most every ten seconds. `detail` is the configuration error's
- * own message, which names keys and never values.
+ * one): one structured error line at most every ten seconds. It names the error's class and, for a
+ * configuration error, the code and the key of each finding; never the error's own text.
  */
 export function createMisconfigurationLog(
   service: string,
@@ -465,7 +479,8 @@ export function createMisconfigurationLog(
         level: 'error',
         event: 'staff_edge_access_misconfigured',
         service,
-        detail: error instanceof Error ? error.message : 'unknown',
+        ...factsOf(error),
+        ...configFindingsOf(error),
       }),
     );
   };

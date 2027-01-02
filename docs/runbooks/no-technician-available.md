@@ -44,6 +44,16 @@ If the homeowner reports a gas smell, smoke, fire, water near electricity or any
 7. **After 30 minutes (Placeholder), hand it on.** On the case choose "Escalate", and tell the operations lead on duty (Placeholder) yourself as well. Say the short number of the request, what you tried and what the homeowner knows. The request is yours until the lead says they have it.
 8. **At the end of your shift** never leave the request without a person. Assign the case to the colleague who takes over, and tell them. (Placeholder)
 
+## When the reason is "The customer's times have passed and no visit is booked"
+
+A technician has this job, but no visit was set before the homeowner's last time ended. No visit can be set on this request any more, by anybody.
+
+- **Do not assign a technician again,** not even after a takeover: the next one cannot set a visit either. The page says so when you take the request over. Afterwards it shows only that staff took it over, so write the reason down in the case.
+- **Promise no time.** New times need a new request. The homeowner's page tells them so: they cancel this request and send a new one from their diagnosis result.
+- **Fixora holds no phone number of the homeowner,** so you cannot call them from the record. If they contact you, say what their page says.
+- **If they ask you to close it,** use "Take over the request" first. Then it waits for a person, and step 5 applies. While a technician has the job you cannot close it.
+- The entry leaves the list by itself when the homeowner cancels.
+
 ## What you must not do
 
 The rules marked (Placeholder) here and in the steps are good sense, not yet decided by the owner. Follow them until the owner has set them. The two in this list without the mark follow from what Fixora itself does.

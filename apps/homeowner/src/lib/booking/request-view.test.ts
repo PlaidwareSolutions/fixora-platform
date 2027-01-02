@@ -61,6 +61,7 @@ describe('the state table (FIX-HO-008 D7)', () => {
       tradeCode: 'T',
       currentAppointmentId: undefined,
       noAppointment: false,
+      timesPassed: false,
       cancelReasons: [],
     });
     for (const trade of [undefined, 4, '', '<b>x</b>', '1A', '_A', 'A'.repeat(65)])
@@ -69,6 +70,20 @@ describe('the state table (FIX-HO-008 D7)', () => {
       ).toBeUndefined();
     expect(readRequest({ id: 'x', state: 'MATCHING' })).toBeUndefined();
     expect(readRequest(null)).toBeUndefined();
+  });
+
+  it('the times are over only when the server says exactly that', () => {
+    const read = (over: object) =>
+      readRequest({ id: ID, state: 'ASSIGNED', current_appointment_id: null, ...over })
+        ?.timesPassed;
+    expect(read({ times_passed: true })).toBe(true);
+    for (const other of [
+      {},
+      { times_passed: false },
+      { times_passed: 'true' },
+      { times_passed: 1 },
+    ])
+      expect(read(other), JSON.stringify(other)).toBe(false);
   });
 
   it('takes the home and the case only as ids', () => {

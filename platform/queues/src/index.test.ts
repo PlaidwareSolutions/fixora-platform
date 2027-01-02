@@ -9,6 +9,7 @@ describe('the entry points', () => {
       'DEFAULT_EVENT_QUEUE',
       'EVENT_CONSUMER_TIMEOUT',
       'EVENT_DISPATCH_JOB',
+      'EVENT_JOB_STALLED',
       'EVENT_QUEUE_ROUTES',
       'EVENT_REDISPATCH_EXPIRED',
       'KEY_SEGMENT',
@@ -50,10 +51,11 @@ describe('the entry points', () => {
     ]);
   });
 
-  test('the testing entry exposes the in-memory store, the test queue harness and the Redis proxy only', () => {
+  test('the testing entry exposes the in-memory store, the test queue harness, the hosted process and the Redis proxy only', () => {
     expect(Object.keys(testing)).toEqual([
       'createMemoryRedisStore',
       'createTestQueueHarness',
+      'createTestHostedProcess',
       'createTestRedisProxy', // G-PROD-004-6
     ]);
   });

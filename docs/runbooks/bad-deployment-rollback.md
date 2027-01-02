@@ -22,7 +22,7 @@ service that does not start, or work that waits and is not done.
 | --- | --- |
 | The smoke fails or refuses to judge (exit 1 or 2) for the released commit | `node scripts/railway/smoke.mjs --environment <env> --sha <commit>`, run by hand after a release |
 | The deployment of a service is `FAILED` or `CRASHED` at the released commit | Railway service view |
-| `fixora-api failed to start`, `fixora-worker failed to start` or `fixora-ai-worker failed to start` | service logs. A missing or invalid setting is named by its name only. The AI worker has no health check: this line and its deployment state are the only signs |
+| `fixora-api failed to start`, `fixora-worker failed to start` or `fixora-ai-worker failed to start` | service logs. For a refused setting the lines read `CONFIG_MISSING` or `CONFIG_INVALID` instead, each with the setting's name and never its value. The AI worker has no health check: this line and its deployment state are the only signs |
 | `database migrations pending; not starting` | a worker waited 240 seconds for the release step and gave up: step 5 below |
 | `database ledger is ahead of this build; not starting`, `DATABASE_MIGRATION_AHEAD` | Production: an older build was deployed over a newer database |
 | `DATABASE_MIGRATION_DRIFT`, `DATABASE_MIGRATION_FAILED` or `DATABASE_MIGRATION_LOCKED` in the pre-deploy step | the deployment log of `fixora-api` |

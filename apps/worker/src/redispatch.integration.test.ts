@@ -14,6 +14,7 @@ import {
   type DatabaseTestAdmin,
   createDatabaseTestAdmin,
 } from '@fixora/platform-database/testing';
+import { AppError } from '@fixora/platform-errors';
 import { type EventConsumer, defineEventConsumer } from '@fixora/platform-idempotency';
 import {
   SYSTEM_ACTORS,
@@ -36,6 +37,7 @@ import {
   restartParkedEvent,
 } from '@fixora/platform-outbox';
 import {
+  EVENT_JOB_STALLED,
   type EventQueuePublisher,
   type QueueConnection,
   createBullmqEventPublisher,
@@ -277,7 +279,10 @@ describe('FIX-EVT-003B redispatch sweep against real PostgreSQL and Redis', () =
       onExhausted: (job, error) => router.onExhausted(job, error),
     });
     const sweep = (
-      publisher: Pick<EventQueuePublisher, 'publish' | 'hasJob' | 'isAvailable'> = spy,
+      publisher: Pick<
+        EventQueuePublisher,
+        'publish' | 'hasJob' | 'findFailedJob' | 'isAvailable'
+      > = spy,
       keepOutBefore?: { consumers: ReadonlySet<string>; recordedBefore: Date },
     ) =>
       createRedispatchJob({
@@ -608,6 +613,7 @@ describe('FIX-EVT-003B redispatch sweep against real PostgreSQL and Redis', () =
       const down = run.sweep({
         isAvailable: () => false,
         hasJob: () => Promise.reject(new Error('must not be asked while Redis is down')),
+        findFailedJob: () => Promise.reject(new Error('must not be asked while Redis is down')),
         publish: () => Promise.reject(new Error('must not publish while Redis is down')),
       });
       const failed = await down.run(run.context());
@@ -618,6 +624,7 @@ describe('FIX-EVT-003B redispatch sweep against real PostgreSQL and Redis', () =
       const flaky = run.sweep({
         isAvailable: () => true,
         hasJob: () => Promise.reject(new Error('connection lost')),
+        findFailedJob: () => Promise.reject(new Error('connection lost')),
         publish: () => Promise.reject(new Error('must not publish')),
       });
       expect((await flaky.run(run.context())).outcome).toBe('failed');
@@ -684,6 +691,52 @@ describe('FIX-EVT-003B redispatch sweep against real PostgreSQL and Redis', () =
       expect((await run.sweep().run(run.context())).outcome).toBe('succeeded');
       expect(run.published).toEqual([created.eventId]);
       expect((await settledAt(created.eventId))?.redispatch_settled_at).not.toBeNull();
+    } finally {
+      await run.stop();
+    }
+  });
+
+  test('a job that ended as failed without its record is recorded once: two sweeps at once, and a writer that comes late', async () => {
+    const run = parts();
+    try {
+      const owner = await householdOwner();
+      const created = await appendPropertyCreated(owner.householdId, owner.userId);
+      await run.dispatch();
+      const key = (suffix: string): string => `${harness?.prefix ?? ''}:core-jobs:${suffix}`;
+      // what Redis holds after BullMQ ended a job and its worker went away before writing anything
+      await conn().client.lrem(key('wait'), 0, created.eventId);
+      await conn().client.zadd(key('failed'), Date.now() - 61_000, created.eventId);
+      await conn().client.hset(key(created.eventId), {
+        finishedOn: String(Date.now() - 61_000),
+        failedReason: 'job stalled more than allowable limit',
+        ats: '5',
+        stc: '4',
+      });
+      const records = () =>
+        ta().rows<{ job_type: string; status: string; last_error_code: string }>(
+          'SELECT job_type, status, last_error_code, attempt_count FROM platform.job_failures WHERE job_id = $1',
+          [created.eventId],
+        );
+      await Promise.all([run.sweep().run(run.context()), run.sweep().run(run.context())]);
+      const expected = {
+        job_type: 'event-consumer:customer-identity.property-created',
+        status: 'open',
+        last_error_code: 'EVENT_JOB_STALLED',
+        attempt_count: 5,
+      };
+      expect(await records()).toEqual([expected]);
+      const envelope = JSON.parse(
+        (await conn().client.hget(key(created.eventId), 'data')) ?? '{}',
+      ) as unknown;
+      await run.router.onExhausted(
+        { id: created.eventId, name: 'event.dispatch', data: envelope, attempt: 5, final: true },
+        new AppError(EVENT_JOB_STALLED),
+      );
+      expect(await records()).toEqual([expected]);
+      expect(run.published).toEqual([]);
+      await run.sweep().run(run.context());
+      expect((await settledAt(created.eventId))?.redispatch_settled_at).not.toBeNull();
+      expect(await records()).toEqual([expected]);
     } finally {
       await run.stop();
     }
