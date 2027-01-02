@@ -906,8 +906,8 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
    * `answered` lets the provider answer and applies it. (A report that comes before the call is sent stops the
    * call instead: G-COM-005-24, `kept-holds.integration.test.ts`.)
    */
-  async function captureAsked(job: Job, charge: string) {
-    const paymentId = await authorized(job, charge);
+  async function captureAsked(job: Job, charge: string, hold = charge) {
+    const paymentId = await authorized(job, hold);
     world.policies.set('commerce.platform-fee', {
       version: 1,
       values: { feeRateBps: TEST_FEE_BPS },
@@ -2903,6 +2903,185 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
       await reporting;
       expect(await sending).toMatchObject(NOT_SENT);
       expect(fake.scripts.refund.callCount).toBe(0);
+    });
+
+    describe('the report is being saved while its charge is recorded: it finds no payment to lock', () => {
+      const waiting = () =>
+        rows<{ pid: number }>(
+          `SELECT pid FROM pg_stat_activity WHERE datname = current_database()
+             AND wait_event = 'advisory' AND query LIKE '%commerce.dispute-reports%'`,
+        );
+      const waits = () =>
+        vi.waitFor(
+          async () => {
+            expect(await waiting()).toHaveLength(1);
+          },
+          {
+            timeout: 20_000,
+            interval: 50,
+          },
+        );
+      /** Everything in `meanwhile` happens before the report commits, outside its transaction. */
+      async function whileReporting(
+        report: (beforeCommit: () => Promise<void>) => ReturnType<typeof dispute>,
+        meanwhile: () => Promise<void>,
+      ) {
+        let begin = (): void => undefined;
+        // started here, because a send never runs inside another transaction
+        const doing = new Promise<void>((resolve) => (begin = resolve)).then(meanwhile);
+        await report(() => {
+          begin();
+          return doing;
+        });
+      }
+
+      test('the refund waits for it and is not sent', async () => {
+        const job = seedJob(world);
+        const { charge, reference, evt } = refs();
+        // a report that names the hold itself locks the payment, and the charge waits for it (G-COM-005-24)
+        const { paymentId, answered } = await captureAsked(job, charge, `${charge}_hold`);
+        let sending: ReturnType<typeof app.providerCalls.advance> | undefined;
+        await whileReporting(
+          (beforeCommit) =>
+            dispute(
+              evt,
+              { reference, charge, stage: 'OPENED', amount: job.price },
+              undefined,
+              true,
+              beforeCommit,
+            ),
+          async () => {
+            await answered();
+            // the report is not saved yet, so nothing refuses the request
+            sending = app.providerCalls.advance(followUpOf(await askRefund(paymentId, 500n)));
+            await waits();
+          },
+        );
+        expect((await eventRow(evt))?.payment_id).toBeNull();
+        expect(await sending).toMatchObject(NOT_SENT);
+        expect(fake.scripts.refund.callCount).toBe(0);
+        await notRefundable(paymentId);
+      });
+
+      test('a charge that is sent meanwhile does not wait', async () => {
+        const { charge, reference, evt } = refs();
+        await whileReporting(
+          (beforeCommit) =>
+            dispute(
+              evt,
+              { reference, charge, stage: 'OPENED', amount: usd(500n) },
+              undefined,
+              true,
+              beforeCommit,
+            ),
+          async () => {
+            const other = seedJob(world);
+            const paymentId = await captured(other, `${charge}x`);
+            expect((await app.queries.getPaymentAsStaff(paymentId)).state).toBe('CAPTURED');
+          },
+        );
+      });
+
+      test('the wait is cut off: nothing is sent, the request stays open, and the sweep gives it to a person', async () => {
+        const job = seedJob(world);
+        const { charge, evt, reference } = refs();
+        const paymentId = await captured(job, charge);
+        const asked = followUpOf(await askRefund(paymentId, 500n));
+        await whileReporting(
+          (beforeCommit) =>
+            dispute(
+              evt,
+              { reference, charge: `${charge}x`, stage: 'OPENED', amount: usd(500n) },
+              undefined,
+              true,
+              beforeCommit,
+            ),
+          async () => {
+            const sending = app.providerCalls.advance(asked).then(
+              () => 'answered',
+              () => 'cut off',
+            );
+            await waits();
+            await rows('SELECT pg_cancel_backend($1)', [(await waiting())[0]?.pid]);
+            expect(await sending).toBe('cut off');
+          },
+        );
+        expect(fake.scripts.refund.callCount).toBe(0);
+        const open = async () =>
+          (
+            await rows<{ resolution: string | null }>(
+              'SELECT resolution FROM commerce.provider_call_intents WHERE operation_id = $1',
+              [asked.operationId],
+            )
+          )[0]?.resolution;
+        expect(await open()).toBeNull();
+        await app.jobs.reconcilePayments({ now: new Date(world.now.getTime() + 60 * 60_000) });
+        expect(await kindsOf(paymentId)).toEqual(['PROVIDER_CALL_NOT_SENT']);
+        expect(await open()).toBeNull();
+        expect(fake.scripts.refund.callCount).toBe(0);
+      });
+
+      test('a report that comes once the refund is claimed waits for the claim: the refund goes out once', async () => {
+        const job = seedJob(world);
+        const { charge, reference, evt } = refs();
+        const paymentId = await captured(job, charge);
+        const asked = followUpOf(await askRefund(paymentId, 500n));
+        let reporting: ReturnType<typeof dispute> | undefined;
+        let locked = false;
+        const raced = composeFor(
+          // the first statement after the lock, when the claim holds it
+          racedDatabase(
+            racedDatabase(db(), /commerce\.dispute-reports/, () => {
+              locked = true;
+              return Promise.resolve();
+            }),
+            /./,
+            async () => {
+              if (!locked || reporting !== undefined) return;
+              reporting = dispute(evt, { reference, charge, stage: 'OPENED', amount: job.price });
+              await waits();
+            },
+          ),
+          world,
+          fake.providers,
+        );
+        fake.scripts.refund.script(answer('SUCCEEDED', `re_${evt}`, usd(500n)));
+        await raced.providerCalls.advance(asked);
+        expect(await reporting).toMatchObject({ kind: 'RECORDED' });
+        expect(fake.scripts.refund.callCount).toBe(1);
+      });
+
+      test('reports, refunds and other reports of many payments at once: nobody waits for ever', async () => {
+        const all = [];
+        for (let n = 0; n < 8; n += 1) {
+          const job = seedJob(world);
+          const { charge, reference, evt } = refs();
+          const paymentId = await captured(job, charge);
+          all.push({
+            job,
+            charge,
+            reference,
+            evt,
+            asked: followUpOf(await askRefund(paymentId, 500n)),
+          });
+        }
+        for (const { evt } of all) {
+          fake.scripts.refund.script(answer('SUCCEEDED', `re_${evt}`, usd(500n)));
+        }
+        const done = await Promise.allSettled(
+          all.flatMap(({ job, charge, reference, evt, asked }) => [
+            app.providerCalls.advance(asked),
+            dispute(`${evt}_1`, { reference, charge, stage: 'OPENED', amount: job.price }),
+            dispute(`${evt}_2`, {
+              reference: `${reference}x`,
+              charge: null,
+              stage: 'OPENED',
+              amount: null,
+            }),
+          ]),
+        );
+        expect(done.filter((one) => one.status === 'rejected')).toEqual([]);
+      });
     });
 
     test('reported while the provider is working on it: it was sent once, and a person is told', async () => {

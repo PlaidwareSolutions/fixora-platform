@@ -8494,7 +8494,7 @@
       "post": {
         "operationId": "changeOrganizationMemberRoles",
         "summary": "Change the roles of an organization member",
-        "description": "ChangeOrganizationMemberRoles: sets the complete set of partner roles the member holds in the organization (role_keys, one or more, as the invitation names them), in one transaction: missing roles are granted and the others ended. The change applies on the member's next request. The last administrator is never demoted (IDENTITY_ORGANIZATION_ADMIN_REQUIRED); an organization may have several administrators. A role that does not exist is 404 IDENTITY_ROLE_NOT_FOUND, one that is not an organization role of a partner is 422 IDENTITY_ROLE_SCOPE_NOT_ALLOWED. A membership of another organization, an ended one and an unknown one answer alike, 404 IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND. Setting the roles the member already holds answers 200 and changes nothing. A set that names contractor_admin needs a sign-in within 15 minutes (AUTH_RECENT_SIGN_IN_REQUIRED), whoever asks, also when the member already holds it. Permission organization-member.roles.change.",
+        "description": "ChangeOrganizationMemberRoles: sets the complete set of partner roles the member holds in the organization (role_keys, one or more, as the invitation names them), in one transaction: missing roles are granted and the others ended. The change applies on the member's next request. The last administrator is never demoted (IDENTITY_ORGANIZATION_ADMIN_REQUIRED); an organization may have several administrators. A role that does not exist is 404 IDENTITY_ROLE_NOT_FOUND, one that is not an organization role of a partner is 422 IDENTITY_ROLE_SCOPE_NOT_ALLOWED. A membership of another organization, an ended one and an unknown one answer alike, 404 IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND. expected_role_keys names the roles the change was based on, as the member list gave them: when the member holds other roles the change is refused 409 IDENTITY_ORGANIZATION_MEMBER_ROLES_CHANGED and nothing is written. Without it nothing is compared. Setting the roles the member already holds answers 200 and changes nothing, whatever was expected. A set that names contractor_admin needs a sign-in within 15 minutes (AUTH_RECENT_SIGN_IN_REQUIRED), whoever asks, also when the member already holds it. Permission organization-member.roles.change.",
         "security": [
           {
             "bearerAuth": []
@@ -8616,6 +8616,7 @@
           "IDENTITY_ACCOUNT_RESTRICTED",
           "IDENTITY_ORGANIZATION_ADMIN_REQUIRED",
           "IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND",
+          "IDENTITY_ORGANIZATION_MEMBER_ROLES_CHANGED",
           "IDENTITY_REASON_REQUIRED",
           "IDENTITY_REQUEST_INVALID",
           "IDENTITY_ROLE_NOT_FOUND",
@@ -51562,6 +51563,14 @@
             "type": "array",
             "minItems": 1,
             "description": "One or more distinct organization role keys of a partner, as an invitation names them (opaque keys).",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expected_role_keys": {
+            "type": "array",
+            "minItems": 1,
+            "description": "The roles the change was based on, as the member list gave them, in any order. Optional until the first Production release, required from then on.",
             "items": {
               "type": "string"
             }

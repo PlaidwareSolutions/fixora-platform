@@ -43,6 +43,7 @@ import {
   localMigrateScript,
   parseDrillOutput,
   parseMigrateOutput,
+  productionMarker,
   railwayMigrateScript,
   remoteCommand,
   restoreScript,
@@ -50,6 +51,13 @@ import {
   selectClientTools,
   shellQuote,
 } from './restore-drill-rules.mjs';
+import {
+  ERASURE_AFTER_RESTORE,
+  RESTORED_SERVICE_PATTERN,
+  cleanupConfirmation,
+  restoreVerdict,
+  runConfirmation,
+} from './production-restore-rules.mjs';
 import {
   createLocalTransport,
   createRailwayTransport,
@@ -65,6 +73,7 @@ const NOW = new Date('2026-11-01T22:15:30Z');
 const SCRATCH = 'restore_drill_202611012215';
 const COMMIT = '0123456789abcdef0123456789abcdef01234567';
 const DEPLOYED = 'fedcba9876543210fedcba9876543210fedcba98';
+const RESTORED = 'postgres-restored-202611012200';
 
 const tempRoot = mkdtempSync(join(tmpdir(), 'fixora-restore-drill-test-'));
 after(() => rmSync(tempRoot, { recursive: true, force: true }));
@@ -90,6 +99,18 @@ const TABLES = Object.freeze({
   'platform.idempotency_records': 2,
   'platform.schema_versions': 5,
 });
+
+/** Who the restored copy says it is: the live server's identifier, another server process. */
+const COPY = Object.freeze({
+  system: '7412345678901234567',
+  started: '1793570000000002',
+  database: 'railway',
+  recovery: 'no',
+  sessions: '0',
+  followers: '0',
+  slots: '0',
+});
+const LIVE = Object.freeze({ ...COPY, started: '1793570000000001', sessions: '4' });
 
 const rc = (step, code = 0) => `DRILL step=${String(step)} rc=${String(code)}`;
 const countLines = (phase, tables) => [
@@ -133,6 +154,7 @@ function fakeServer(options = {}) {
     scratch: TABLES,
     scratchLedger: LEDGER,
     target: 'marked',
+    identity: COPY,
     remaining: '0',
     plan: planLine({}),
     planRc: 0,
@@ -158,6 +180,12 @@ function fakeServer(options = {}) {
         `DRILL commit=${o.commits[apiCalls++]}`,
         'DRILL api_tools=ok',
         `DRILL api_database_url=${o.databaseUrl}`,
+        rc(1),
+      ];
+    } else if (step === 1 && script.includes('DRILL system=')) {
+      lines = [
+        'DRILL probe=ok',
+        ...Object.entries(o.identity).map(([key, value]) => `DRILL ${key}=${value}`),
         rc(1),
       ];
     } else if (step === 1 && script.includes('dump_major')) {
@@ -187,7 +215,7 @@ function fakeServer(options = {}) {
         ...countLines('before', TABLES),
         ...ledgerLines('before', LEDGER),
         'DRILL restore_start_ms=1000',
-        'DRILL dump_rc=0 restore_rc=0',
+        'DRILL dump_rc=0 script_rc=0 restore_rc=0',
         'DRILL restore_end_ms=1250',
         ...countLines('after', o.after),
         ...ledgerLines('after', o.afterLedger),
@@ -226,10 +254,16 @@ function fakeServer(options = {}) {
 /** A local-style transport over the fake server (the database side only). */
 function fakeTransport(
   server,
-  { name = 'local', toolingRule = 'local', containerAvailable = () => false } = {},
+  {
+    name = 'local',
+    service = RESTORED,
+    toolingRule = 'local',
+    containerAvailable = () => false,
+  } = {},
 ) {
   return {
     name,
+    service,
     toolingRule,
     containerAvailable,
     database: (script) => server.answer('postgres', script),
@@ -485,17 +519,40 @@ describe('the rules', () => {
     }
   });
 
-  test('create marks the database, restore pipes pg_dump to pg_restore with --no-owner and --exit-on-error', () => {
+  test('create marks the database; the dump becomes SQL for one session that checks the marker first', () => {
     const create = createScript(SCRATCH);
     assert.ok(create.includes(`CREATE DATABASE "${SCRATCH}" TEMPLATE template0;`));
     assert.ok(create.includes(`COMMENT ON DATABASE "${SCRATCH}" IS '${DRILL_MARKER}';`));
     const restore = restoreScript(SCRATCH);
+    // pg_restore never gets a database: what it writes goes through the session below it
     assert.match(
       restore,
-      /pg_dump --format=custom --no-owner; .*\| pg_restore --no-owner --exit-on-error --dbname='restore_drill_202611012215'/,
+      /pg_dump --format=custom --no-owner; .*\| pg_restore --no-owner --exit-on-error --file=-\n/,
     );
+    assert.doesNotMatch(restore, /pg_restore[^\n]*(--dbname|-d )/);
+    assert.match(
+      restore,
+      /\n {2}\} \| psql -X -q -A -t -v ON_ERROR_STOP=1 --dbname='restore_drill_202611012215' >/,
+    );
+    const guard = restore.indexOf(
+      `current_database() AND datname = '${SCRATCH}' AND shobj_description(oid, 'pg_database') = '${DRILL_MARKER}'`,
+    );
+    assert.ok(guard > 0 && guard < restore.indexOf('pg_dump --format'));
     assert.ok(restore.indexOf('phase=before') < restore.indexOf('pg_dump'));
     assert.ok(restore.indexOf('pg_dump') < restore.indexOf('phase=after'));
+  });
+
+  test('step 5 on fixora-api stops when the container has a migration login, which migrate would prefer', () => {
+    const run = (extra) =>
+      spawnSync('sh', ['-s'], {
+        input: railwayMigrateScript(SCRATCH, '/'),
+        env: { DATABASE_URL: 'postgres://u@127.0.0.1:1/railway', ...extra },
+        encoding: 'utf8',
+      }).stdout;
+    const stopped = run({ DATABASE_MIGRATION_URL: 'postgres://m@127.0.0.1:1/railway' });
+    assert.match(stopped, /step=5 rc=124/);
+    assert.ok(!stopped.includes(MIGRATE_STARTED));
+    assert.doesNotMatch(run({}), /rc=124/);
   });
 
   test("step 5 on Railway uses rules.mjs's command prefix and never prints the rewritten URL", () => {
@@ -881,7 +938,11 @@ describe('a drill', () => {
 describe('cleanup', () => {
   const cleanup = (server) => {
     const lines = [];
-    const code = runCleanup({ transport: fakeTransport(server), out: (text) => lines.push(text) });
+    const code = runCleanup({
+      environment: 'staging',
+      transport: fakeTransport(server),
+      out: (text) => lines.push(text),
+    });
     return { code, records: lines.map((text) => JSON.parse(text)) };
   };
 
@@ -1261,9 +1322,10 @@ describe('the client tools (selectClientTools)', () => {
     const prelude = containerToolsPrelude(16);
     assert.match(prelude, /^pg_dump\(\) \{ docker run --rm --network host /m);
     assert.match(prelude, /^pg_restore\(\) \{ docker run --rm -i --network host /m);
-    assert.equal(prelude.match(/'postgres:16'/g)?.length, 2);
+    assert.match(prelude, /^psql\(\) \{ docker run --rm -i --network host /m);
+    assert.equal(prelude.match(/'postgres:16'/g)?.length, 3);
     for (const name of CONTAINER_PG_VARIABLES) {
-      assert.equal(prelude.split(`-e ${name} `).length - 1, 2, name);
+      assert.equal(prelude.split(`-e ${name} `).length - 1, 3, name);
     }
     assert.doesNotMatch(prelude, /-e [A-Z_]+=/);
     for (const bad of [Number.NaN, 0, 1.5, '16; rm -rf /', undefined]) {
@@ -1380,5 +1442,325 @@ describe('the local transport', () => {
       assert.ok(!error.message.includes('not-a-real-password'));
       assert.ok(!String(error.stack).includes('not-a-real-password'));
     }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Production (FIX-PROD-001): the restored copy only, proven not to be the live database
+// ---------------------------------------------------------------------------------------------
+
+const RUN_ID = '0123456789abcdef0123456789abcdef';
+
+/**
+ * The live service and the application's own connection; both answer nothing but `identity`. A list
+ * gives one answer for each read.
+ */
+function productionOf({ live = [LIVE], application = LIVE, ...rest } = {}) {
+  const asked = [];
+  let reads = 0;
+  const server = (identity) => (script) => fakeServer({ identity }).answer('live', script);
+  return {
+    asked,
+    connections: {
+      service: RESTORED,
+      confirm: runConfirmation(RESTORED),
+      live: {
+        service: 'postgres',
+        database: (script) => {
+          asked.push(script);
+          const identity = live[Math.min(reads, live.length - 1)];
+          reads += 1;
+          return server(identity)(script);
+        },
+      },
+      application: {
+        service: 'fixora-api',
+        database: (script) => {
+          asked.push(script);
+          return server(application)(script);
+        },
+      },
+      ...rest,
+    },
+  };
+}
+
+const productionDrill = (server, production = productionOf(), run = {}) =>
+  drill(server, {
+    run: {
+      environment: 'production',
+      production: production.connections,
+      runId: RUN_ID,
+      ...run,
+    },
+  });
+
+/** No script that creates, restores, compares, plans or drops ran. */
+const nothingWritten = (server) =>
+  assert.deepEqual(
+    [...new Set(steps(server))].filter((n) => n > 1),
+    [],
+  );
+
+describe('a drill of Production', () => {
+  test('restores the copy into a scratch database of its own and never says the restore is finished', () => {
+    const server = fakeServer();
+    const production = productionOf();
+    const result = productionDrill(server, production);
+    assert.equal(result.code, 0, result.output);
+    const evidence = evidenceOf(result);
+    assert.deepEqual(evidence.production, {
+      restored_service: RESTORED,
+      run_id: RUN_ID,
+      told_apart: true,
+      restore_finished: false,
+      waits_for: ['OD-DATA-006-05', 'OD-ENG-004-02', 'FIX-PROD-005'],
+    });
+    assert.equal(evidence.scratch_dropped, true);
+    assert.match(outcomeOf(result).message, /NOT finished/);
+    // the live service and the application were only asked who they are
+    // (three reads for each of the two proofs, before step 1's listing and before step 3)
+    assert.equal(production.asked.length, 6);
+    for (const script of production.asked) {
+      assert.match(script, /pg_control_system/);
+      assert.doesNotMatch(script, /CREATE|DROP|INSERT|UPDATE|DELETE|COMMENT|pg_dump|pg_restore/);
+    }
+  });
+
+  test('every session that writes checks the server and its followers first, and the marker of this run', () => {
+    const server = fakeServer();
+    productionDrill(server);
+    for (const step of [2, 3, 6]) {
+      const { script } = server.scripts.find((entry) => entry.step === step);
+      const guard = script.indexOf(`system_identifier = ${COPY.system}`);
+      const write = script.search(/CREATE DATABASE|pg_dump|DROP DATABASE/);
+      assert.ok(guard > 0 && guard < write, `step ${String(step)} checks before it writes`);
+      assert.ok(script.includes(`= ${COPY.started})`));
+      assert.ok(script.includes(`'${productionMarker(RUN_ID)}'`));
+      assert.ok(!script.includes(`'${DRILL_MARKER}'`));
+      // one check in each session that writes; step 3 has one for the source and one for the copy
+      assert.equal(
+        script.match(/system_identifier = \d+ AND .*pg_stat_replication.*slot_type = 'physical'/g)
+          ?.length,
+        step === 3 ? 2 : 1,
+      );
+    }
+  });
+
+  const without = (field) =>
+    Object.fromEntries(Object.entries(COPY).filter(([key]) => key !== field));
+  for (const [label, copy, live, application] of [
+    ['the target is the live server', LIVE],
+    ['the target is the live server and idle', { ...LIVE, sessions: '0' }],
+    ['the target does not say when it started', without('started')],
+    ['the live service does not say who it is', COPY, [{}]],
+    ['the application does not say what it is connected to', COPY, [LIVE], {}],
+    ['the application is connected to the copy (a cutover)', COPY, [LIVE], COPY],
+    ['the application uses another database', COPY, [LIVE], { ...LIVE, database: 'other' }],
+    ['the live server restarted in between', COPY, [LIVE, { ...LIVE, started: '9' }]],
+    ['the target is no copy of the live server', { ...COPY, system: '1' }],
+    ['the target is another database of the copy', { ...COPY, database: 'postgres' }],
+    ['the copy still recovers or follows', { ...COPY, recovery: 'yes' }],
+    ['something else uses the copy', { ...COPY, sessions: '1' }],
+    ['another server follows the copy', { ...COPY, followers: '1' }],
+    ['the copy does not say whether one follows it', without('followers')],
+    ['the copy keeps a place for a follower that is away', { ...COPY, slots: '1' }],
+    ['the copy does not say whether it does', without('slots')],
+    ['the live server follows another one', COPY, [{ ...LIVE, recovery: 'yes' }]],
+    ['it does so at the second look', COPY, [LIVE, { ...LIVE, recovery: 'yes' }]],
+  ]) {
+    test(`refuses when ${label} (RESTORE_DRILL_LIVE)`, () => {
+      const server = fakeServer({ identity: copy });
+      const result = productionDrill(
+        server,
+        productionOf({ ...(live && { live }), ...(application && { application }) }),
+      );
+      assert.equal(result.code, 2);
+      assert.equal(outcomeOf(result).code, 'RESTORE_DRILL_LIVE');
+      assert.equal(evidenceOf(result).production.told_apart, false);
+      nothingWritten(server);
+    });
+  }
+
+  test('the proof is made again before the restore: a cutover since then stops the drill', () => {
+    for (const [live, application] of [
+      // the application moves to the copy
+      [[LIVE], [LIVE, COPY]],
+      // the live service restarts, or starts to follow
+      [[LIVE, LIVE, { ...LIVE, started: '9' }, LIVE], [LIVE]],
+      [[LIVE, LIVE, { ...LIVE, recovery: 'yes' }], [LIVE]],
+    ]) {
+      const server = fakeServer();
+      const production = productionOf({ live });
+      let asked = 0;
+      production.connections.application.database = (script) =>
+        fakeServer({
+          identity: application[Math.min(asked++, application.length - 1)],
+        }).answer('live', script);
+      const result = productionDrill(server, production);
+      assert.equal(result.code, 2);
+      assert.equal(outcomeOf(result).code, 'RESTORE_DRILL_LIVE');
+      assert.ok(!steps(server).includes(3), 'nothing was restored');
+      assert.equal(evidenceOf(result).scratch_dropped, true);
+    }
+    // the copy itself is another server process than the one that was proven
+    const moved = fakeServer();
+    const transport = fakeTransport(moved);
+    let reads = 0;
+    const database = (script) => {
+      if (!script.includes('DRILL system=')) return moved.answer('postgres', script);
+      reads += 1;
+      const identity = reads === 1 ? COPY : { ...COPY, started: '8' };
+      return fakeServer({ identity }).answer('postgres', script);
+    };
+    const result = productionDrill(moved, productionOf(), {
+      transport: { ...transport, database },
+    });
+    assert.equal(outcomeOf(result).code, 'RESTORE_DRILL_LIVE');
+    assert.ok(!steps(moved).includes(3));
+  });
+
+  test('swapped, mislabelled or missing connections are refused before anything is asked (RESTORE_DRILL_LIVE)', () => {
+    const { live, application } = productionOf().connections;
+    const other = { ...live, service: RESTORED };
+    for (const [label, transport, change] of [
+      ['the target reaches the live service', { service: 'postgres' }, {}],
+      ['all three are swapped', { service: 'postgres' }, { live: other, application: other }],
+      ['the target does not say what it reaches', { service: null }, {}],
+      ['the target reaches another copy', { service: 'postgres-restored-202611010000' }, {}],
+      ['the live one reaches the copy', {}, { live: other }],
+      ['the live one is not there', {}, { live: undefined }],
+      ['the application one is the live service', {}, { application: live }],
+      ['the application one is not there', {}, { application: undefined }],
+      ['the live one cannot be asked', {}, { live: { service: 'postgres' } }],
+      ['the live one is a bare function', {}, { live: live.database }],
+    ]) {
+      const server = fakeServer();
+      const production = productionOf({ application: LIVE, ...change });
+      const connections = { ...production.connections, ...change };
+      const result = drill(server, {
+        transport,
+        run: { environment: 'production', production: connections, runId: RUN_ID },
+      });
+      assert.equal(result.code, 2, label);
+      assert.equal(outcomeOf(result).code, 'RESTORE_DRILL_LIVE', label);
+      assert.deepEqual(steps(server), [], label);
+      assert.deepEqual(production.asked, [], label);
+    }
+    assert.equal(application.service, 'fixora-api');
+  });
+
+  for (const [label, change, code] of [
+    ['no confirmation', { confirm: undefined }, 'RESTORE_DRILL_CONFIRMATION'],
+    ['a plain yes', { confirm: 'yes' }, 'RESTORE_DRILL_CONFIRMATION'],
+    [
+      'the confirmation of another copy',
+      { confirm: runConfirmation('postgres-restored-202611010000') },
+      'RESTORE_DRILL_CONFIRMATION',
+    ],
+    [
+      'the live service as target',
+      { service: 'postgres', confirm: runConfirmation('postgres') },
+      'RESTORE_DRILL_LIVE',
+    ],
+    ['no service', { service: undefined }, 'RESTORE_DRILL_LIVE'],
+  ]) {
+    test(`refuses ${label} before anything is asked (${code})`, () => {
+      const server = fakeServer();
+      const production = productionOf(change);
+      const result = productionDrill(server, production);
+      assert.equal(result.code, 2);
+      assert.equal(outcomeOf(result).code, code);
+      assert.deepEqual(steps(server), []);
+      assert.deepEqual(production.asked, []);
+    });
+  }
+
+  test('Production without its connections, over Railway, or another environment with them is refused', () => {
+    for (const run of [
+      { production: undefined },
+      { environment: 'staging' },
+      { environment: 'qa', production: undefined },
+    ]) {
+      const server = fakeServer();
+      const result = productionDrill(server, productionOf(), run);
+      assert.equal(result.code, 2);
+      assert.deepEqual(steps(server), []);
+    }
+    const server = fakeServer();
+    const railway = drill(server, {
+      transport: { name: 'railway', toolingRule: 'exact' },
+      run: { environment: 'production', production: productionOf().connections },
+    });
+    assert.equal(outcomeOf(railway).code, 'RESTORE_DRILL_ENVIRONMENT');
+    assert.deepEqual(steps(server), []);
+  });
+
+  test('no output line holds who a server is, or a credential', () => {
+    const result = productionDrill(fakeServer({ noise: CREDENTIAL_URL }));
+    for (const value of [COPY.system, COPY.started, LIVE.started, CREDENTIAL_URL]) {
+      assert.ok(!result.output.includes(value));
+    }
+  });
+
+  test('cleanup drops the scratch database of the named run only, after the same proof', () => {
+    const cleanupOf = (options, change = {}) => {
+      const server = fakeServer(options);
+      const lines = [];
+      const code = runCleanup({
+        environment: 'production',
+        transport: fakeTransport(server),
+        out: (text) => lines.push(text),
+        production: productionOf({ confirm: cleanupConfirmation(RESTORED, RUN_ID) }).connections,
+        runId: RUN_ID,
+        ...change,
+      });
+      return { code, server, outcome: JSON.parse(lines.at(-1)) };
+    };
+    const leftovers = [[SCRATCH, 'yes']];
+    const done = cleanupOf({ leftovers });
+    assert.equal(done.code, 0);
+    assert.ok(done.server.scripts.at(-1).script.includes(productionMarker(RUN_ID)));
+
+    for (const [result, code] of [
+      [cleanupOf({ leftovers: [[SCRATCH, 'no']] }), 'RESTORE_DRILL_TARGET'],
+      [cleanupOf({ leftovers, identity: LIVE }), 'RESTORE_DRILL_LIVE'],
+      [cleanupOf({ leftovers }, { runId: undefined }), 'RESTORE_DRILL_TARGET'],
+      [cleanupOf({ leftovers }, { production: undefined }), 'RESTORE_DRILL_LIVE'],
+      [
+        cleanupOf({ leftovers }, { production: productionOf().connections }),
+        'RESTORE_DRILL_CONFIRMATION',
+      ],
+    ]) {
+      assert.equal(result.code, 2);
+      assert.equal(result.outcome.code, code);
+      nothingWritten(result.server);
+    }
+  });
+
+  test('a run id or a server identity that is not plain never reaches a script', () => {
+    assert.throws(() => productionMarker("x'; DROP"), { code: 'RESTORE_DRILL_TARGET' });
+    for (const build of [createScript, restoreScript, dropScript]) {
+      assert.throws(() => build(SCRATCH, { marker: "x'" }), { code: 'RESTORE_DRILL_TARGET' });
+      // a Production marker without the proven server: no script without its check
+      assert.throws(() => build(SCRATCH, { marker: productionMarker(RUN_ID) }), {
+        code: 'RESTORE_DRILL_TARGET',
+      });
+      assert.throws(() => build(SCRATCH, { server: { system: '1 OR true', started: '1' } }), {
+        code: 'RESTORE_DRILL_TARGET',
+      });
+    }
+  });
+
+  test('the live service never matches the name of a restored copy', () => {
+    assert.doesNotMatch('postgres', RESTORED_SERVICE_PATTERN);
+    assert.match(RESTORED, RESTORED_SERVICE_PATTERN);
+  });
+
+  test('a restore is finished only once the rule for erased people is decided', () => {
+    assert.equal(ERASURE_AFTER_RESTORE.decided, false);
+    assert.equal(restoreVerdict().finished, false);
+    assert.equal(restoreVerdict({ decided: true, waitsFor: [] }).finished, true);
+    assert.equal(restoreVerdict({ waitsFor: [] }).finished, false);
   });
 });

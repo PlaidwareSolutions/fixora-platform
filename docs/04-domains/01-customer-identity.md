@@ -411,6 +411,12 @@ The domain foundation is complete when:
 - **Section 6, Invariants.** `RemoveOrganizationMember` (amendment of 2026-11-07) therefore refuses to remove only the last administrator, not every administrator.
 - **Requirements.** FIX-CON-011 implements the above and the Contractor screen that uses it.
 
+# Amendment 2027-01-01: a change of a member's roles names the roles it was based on (FIX-CON-011)
+
+- **Change of member roles (section 7).** `ChangeOrganizationMemberRoles` takes `expected_role_keys`, the roles the change was based on, in any order. When the member holds other roles, the change is refused with `IDENTITY_ORGANIZATION_MEMBER_ROLES_CHANGED` and writes nothing. The set is compared under the lock on the membership row, before the last-administrator rule. A member who already holds exactly what is asked for stays as they are, whatever was expected. Without the field nothing is compared.
+- **Staff changes (section 7).** `AssignRole` and `RevokeRole` grant or end one role. A grant holds a share of that lock (the membership check of migration `0040`), so a role change waits for it and compares with its result. An ending does not: while it is not yet committed it is not part of the comparison, and the roles afterwards are those of the two changes one after the other. The last-administrator rule holds across all of these commands, by the database's lock per organization (migration `0030`).
+- **Migration plan (API contract specification, section 31).** The field is optional on the server first, then the Contractor page sends it, then it is required. The last step is taken before the first Production release (gap G-5 of the FIX-CON-011 plan).
+
 # Amendment 2026-11-07: passkey recent sign-in and verification order (FIX-HO-021)
 
 Passkey registration and removal happen at the identity provider, so the API offers a recent-sign-in check (`GET /api/v1/me/recent-sign-in`) the client must pass first; the check is advisory until the founder decides on server-mediated registration, and it refuses any account that is not `ACTIVE`. Password and passkey credentials are created only after the account's address is proven (sign-up is email first).

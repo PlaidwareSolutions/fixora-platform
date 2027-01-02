@@ -319,6 +319,16 @@ export const IDENTITY_ORGANIZATION_ADMIN_REQUIRED = defineError({
   owner: ORGANIZATION_OWNER,
 });
 
+/** The member's roles are not the set that the change says it was based on (`expected_role_keys`). */
+export const IDENTITY_ORGANIZATION_MEMBER_ROLES_CHANGED = defineError({
+  code: 'IDENTITY_ORGANIZATION_MEMBER_ROLES_CHANGED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The roles of the member are not the ones this change was based on.',
+  owner: ORGANIZATION_OWNER,
+});
+
 /** No active membership with this id in this organization (an ended membership answers the same). */
 export const IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND = defineError({
   code: 'IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND',
@@ -520,6 +530,7 @@ export const IDENTITY_ERRORS = Object.freeze([
   IDENTITY_ORGANIZATION_ADMIN_EXISTS,
   IDENTITY_ORGANIZATION_ADMIN_REQUIRED,
   IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND,
+  IDENTITY_ORGANIZATION_MEMBER_ROLES_CHANGED,
   IDENTITY_ORGANIZATION_INVITATION_NOT_FOUND,
   IDENTITY_DELETION_REQUEST_NOT_FOUND,
   IDENTITY_DELETION_REQUEST_NOT_CANCELLABLE,

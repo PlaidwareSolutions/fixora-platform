@@ -3044,6 +3044,11 @@ async function advanceInContext(
     const stillOpen = intentStillOpen((tx) => runtime.intents.lockIntent(tx, operationId));
     const sent = await callPaymentProvider(database, providers, prepared.request, context, {
       beforeSend: async (tx) => {
+        // G-COM-002-26: before every other lock, as the report of a dispute takes it. A report that is being
+        // saved while its charge is recorded finds no payment to lock, so the refund waits for it here
+        if (prepared.request.operation === 'refund') {
+          await runtime.reconciliation.lockDisputeReports(tx, 'SEND');
+        }
         await stillOpen(tx);
         // before every other check: whatever they say, this request is not sent any more
         await requireRepeatWindow(runtime, tx, operationId);

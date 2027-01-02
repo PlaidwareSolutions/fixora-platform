@@ -311,6 +311,12 @@ CI in the integration step) rehearses the same steps on a real PostgreSQL throug
 transport, on a synthetic source database it creates and drops, and fails closed without
 `DATABASE_URL`. See `docs/runbooks/restore-drill.md`.
 
+`recovery/production-restore-rules.mjs` (FIX-PROD-001, preparation) holds the rules of a Production
+drill: a restored copy only, never the live database, a typed confirmation, and only the run's own
+scratch database dropped (`RESTORE_DRILL_LIVE`, `RESTORE_DRILL_CONFIRMATION`). The command line still
+refuses `production`; `recovery/production-restore.integration.mjs` proves the rules on containers
+of its own.
+
 ## progress-metrics.mjs (governance)
 
 Derives factual development-progress metrics from repository evidence and checks the co-founder

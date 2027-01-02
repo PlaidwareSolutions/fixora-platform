@@ -44,12 +44,20 @@
  * the two test hooks of `runDrill` (`afterRestore`, `afterCompare`).
  */
 import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
+import {
+  PRODUCTION,
+  checkProductionConnections,
+  checkProductionRequest,
+  checkProductionTarget,
+  restoreVerdict,
+} from './production-restore-rules.mjs';
 import { RAILWAY_CONFIG_PATH, displayArgs, linkDirOf, linkGuard } from '../railway/apply.mjs';
 import { checkManifest, loadContext, manifestPathOf, missingIds } from '../railway/rules.mjs';
 import {
@@ -82,6 +90,8 @@ import {
   deploymentStatuses,
   dropScript,
   evidenceRecord,
+  identityOf,
+  identityScript,
   isDrillEnvironment,
   leftoverScript,
   leftoversOf,
@@ -89,6 +99,7 @@ import {
   localMigrateScript,
   parseMigrateOutput,
   preflightScript,
+  productionMarker,
   railwayMigrateScript,
   remoteCommand,
   restoreScript,
@@ -196,6 +207,7 @@ export function createRailwayTransport({
   ];
   return {
     name: 'railway',
+    service: DATABASE_SERVICE,
     toolingRule: 'exact',
     database: (script) => ssh(DATABASE_SERVICE, script),
     migratePlan: (scratch) => ssh(API_SERVICE, railwayMigrateScript(scratch, apiWorkdir)),
@@ -336,7 +348,8 @@ export function dockerAvailable({ spawn = spawnSync } = {}) {
 }
 
 /**
- * The local transport (D5): the same scripts run by this machine's `sh` against the server and
+ * The local transport (D5; `service` is the service this connection stands for, which a Production
+ * drill checks): the same scripts run by this machine's `sh` against the server and
  * database `databaseUrl` names (the source); step 5 runs the database package's CLI with the four
  * runtime keys and the scratch database's URL in the child's environment, never on a command line.
  * Step 1 reports the client and server majors; `useClientTools` (called by `runDrill` with
@@ -349,6 +362,7 @@ export function dockerAvailable({ spawn = spawnSync } = {}) {
  */
 export function createLocalTransport({
   databaseUrl,
+  service,
   root = REPO_ROOT,
   timeoutMs = STEP_TIMEOUT_MS,
   containerAvailable = () => dockerAvailable(),
@@ -386,6 +400,7 @@ export function createLocalTransport({
     );
   return {
     name: 'local',
+    service,
     toolingRule: 'local',
     containerAvailable,
     useClientTools(tools) {
@@ -415,11 +430,71 @@ export function createLocalTransport({
 
 const iso = (date) => date.toISOString();
 
+/** Asks one server who it is; whatever cannot be read stays unknown, which the rules refuse. */
+function readIdentity(ask) {
+  try {
+    const { records, rc } = stepOutput(1, ask(identityScript()), { probe: true });
+    return rc === 0 ? identityOf(records) : undefined;
+  } catch (error) {
+    if (!(error instanceof DrillError)) throw error;
+    return undefined;
+  }
+}
+
+/**
+ * Production only (FIX-PROD-001): proves that `transport` reaches a restored copy and not the live
+ * database. `production.live` and `production.application` are transports too: the live service and the
+ * application's own connection, asked for nothing else. Returns the copy's identity, which every later
+ * session that writes checks again; given a `proven` one, the copy must still be that server.
+ */
+function proveCopy(transport, production, proven) {
+  const live = readIdentity(production.live.database);
+  const application = readIdentity(production.application.database);
+  const copy = readIdentity(transport.database);
+  const liveAfter = readIdentity(production.live.database);
+  checkProductionTarget({ live, application, copy, liveAfter });
+  if (proven !== undefined && copy.started !== proven.started) {
+    throw new DrillError(
+      'RESTORE_DRILL_LIVE',
+      'the restored copy restarted or moved during the drill; nothing was restored',
+    );
+  }
+  return { system: copy.system, started: copy.started };
+}
+
+/**
+ * Before anything runs: Production only with its own connections, a named copy and the typed
+ * confirmation, and never over Railway, whose Production calls do not exist yet; and those only for
+ * Production. Throws otherwise.
+ */
+function checkEnvironmentOf({ environment, transport, production, cleanupOf }) {
+  if (environment !== PRODUCTION) {
+    if (production === undefined && isDrillEnvironment(environment)) return;
+    throw new DrillError(
+      'RESTORE_DRILL_ENVIRONMENT',
+      'the environment is not one the drill knows, or it was given Production connections; nothing was run',
+    );
+  }
+  if (transport.name !== 'local') {
+    throw new DrillError(
+      'RESTORE_DRILL_ENVIRONMENT',
+      'a drill of Production is rehearsed locally only; nothing was run',
+    );
+  }
+  checkProductionRequest({
+    service: production?.service,
+    confirm: production?.confirm,
+    ...(cleanupOf === undefined ? {} : { cleanupOf }),
+  });
+  checkProductionConnections({ ...production, target: transport });
+}
+
 /**
  * One drill (D3): preflight, create and mark, dump and restore with the source counted before and
  * after, compare, `migrate --plan`, drop (always, once step 2 created the database), evidence.
  * Returns the exit code. `transport` is `createRailwayTransport` or `createLocalTransport` (or a
- * test fake); `scratch` overrides the name built from `now` (tests only); `hooks.afterRestore`
+ * test fake); `production` (FIX-PROD-001) is `{ service, confirm, live, application }`, the last two transports, and required for,
+ * and only for, `production`; `scratch` overrides the name built from `now` (tests only); `hooks.afterRestore`
  * (between steps 3 and 4) and `hooks.afterCompare` (between steps 4 and 5) are test hooks, given
  * `{ scratch }`, which the command line never passes.
  */
@@ -432,6 +507,8 @@ export function runDrill({
   drillCommit = 'unknown',
   scratch: scratchOverride,
   hooks = {},
+  production,
+  runId = randomBytes(16).toString('hex'),
 }) {
   const state = {
     environment,
@@ -445,6 +522,8 @@ export function runDrill({
   };
   let created = false;
   let failure;
+  /** The marker, and for Production the proven server, that the scripts carry. */
+  let bound = {};
   const timed = (step, action) => {
     const started = clock();
     try {
@@ -456,12 +535,28 @@ export function runDrill({
     }
   };
   try {
+    checkEnvironmentOf({ environment, transport, production });
+    if (production !== undefined) {
+      bound = { marker: productionMarker(runId) };
+      const { finished, waitsFor } = restoreVerdict();
+      state.production = {
+        restored_service: production.service,
+        run_id: runId,
+        told_apart: false,
+        restore_finished: finished,
+        waits_for: waitsFor,
+      };
+    }
     // The name is built and checked before any script exists (D4).
     const scratch = assertScratchName(scratchOverride ?? scratchNameAt(now()));
     state.scratch = scratch;
 
     timed(1, () => {
-      const { records, rc } = stepOutput(1, transport.database(preflightScript()), {
+      if (production !== undefined) {
+        bound = { ...bound, server: proveCopy(transport, production) };
+        state.production.told_apart = true;
+      }
+      const { records, rc } = stepOutput(1, transport.database(preflightScript(bound)), {
         probe: true,
       });
       // The majors and how the tools run, printed whatever the choice (`refused` included).
@@ -516,10 +611,10 @@ export function runDrill({
     timed(2, () => {
       let rc;
       try {
-        ({ rc } = stepOutput(2, transport.database(createScript(scratch))));
+        ({ rc } = stepOutput(2, transport.database(createScript(scratch, bound))));
       } catch (error) {
         if (!(error instanceof DrillError)) throw error;
-        throw leftAfterCreate(transport, scratch, error);
+        throw leftAfterCreate(transport, scratch, error, bound);
       }
       if (rc !== 0) {
         throw leftAfterCreate(
@@ -529,19 +624,23 @@ export function runDrill({
             'RESTORE_DRILL_INCONCLUSIVE',
             `the scratch database could not be created and marked (rc ${String(rc)})`,
           ),
+          bound,
         );
       }
       created = true;
     });
 
     const sourceRead = timed(3, () => {
-      const { records, rc } = stepOutput(3, transport.database(restoreScript(scratch)));
+      // a cutover or a new follower since step 1 is refused before the long write
+      if (production !== undefined) proveCopy(transport, production, bound.server);
+      const { records, rc } = stepOutput(3, transport.database(restoreScript(scratch, bound)));
       if (rc !== 0) {
         const dump = valueOf(records, 'dump_rc') ?? 'none';
+        const script = valueOf(records, 'script_rc') ?? 'none';
         const restore = valueOf(records, 'restore_rc') ?? 'none';
         throw new DrillError(
           'RESTORE_DRILL_INCONCLUSIVE',
-          `the dump and restore did not complete (rc ${String(rc)}; pg_dump ${dump}, pg_restore ${restore})`,
+          `the dump and restore did not complete (rc ${String(rc)}; pg_dump ${dump}, pg_restore ${script}, psql ${restore})`,
         );
       }
       const before = { counts: countsOf(records, 'before'), ledger: ledgerOf(records, 'before') };
@@ -606,7 +705,7 @@ export function runDrill({
     state.code = error.code;
   } finally {
     if (created) {
-      const dropFailure = dropScratch(transport, state, out, clock);
+      const dropFailure = dropScratch(transport, state, out, clock, bound);
       if (dropFailure !== undefined && failure === undefined) {
         failure = dropFailure;
         state.result = 'refused';
@@ -622,7 +721,11 @@ export function runDrill({
       result: state.result,
       code: failure?.code ?? null,
       exit: failure?.exitCode ?? 0,
-      message: failure?.message ?? 'restored, compared and migrate --plan up-to-date',
+      message:
+        failure?.message ??
+        (state.production?.restore_finished === false
+          ? `the backup can be restored and read; the restore is NOT finished: what happens to people erased after the backup is not decided (${state.production.waits_for.join(', ')})`
+          : 'restored, compared and migrate --plan up-to-date'),
     }),
   );
   return failure?.exitCode ?? 0;
@@ -636,10 +739,12 @@ export function runDrill({
  * here: preflight saw no such database, but a concurrent run could have made the same name. Returns
  * the error the run ends with; the original one when the name is not there.
  */
-function leftAfterCreate(transport, scratch, original) {
+function leftAfterCreate(transport, scratch, original, bound) {
   let entry;
   try {
-    const { records, rc } = stepOutput(1, transport.database(leftoverScript()), { probe: true });
+    const { records, rc } = stepOutput(1, transport.database(leftoverScript(bound)), {
+      probe: true,
+    });
     if (rc !== 0) throw new DrillError('RESTORE_DRILL_INCONCLUSIVE', 'the listing failed');
     entry = leftoversOf(records).find((candidate) => candidate.name === scratch);
   } catch (error) {
@@ -668,11 +773,11 @@ function leftAfterCreate(transport, scratch, original) {
  * which is never hidden: an unmarked database is `RESTORE_DRILL_TARGET`, one still present (a failed
  * or timed-out drop) `RESTORE_DRILL_STALE`.
  */
-function dropScratch(transport, state, out, clock) {
+function dropScratch(transport, state, out, clock, bound) {
   const started = clock();
   let failure;
   try {
-    const { records, rc } = stepOutput(6, transport.database(dropScript(state.scratch)));
+    const { records, rc } = stepOutput(6, transport.database(dropScript(state.scratch, bound)));
     const target = valueOf(records, 'target');
     const remaining = valueOf(records, 'remaining');
     if (target === 'unmarked') {
@@ -710,14 +815,15 @@ function dropScratch(transport, state, out, clock) {
 }
 
 /**
- * Cleanup (D4): lists the scratch databases left on the server and drops each one that matches the
+ * Cleanup (D4; for Production `production` and `runId`, whose own scratch database is the only one
+ * it may drop, after the same proof as a run): lists the scratch databases left on the server and drops each one that matches the
  * pattern and carries the marker; an unmarked one (at the listing or, by the server's own check, at
  * the drop), or a name the pattern refuses, is reported as `RESTORE_DRILL_TARGET` and left alone; a
  * drop that did not complete is `RESTORE_DRILL_STALE`. Returns 0 when nothing is left, else 2; the
  * outcome line carries `RESTORE_DRILL_TARGET` if any database was refused (it needs the owner),
  * else `RESTORE_DRILL_STALE`.
  */
-export function runCleanup({ transport, out = console.log }) {
+export function runCleanup({ transport, out = console.log, environment, production, runId }) {
   let exitCode = 0;
   const codes = new Set();
   const refuse = (record) => {
@@ -726,7 +832,14 @@ export function runCleanup({ transport, out = console.log }) {
     out(line({ event: 'cleanup', ...record }));
   };
   try {
-    const { records, rc } = stepOutput(1, transport.database(leftoverScript()), { probe: true });
+    checkEnvironmentOf({ environment, transport, production, cleanupOf: runId ?? '' });
+    const bound =
+      production === undefined
+        ? {}
+        : { marker: productionMarker(runId), server: proveCopy(transport, production) };
+    const { records, rc } = stepOutput(1, transport.database(leftoverScript(bound)), {
+      probe: true,
+    });
     if (rc !== 0) {
       throw new DrillError('RESTORE_DRILL_INCONCLUSIVE', `the listing script exited ${String(rc)}`);
     }
@@ -754,7 +867,7 @@ export function runCleanup({ transport, out = console.log }) {
       let dropped = false;
       let target;
       try {
-        const drop = stepOutput(6, transport.database(dropScript(entry.name)));
+        const drop = stepOutput(6, transport.database(dropScript(entry.name, bound)));
         target = valueOf(drop.records, 'target');
         dropped =
           drop.rc === 0 && target === 'marked' && valueOf(drop.records, 'remaining') === '0';
@@ -962,7 +1075,7 @@ export function main(
       out(refusalLine(LINK_GUARD_CODE, error.message));
       return 2;
     }
-    if (mode === 'cleanup') return runCleanup({ transport, out });
+    if (mode === 'cleanup') return runCleanup({ transport, out, environment });
     return runDrill({
       transport,
       environment,

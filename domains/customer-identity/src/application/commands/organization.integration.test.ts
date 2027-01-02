@@ -766,6 +766,249 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
       ).toBe('IDENTITY_ACCOUNT_RESTRICTED');
     });
 
+    describe('a change names the roles it was based on', () => {
+      const CHANGED = 'IDENTITY_ORGANIZATION_MEMBER_ROLES_CHANGED';
+      const BOTH = ['contractor_admin', 'technician'];
+      /** A company whose second member holds `roles`. */
+      async function memberWith(roles: readonly string[]) {
+        const { organizationId, administrator } = await organizationWithAdmin();
+        const { technician, accepted } = await technicianIn(organizationId, administrator);
+        const id = accepted.organization_membership_id;
+        valueOf(await change(administrator, organizationId, id, { role_keys: roles }));
+        return { organizationId, administrator, member: technician, id };
+      }
+
+      test('the roles it names are held, in any order: the change is made', async () => {
+        const { organizationId, administrator, member, id } = await memberWith(BOTH);
+        const done = await change(administrator, organizationId, id, {
+          role_keys: ['technician'],
+          expected_role_keys: [...BOTH].reverse(),
+        });
+        expect(valueOf(done).data.revoked_role_keys).toEqual(['contractor_admin']);
+        expect(await rolesOf(member, organizationId)).toEqual(['technician']);
+      });
+
+      test('other roles are held: refused, with no role, audit row or event written', async () => {
+        for (const [held, expected, wanted] of [
+          [['technician'], BOTH, ['contractor_admin']],
+          [BOTH, ['technician'], ['contractor_admin']],
+          [['technician'], ['contractor_admin'], BOTH],
+        ] as const) {
+          const { organizationId, administrator, member, id } = await memberWith(held);
+          const before = (await readAuditEvents(db(), { actorId: administrator })).length;
+          const refused = await change(administrator, organizationId, id, {
+            role_keys: wanted,
+            expected_role_keys: expected,
+          });
+          expect(codeOf(refused)).toBe(CHANGED);
+          expect(refused.tables.filter((t) => t.startsWith('platform.'))).toEqual([]);
+          expect((await readAuditEvents(db(), { actorId: administrator })).length).toBe(before);
+          expect(await rolesOf(member, organizationId)).toEqual([...held]);
+        }
+      });
+
+      test('the member already holds what is asked for: unchanged, whatever was expected', async () => {
+        const { organizationId, administrator, id } = await memberWith(['technician']);
+        const same = await change(administrator, organizationId, id, {
+          role_keys: ['technician'],
+          expected_role_keys: BOTH,
+        });
+        expect(valueOf(same).outcome).toBe('unchanged');
+        expect(same.tables.filter((t) => t.startsWith('platform.'))).toEqual([]);
+      });
+
+      test('an expectation that cannot be read is refused', async () => {
+        const { organizationId, administrator, member, id } = await memberWith(['technician']);
+        for (const bad of [
+          null,
+          [],
+          'technician',
+          ['technician', 'technician'],
+          ['Technician'],
+          [7],
+        ]) {
+          const refused = await change(administrator, organizationId, id, {
+            role_keys: ['contractor_admin'],
+            expected_role_keys: bad,
+          });
+          expect(codeOf(refused), JSON.stringify(bad)).toBe('IDENTITY_REQUEST_INVALID');
+        }
+        expect(await rolesOf(member, organizationId)).toEqual(['technician']);
+      });
+
+      test('the last administrator stays, and an unknown member stays unknown, whatever was expected', async () => {
+        const { organizationId, administrator, accepted } = await organizationWithAdmin();
+        const own = accepted.organization_membership_id;
+        for (const [id, expected, code] of [
+          [own, ['contractor_admin'], 'IDENTITY_ORGANIZATION_ADMIN_REQUIRED'],
+          [own, BOTH, CHANGED],
+          [randomUUID(), ['technician'], 'IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND'],
+        ] as const) {
+          const refused = await change(administrator, organizationId, id, {
+            role_keys: ['technician'],
+            expected_role_keys: expected,
+          });
+          expect(codeOf(refused)).toBe(code);
+        }
+        expect(await rolesOf(administrator, organizationId)).toEqual(['contractor_admin']);
+      });
+
+      test('two changes at once based on the same roles: one is made, the other is refused', async () => {
+        const { organizationId, administrator, member, id } = await memberWith(BOTH);
+        const to = (role: string) => (tx: Transaction) =>
+          inContext(() =>
+            h().app.commands.changeOrganizationMemberRoles(tx, {
+              actor: as(administrator),
+              organizationId,
+              membershipId: id,
+              body: { role_keys: [role], expected_role_keys: BOTH },
+            }),
+          );
+        const [a, b] = await contend(db(), to('technician'), to('contractor_admin'), (sql) =>
+          sql.includes('FOR UPDATE'),
+        );
+        expect([a.ok, b.ok].filter(Boolean)).toHaveLength(1);
+        const failed = a.ok ? b : a;
+        expect(!failed.ok && (failed.error as { code?: string }).code).toBe(CHANGED);
+        expect(await rolesOf(member, organizationId)).toEqual([
+          a.ok ? 'technician' : 'contractor_admin',
+        ]);
+      });
+    });
+
+    describe('a staff change of one role at the same time', () => {
+      type Step = (tx: Transaction) => Promise<unknown>;
+      const BOTH = ['contractor_admin', 'technician'];
+      const assignmentOf = async (userId: string, organizationId: string): Promise<string> =>
+        (
+          await one<{ id: string }>(
+            "SELECT a.id FROM identity.role_assignments a JOIN identity.roles r ON r.id = a.role_id WHERE a.user_id = $1 AND a.scope_id = $2 AND r.key = 'contractor_admin' AND a.revoked_at IS NULL",
+            [userId, organizationId],
+          )
+        )[0]?.id ?? '';
+      const staffEnds =
+        (staff: string, assignmentId: string): Step =>
+        (tx) =>
+          h().app.commands.revokeRole(tx, {
+            actor: as(staff),
+            assignmentId,
+            body: { reason: 'Asked by the company' },
+          });
+      const companyChange =
+        (actor: string, organizationId: string, membershipId: string, body: unknown): Step =>
+        (tx) =>
+          h().app.commands.changeOrganizationMemberRoles(tx, {
+            actor: as(actor),
+            organizationId,
+            membershipId,
+            body,
+          });
+      const outcome = (work: Promise<unknown>): Promise<string> =>
+        work.then(
+          () => 'ok',
+          (error: unknown) => String((error as { code?: string }).code ?? error),
+        );
+      /** Runs `second` while `first` has written and not yet committed: what each of them answered. */
+      async function during(first: Step, second: Step): Promise<readonly [string, string]> {
+        let commit: () => void = () => undefined;
+        const mayCommit = new Promise<void>((resolve) => (commit = resolve));
+        let wrote: () => void = () => undefined;
+        const written = new Promise<void>((resolve) => (wrote = resolve));
+        const a = outcome(
+          db().transaction((tx) =>
+            inContext(async () => {
+              await first(tx);
+              wrote();
+              await mayCommit;
+            }),
+          ),
+        );
+        await Promise.race([written, a]);
+        const b = outcome(db().transaction((tx) => inContext(() => second(tx))));
+        // long enough for the second to reach a lock of the first, or to end when there is none
+        await Promise.race([b, new Promise((resolve) => setTimeout(resolve, 500))]);
+        commit();
+        return [await a, await b];
+      }
+
+      test('a grant is part of the comparison; an ending that is not committed is not, and then comes after the change or before it', async () => {
+        const CHANGED = 'IDENTITY_ORGANIZATION_MEMBER_ROLES_CHANGED';
+        for (const [held, staffStep, wanted, answer, afterwards] of [
+          [['technician'], 'grants', ['contractor_admin'], CHANGED, BOTH],
+          // what the company asks for is what the grant has made
+          [['technician'], 'grants', BOTH, 'ok', BOTH],
+          [BOTH, 'ends', ['technician'], 'ok', ['technician']],
+          // the company keeps the administrator role, and staff ends it
+          [BOTH, 'ends', ['contractor_admin'], 'ok', []],
+        ] as const) {
+          const { organizationId, administrator } = await organizationWithAdmin();
+          const { technician, accepted } = await technicianIn(organizationId, administrator);
+          const id = accepted.organization_membership_id;
+          valueOf(await change(administrator, organizationId, id, { role_keys: held }));
+          const staff = (await userAt(h(), 'ACTIVE')).userId;
+          const grant: Step = (tx) =>
+            h().app.commands.assignRole(tx, {
+              actor: as(staff),
+              userId: technician,
+              body: {
+                role_key: 'contractor_admin',
+                scope: { type: 'organization', id: organizationId },
+                reason: 'Asked by the company',
+              },
+            });
+          const answers = await during(
+            staffStep === 'grants'
+              ? grant
+              : staffEnds(staff, await assignmentOf(technician, organizationId)),
+            companyChange(administrator, organizationId, id, {
+              role_keys: wanted,
+              expected_role_keys: held,
+            }),
+          );
+          const name = `staff ${staffStep}, the company asks for ${wanted.join(' and ')}`;
+          expect(answers, name).toEqual(['ok', answer]);
+          expect(await rolesOf(technician, organizationId), name).toEqual([...afterwards]);
+        }
+      });
+
+      test('an organization keeps an administrator when two of them are ended at once, by staff or by the company', async () => {
+        for (const [first, second] of [
+          ['staff', 'company change'],
+          ['company change', 'staff'],
+          ['staff', 'company removal'],
+          ['company removal', 'staff'],
+          ['staff', 'staff'],
+        ] as const) {
+          const { organizationId, administrator: x, accepted } = await organizationWithAdmin();
+          const y = (await userAt(h(), 'ACTIVE')).userId;
+          const invitation = await invite(x, organizationId, ['contractor_admin']);
+          const joined = valueOf(await accept(y, invitation.secret)).data;
+          const staff = (await userAt(h(), 'ACTIVE')).userId;
+          /** Ends the administrator role of one; a company step is taken by the other one. */
+          const step = async (by: string, userId: string): Promise<Step> => {
+            if (by === 'staff') return staffEnds(staff, await assignmentOf(userId, organizationId));
+            const actor = userId === x ? y : x;
+            const membershipId = (userId === x ? accepted : joined).organization_membership_id;
+            return by === 'company change'
+              ? companyChange(actor, organizationId, membershipId, { role_keys: ['technician'] })
+              : (tx) =>
+                  h().app.commands.removeOrganizationMember(tx, {
+                    actor: as(actor),
+                    organizationId,
+                    membershipId,
+                  });
+          };
+          const answers = await during(await step(first, x), await step(second, y));
+          expect(answers, `${first}, ${second}`).toEqual([
+            'ok',
+            'IDENTITY_ORGANIZATION_ADMIN_REQUIRED',
+          ]);
+          expect(await rolesOf(x, organizationId)).not.toContain('contractor_admin');
+          expect(await rolesOf(y, organizationId)).toEqual(['contractor_admin']);
+        }
+      });
+    });
+
     test('two administrators demoting each other at once: exactly one succeeds and one administrator remains', async () => {
       const {
         organizationId,

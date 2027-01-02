@@ -1,6 +1,6 @@
 # FIX-PROD-001 - Production backup restore drill
 
-**Status:** READY
+**Status:** IN PROGRESS (Part 1 of 2, preparation, on branch `req/FIX-PROD-001-restore-guards`: the drill's rules for Production, proven locally, and the recovery section with every number "Not set"; Part 2, the live drill, waits for Production and OD-W11-05; plan `docs/implementation/FIX-PROD-001-plan.md`)
 **Wave:** 11 - Production Hardening / Controlled Paid Pilot
 **Sequence:** 04 of 9 (approved, founder round 28 (2026-11-28); see `docs/execution/wave-11/execution-sequence.md`).
 **Priority:** P0
@@ -82,8 +82,8 @@ Set by the plan, following the FIX-DATA-006 record (marked scratch databases onl
 ## Acceptance Criteria
 
 - [ ] A provider backup of Production is restored into a scratch target and checked; the scratch target is dropped (evidence recorded).
-- [ ] The restore duration is recorded as the RTO input; the production-readiness specification's recovery section exists with the owner's values or "Not set".
-- [ ] The drill refuses an in-place restore and any target that is not marked scratch (tested).
+- [ ] The restore duration is recorded as the RTO input; the production-readiness specification's recovery section exists with the owner's values or "Not set". The section exists (`docs/05-platform/production-readiness-specification.md`); the duration waits for a real backup.
+- [ ] The drill refuses an in-place restore and any target that is not marked scratch (tested). The rules are written and tested on containers (`scripts/recovery/restore-drill.test.mjs`, `production-restore.integration.mjs`). Not ticked: a real drill of Production exists only with Part 2, and this is read again then.
 - [ ] The test-environment standing approval is reviewed and its outcome recorded.
 
 ## Tests

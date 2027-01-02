@@ -505,7 +505,7 @@ Not a founder decision. An intent whose first attempt committed but whose after-
 Not a founder decision; behaviour unchanged. The bound status read a staff `READ` asks for (`resolvePaymentCall`, through `guarded` in `platform/payments/src/reads.ts`) turns ANY thrown value from the adapter into `PROVIDER_OUTCOME_UNKNOWN`: a provider that is down, but also a programming defect in the adapter or a lasting `PROVIDER_REJECTED` (bad credentials, a revoked key). Since the CI-flake fix a failed read settles nothing, so every such READ answers `resolved: false` with the intent's item open and one warning line (`commerce: a bound status read did not settle the call`, the error code only). A lasting fault would therefore look like an ordinary unclear call on every READ. **Now:** not reachable: no provider is composed in any deployable (OD-W6-17). **Owed before a provider is connected:** a counter or an alert on that warning (by error code), or a redacted `cause` carried to the log, so a lasting adapter fault is told apart from a provider that cannot answer. Owner: the lead. **Built 2026-12-29** (`docs/implementation/G-COM-002-5-plan.md`; test money only, nothing switched on): every read of the provider that the API makes and that fails is counted by read and stable error code, and a refused or unreadable one opens one record, `commerce-staff-provider-reads`, under Job failures in the Operations app; the next read the provider answers closes it.
 **Partly answered 2026-12-25 (G-COM-002-31, on its branch):** when the worker's own checks get no answer from the provider five counted times in a row, staff see one record under Job failures. A staff `READ` that fails is still a log line only.
 
-### G-COM-002-31 Nobody is told when a payment check keeps failing (lead item; registered 2026-12-25). **Blocks live keys until this fix is merged.**
+### G-COM-002-31 Nobody is told when a payment check keeps failing (lead item; registered 2026-12-25). **Built and merged for test money.**
 
 Not a founder decision. Example: the check that looks at Ali's $87 payout breaks as a whole, every five minutes. Fixora only writes a line to a log, so nobody mends it and Ali waits.
 
@@ -751,7 +751,7 @@ Not a founder decision. Example: a job is closed and staff refund Maria $100. Fi
 - **Not known:** nothing here was tried with real Stripe.
 - **Added 2026-12-28, for test money (recommended option taken under the part-owner's standing instruction):** a refund that was asked for before news about an earlier one is not sent after a person dealt with that news. Staff ask for it again. `docs/implementation/G-COM-002-23-refund-news-plan.md`.
 
-### G-COM-002-25 A refused refund that is later reported as declined can never be asked for again (lead item; proven in the review of #877). **Blocks live keys until this fix is merged.**
+### G-COM-002-25 A refused refund that is later reported as declined can never be asked for again (lead item; proven in the review of #877). **Built and merged for test money.**
 
 Not a founder decision. Example: staff refund Maria $120 and the provider refuses the request. A moment later its report says the same: declined. No money moved, but that $120 can no longer be refunded.
 
@@ -760,14 +760,15 @@ Not a founder decision. Example: staff refund Maria $120 and the provider refuse
 - **Stricter in two places.** A refund whose provider could not be reached now counts, also once its request is closed. And a "paid" report that names only a reference which an earlier "declined" report named is connected to that refund.
 - **What remains:** the sandbox run (point 1 of G-COM-005-13). A "paid" report with no name Fixora knows now stops a further refund until a check was made after it (point 5).
 
-### G-COM-002-26 A refund is still sent when the payment becomes disputed after staff asked for it (lead item; proven in the review of #877). **Blocks live keys until this fix is merged.**
+### G-COM-002-26 A refund is still sent when the payment becomes disputed after staff asked for it (lead item; proven in the review of #877). **Blocks live keys: built and merged for the named case; refunds while a dispute is unclear stay open (readiness checklist Z-78).**
 
 Not a founder decision. Example: staff refund Maria $120. Before it is sent, her bank reports that she disputes the charge. The refund is sent anyway, and the bank may take the same money back as well.
 
 - **Before:** a refund asked for on a payment that is already `DISPUTED`, or whose dispute was reported, was refused. That was not asked again just before the send. The refund went out once. Fixora then could not record it, because no refund leaves a `DISPUTED` payment: it stayed `REQUESTED`, and a person got the item `PROVIDER_FACT_REFUSED`.
 - **Built 2026-12-25 (on its branch; `docs/implementation/G-COM-002-26-plan.md`).** It is asked again just before the send, under the payment's lock. Nothing is sent, and a person gets the item `PROVIDER_CALL_NOT_SENT`. A refund that was tried before, on a payment whose dispute was only reported, stays open, so a mistaken report cannot leave it stuck.
 - **Also closed: a dispute Fixora could not record.** A partly refunded payment can never read `DISPUTED`, so its dispute is only an item for a person. A second refund was accepted and sent all the same. Now no refund is accepted or sent while such an item is open. Closing it, after a look at the provider, frees the refund. Recommended option, taken under the part-owner's standing instruction; it refuses more than before, never less.
-- **What remains:** a dispute reported after the send cannot be stopped. What real Stripe does is not tested.
+- **Built 2027-01-01:** the refund waits for a dispute report that is being saved, as a payout does (`docs/implementation/G-COM-002-26-leftovers-plan.md`).
+- **What remains:** refunds while a dispute is unclear (the same plan, section 2; an open decision). A dispute reported after the send cannot be stopped. What real Stripe does is not tested.
 
 ### G-COM-002-24 A false item holds a retry back when the sweep applied the report (lead item; found while following up pull request #762)
 
@@ -1180,7 +1181,7 @@ Not a founder decision: OD-W6-07 option A already says a payout with an open dis
 
 **Built 2026-12-24 (plan `docs/implementation/FIX-COM-005-plan.md`, section G-COM-005-2, on its branch).** The payout is refused from the moment the capture is recorded (`DISPUTE_RECORDED`), and the next provider sweep applies the kept dispute to its payment, with retries. A report the rules refuse stops the payout until a staff member closes its item. No refund is taken while a report waits to be joined. **A dispute that has ended (built for test money on its own branch):** a payout may be released when the homeowner lost, nothing contradicts that and staff closed every item (Commerce specification, amendment of 2026-12-24, decided by a part-owner for test money, record above). In every other case it stays refused. **Blocks live keys:** the owner confirms the rule with counsel first; see also G-COM-005-5 and G-COM-005-6.
 
-### G-COM-005-3 Two simultaneous reports about one payment deadlock, and one relies on redelivery (lead item; raised by the FIX-COM-005 Part 2b review). **Blocks live keys.**
+### G-COM-005-3 Two simultaneous reports about one payment deadlock, and one relies on redelivery (lead item; raised by the FIX-COM-005 Part 2b review). **Closed 2026-12-24.**
 
 Not a founder decision. The insert of the provider event takes a shared lock on the payment through its foreign key; the payment's save then needs a stronger one. Two receipts at once each wait for the other, PostgreSQL ends one, and that request is answered 503 with nothing kept (`DATABASE_SERIALIZATION_FAILURE`). It is applied only if the provider delivers it again. **Remedy:** lock the payment row before the event is inserted, after checking the lock order against the capture, refund, payout and sweep paths. Owner: the lead.
 

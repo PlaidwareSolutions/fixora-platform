@@ -164,3 +164,7 @@ Also found now: a refusal ending in `_UNDECIDED`, `_UNCONFIGURED` or `_NOT_CONFI
 | #1367 (migration 0202) | adds `commerce-hold-look`, open | add the id |
 | Every branch that contains it | the same one, and none of their own | nothing more once #1367 has it |
 | FIX-DIAG-014 and FIX-TECH-024 | change the words of `diagnosis-label-read-call`, which stays open | nothing for their own change |
+
+## Engineering lines compared with the code (2027-01-01)
+
+The lines that name Engineering were read again against `main` at `06491c17a`. Three are met now (Z-6, Z-77 and Z-87): each was to be met when its pull request merged, and it has. Z-78 merged as well and stays blocking: a part of it is open. The text of Z-9, Z-12, Z-20, Z-34, Z-80, H-25, G-11, X-6, FIX-PROD-004 and FIX-VS-007 was out of date; they stay blocking. Other waiting changes touch the same count lines, so the counts are computed again at each merge. Nothing was run on an environment for this.

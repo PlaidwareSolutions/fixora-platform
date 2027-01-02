@@ -412,6 +412,40 @@ describe('FIX-ID-007 organization routes through the API', () => {
     }
   });
 
+  test('a change of roles names the roles it was based on: other roles are 409, and a repeated request has its stored answer', async () => {
+    const mine = await company();
+    const technician = await activeUser(a());
+    const joined = await accept(
+      technician,
+      tokenOf(await invite(mine.administrator, mine.organizationId, ['technician'])),
+    );
+    const membershipId = joined.data.organization_membership_id as string;
+    const change = (body: Record<string, unknown>, key?: string) =>
+      changeRoles(mine.administrator, mine.organizationId, membershipId, body, key);
+    const both = ['technician', 'contractor_admin'];
+    const key = randomUUID();
+    const promotion = { role_keys: both, expected_role_keys: ['technician'] };
+    const made = await change(promotion, key);
+    expect([made.status, made.data.granted_role_keys]).toEqual([200, ['contractor_admin']]);
+    // based on the roles of before the promotion
+    const refused = await change({
+      role_keys: ['contractor_admin'],
+      expected_role_keys: ['technician'],
+    });
+    expect([refused.status, refused.code]).toEqual([
+      409,
+      'IDENTITY_ORGANIZATION_MEMBER_ROLES_CHANGED',
+    ]);
+    const again = await change(promotion, key);
+    expect([again.status, again.data]).toEqual([200, made.data]);
+    const reused = await change({ role_keys: both, expected_role_keys: both }, key);
+    expect([reused.status, reused.code]).toEqual([409, 'IDEMPOTENCY_KEY_REUSED']);
+    const unreadable = await change({ role_keys: ['technician'], expected_role_keys: [] });
+    expect([unreadable.status, unreadable.code]).toEqual([400, 'IDENTITY_REQUEST_INVALID']);
+    // a request that names nothing is taken as before
+    expect((await change({ role_keys: ['technician'] })).status).toBe(200);
+  });
+
   test('FIX-CON-011: an administrator changes a member role and it applies on the very next request; a technician and another company are refused', async () => {
     const mine = await company();
     const other = await company();
