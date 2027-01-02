@@ -550,6 +550,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     mediaLimits: {
       allowedContentTypes: ['video/webm', 'audio/webm', 'image/jpeg', 'image/png'],
       maxSizeBytes: 5_000_000,
+      maxPhotoSizeBytes: 1_000_000,
       maxAssetsPerCase: 4,
       maxDurationSeconds: null,
     },

@@ -238,6 +238,65 @@ describe('FIX-DIAG-002: the application layer', () => {
     expect(media.rows[0]).toEqual({ n: 0 });
   });
 
+  test('OD-W2-02: a photo has its own size; the videos of a case share one total, also when asked for at the same time', async () => {
+    const app = make({
+      governance: {
+        settings: {
+          maxEvidenceReturns: 1,
+          maxWaitSeconds: null,
+          approvedRecommendationCodes: ['CHECK_PART'],
+        },
+        mediaLimits: {
+          allowedContentTypes: ['video/mp4', 'image/jpeg'],
+          maxSizeBytes: 1_000_000,
+          maxPhotoSizeBytes: 30_000,
+          maxAssetsPerCase: 10,
+          maxDurationSeconds: null,
+        },
+      },
+    });
+    const c = await open(app);
+    consent.grant(c.userId);
+    const as = { type: 'user' as const, userId: c.userId };
+    const ask = (content_type: string, size_bytes: number) =>
+      inTx((tx) =>
+        app.commands.requestMediaUpload(tx, {
+          propertyContext: property(),
+          actor: as,
+          operationId: newId(),
+          caseId: c.caseId,
+          body: { content_type, size_bytes, purpose: 'diagnostic_original' },
+        }),
+      );
+    const refusedAs = async (asked: Promise<unknown>) => {
+      const { code, details } = await refusal(asked);
+      expect(code).toBe('DIAGNOSIS_MEDIA_LIMIT_EXCEEDED');
+      return details?.limit;
+    };
+
+    expect(await refusedAs(ask('image/jpeg', 30_001))).toBe('SIZE');
+    expect(await refusedAs(ask('image/webp', 1))).toBe('TYPE');
+    await ask('image/jpeg', 30_000);
+    const first = await ask('video/mp4', 600_000);
+    // the photo takes nothing of the videos' total, and the last byte fits
+    expect(await refusedAs(ask('video/mp4', 400_001))).toBe('VIDEO_TOTAL');
+    // the household gives the first one up: its room is free again
+    await inTx((tx) =>
+      app.commands.abandonMediaUpload(tx, {
+        actor: as,
+        operationId: newId(),
+        caseId: c.caseId,
+        assetId: first.data.asset_id,
+      }),
+    );
+    const both = await Promise.allSettled([ask('video/mp4', 600_000), ask('video/mp4', 600_000)]);
+    expect(both.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
+    await ask('video/mp4', 400_000);
+    expect(await refusedAs(ask('video/mp4', 1))).toBe('VIDEO_TOTAL');
+    for (let held = 3; held < 10; held += 1) await ask('image/jpeg', 30_000);
+    expect(await refusedAs(ask('image/jpeg', 1))).toBe('COUNT');
+  });
+
   test('media: confirm verifies only a matching object (AC-04)', async () => {
     const app = make();
     const c = await open(app);

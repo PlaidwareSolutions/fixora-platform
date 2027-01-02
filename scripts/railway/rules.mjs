@@ -993,6 +993,8 @@ export const MEDIA_LIMIT_KEYS = Object.freeze([
   'DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE',
   'DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS',
 ]);
+/** The largest photo that may be added (OD-W2-02): optional, only beside the four, and for `fixora-api` only. */
+export const PHOTO_LIMIT_KEY = 'DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES';
 /** The two credential-document keys of OD-SUP-002-01 (FIX-VS-003), carried by `fixora-api` only. */
 export const EVIDENCE_LIMIT_KEYS = Object.freeze([
   'SUPPLY_EVIDENCE_ALLOWED_CONTENT_TYPES',
@@ -1021,6 +1023,15 @@ function checkCrossField(service, variables) {
   // truth is `CONTENT_TYPE_VALUE` and `mediaLimitsFromValues` in
   // domains/diagnosis-ai/src/domain/state-machines/settings.ts; keep the two in step.
   together(MEDIA_LIMIT_KEYS);
+  // the field's own bounds refuse what is no number or below 1
+  if (
+    variables[PHOTO_LIMIT_KEY] !== undefined &&
+    !(Number(variables[PHOTO_LIMIT_KEY]) <= (int('DIAGNOSIS_MEDIA_MAX_SIZE_BYTES') ?? -1))
+  ) {
+    fail(
+      `${PHOTO_LIMIT_KEY} is set only beside the other media limits, and at most DIAGNOSIS_MEDIA_MAX_SIZE_BYTES`,
+    );
+  }
   const mediaTypes = variables.DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES;
   if (mediaTypes !== undefined) {
     const types = mediaTypes.split(',').map((type) => type.trim());

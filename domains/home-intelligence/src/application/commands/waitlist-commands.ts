@@ -113,7 +113,8 @@ export interface JoinWaitlistCommandInput {
  * user's existing entry for the ZIP (returned, `unchanged`, nothing written, whatever the coverage
  * says today: requirement Alternative Flow "joining twice"; review finding R3), else the coverage
  * (a ZIP in an open region is `HOME_WAITLIST_AREA_SERVED`) and a new entry (`created`, one audit
- * row). A racing join for the same ZIP returns the entry that committed first.
+ * row). An entry an earlier withdrawal is still waiting to erase is renewed (`changed`, one audit
+ * row): the person agreed again and joined again, so that erasure no longer covers it. A racing join for the same ZIP returns the entry that committed first.
  */
 export function joinWaitlist(
   runtime: CommandRuntime,
@@ -142,6 +143,24 @@ export function joinWaitlist(
       if (consent === 'NOT_GRANTED') throw new AppError(HOME_WAITLIST_CONSENT_REQUIRED);
       if (consent !== 'GRANTED') throw new AppError(HOME_WAITLIST_CONSENT_UNAVAILABLE);
 
+      const joined = (entry: WaitlistEntryRecord) =>
+        audit(tx, {
+          actor: { type: 'user', id: actor.userId },
+          action: 'home.waitlist_entry.join',
+          resource: { type: 'waitlist_entry', id: entry.id },
+          after: { waitlist_entry_id: entry.id, market_id: entry.marketId },
+        });
+      const renewed = await runtime.geography.renewWaitlistEntry(tx, actor.userId, zip);
+      if (renewed !== undefined) {
+        await joined(renewed);
+        return {
+          outcome: 'changed',
+          aggregateId: renewed.id,
+          data: toJoinedResponse(renewed),
+          transition: null,
+          marketId: renewed.marketId,
+        };
+      }
       const existing = await runtime.geography.findWaitlistEntry(tx, actor.userId, zip);
       if (existing !== undefined) {
         return {
@@ -162,14 +181,7 @@ export function joinWaitlist(
         postalCode: zip,
         marketId,
       });
-      if (stored.created) {
-        await audit(tx, {
-          actor: { type: 'user', id: actor.userId },
-          action: 'home.waitlist_entry.join',
-          resource: { type: 'waitlist_entry', id: stored.entry.id },
-          after: { waitlist_entry_id: stored.entry.id, market_id: stored.entry.marketId },
-        });
-      }
+      if (stored.created) await joined(stored.entry);
       return {
         outcome: stored.created ? 'created' : 'unchanged',
         aggregateId: stored.entry.id,

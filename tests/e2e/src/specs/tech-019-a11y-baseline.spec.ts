@@ -24,6 +24,7 @@ import {
   seedVisit,
   test,
 } from '../harness/index.js';
+import { phonePhoto } from '../harness/phone-photo.js';
 import type { TestPrincipal } from '../harness/index.js';
 
 /**
@@ -141,11 +142,7 @@ async function conflict(page: Page, job: Job): Promise<void> {
   await expect(page.getByTestId('sync-review-item')).toBeVisible();
 }
 
-const PHOTO = {
-  name: 'site.jpg',
-  mimeType: 'image/jpeg',
-  buffer: Buffer.alloc(2048, 0xff),
-};
+const PHOTO = phonePhoto('site.jpg', 2048);
 
 const SCREENS: readonly Screen[] = [
   {

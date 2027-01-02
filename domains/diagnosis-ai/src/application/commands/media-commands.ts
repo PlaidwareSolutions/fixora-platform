@@ -14,6 +14,7 @@ import {
   DIAGNOSIS_SAFETY_CHECK_DENIED,
   DIAGNOSIS_STORAGE_UNAVAILABLE,
 } from '../../domain/errors/diagnosis-errors.js';
+import { hasRoomForVideo, maxSizeOf } from '../../domain/state-machines/settings.js';
 import { isChecksum, isSizeBytes } from '../../domain/value-objects/checks.js';
 import { mediaObjectKey } from '../../domain/value-objects/media-key.js';
 import type { MediaObjectClass } from '../../domain/value-objects/vocabulary.js';
@@ -43,6 +44,10 @@ export const MEDIA_PURPOSES: Readonly<Record<string, MediaObjectClass>> = Object
   diagnostic_original: 'original',
   diagnostic_audio: 'audio',
 });
+
+/** The refusal of one of the limits, and which one it was, so that the person is told what would help (B-17). */
+const beyond = (limit: 'TYPE' | 'SIZE' | 'COUNT' | 'VIDEO_TOTAL'): AppError =>
+  new AppError(DIAGNOSIS_MEDIA_LIMIT_EXCEEDED, { details: { limit } });
 
 export interface RequestMediaUploadInput extends UserCommandBase {
   readonly caseId: string;
@@ -82,12 +87,8 @@ export async function requestMediaUpload(
     if (store === undefined) throw new AppError(DIAGNOSIS_STORAGE_UNAVAILABLE);
     const limits = runtime.mediaLimits;
     if (limits === null) throw new AppError(DIAGNOSIS_MEDIA_LIMITS_NOT_SET);
-    if (
-      !limits.allowedContentTypes.includes(body.content_type) ||
-      body.size_bytes > limits.maxSizeBytes
-    ) {
-      throw new AppError(DIAGNOSIS_MEDIA_LIMIT_EXCEEDED);
-    }
+    if (!limits.allowedContentTypes.includes(body.content_type)) throw beyond('TYPE');
+    if (body.size_bytes > maxSizeOf(limits, body.content_type)) throw beyond('SIZE');
     const aggregate = await loadCaseOrNotFound(runtime, tx, input.caseId);
     if (aggregate.case.status !== 'DRAFT') throw new AppError(DIAGNOSIS_CASE_NOT_EDITABLE);
     // A-18: a stop is the server's. The same deterministic check as the submit runs before any link
@@ -97,12 +98,14 @@ export async function requestMediaUpload(
     const opening = (await runtime.app.findOpeningVersion(tx, aggregate.case.id)) ?? 1;
     const safety = await evaluateSafety(runtime, aggregate, opening, input);
     if (safety.outcome === 'deny') throw new AppError(DIAGNOSIS_SAFETY_CHECK_DENIED);
-    if (
-      aggregate.mediaAssets.filter(
-        (a) => a.sourceAssetId === null && a.processingStatus !== 'REJECTED',
-      ).length >= limits.maxAssetsPerCase
-    ) {
-      throw new AppError(DIAGNOSIS_MEDIA_LIMIT_EXCEEDED);
+    // both are read under the version of the case that the asset is saved with, so two requests at the same
+    // time never share one place
+    const held = aggregate.mediaAssets.filter(
+      (a) => a.sourceAssetId === null && a.processingStatus !== 'REJECTED',
+    );
+    if (held.length >= limits.maxAssetsPerCase) throw beyond('COUNT');
+    if (body.content_type.startsWith('video/') && !hasRoomForVideo(limits, held, body.size_bytes)) {
+      throw beyond('VIDEO_TOTAL');
     }
     // consent last of the reads, first of the writes: any failure refuses and nothing is written
     if (runtime.consent === undefined) throw new AppError(DIAGNOSIS_CONSENT_UNAVAILABLE);
