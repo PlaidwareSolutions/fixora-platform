@@ -661,6 +661,23 @@ describe('deploy/railway/development.json', () => {
     }
   });
 
+  test('both workers get 45 seconds to stop, and Production names no time yet (G-PROD-004-6)', () => {
+    for (const [file, expected] of [
+      ['development.json', '45'],
+      ['staging.json', '45'],
+      ['production.json', undefined],
+    ]) {
+      const manifest = JSON.parse(readFileSync(join(repoRoot, 'deploy/railway', file), 'utf8'));
+      for (const name of ['fixora-worker', 'fixora-ai-worker']) {
+        assert.equal(
+          byName(manifest, name).variables.RAILWAY_DEPLOYMENT_DRAINING_SECONDS,
+          expected,
+          `${file} ${name}`,
+        );
+      }
+    }
+  });
+
   test('the pre-deploy command is the exact D8 command and has no "--" separator', () => {
     assert.equal(byName(copy(), 'fixora-api').deploy.preDeployCommand, PRE_DEPLOY_COMMAND);
     assert.equal(PRE_DEPLOY_COMMAND.includes(' -- '), false);
@@ -1080,6 +1097,16 @@ describe('deploy/railway/development.json', () => {
     [
       'REDIS_URL on the API',
       (m) => (byName(m, 'fixora-api').variables.REDIS_URL = reference('redis.REDIS_URL')),
+      'RAILWAY_VARIABLE_UNKNOWN fixora-api',
+    ],
+    ...['0', '301', '45s', '30'].map((value) => [
+      `a waiting time of ${value} for the worker (G-PROD-004-6)`,
+      (m) => (byName(m, 'fixora-worker').variables.RAILWAY_DEPLOYMENT_DRAINING_SECONDS = value),
+      'RAILWAY_VARIABLE_INVALID fixora-worker',
+    ]),
+    [
+      'a waiting time on the API (G-PROD-004-6)',
+      (m) => (byName(m, 'fixora-api').variables.RAILWAY_DEPLOYMENT_DRAINING_SECONDS = '45'),
       'RAILWAY_VARIABLE_UNKNOWN fixora-api',
     ],
     [

@@ -216,6 +216,14 @@ export const RAILPACK_APT_KEY = 'RAILPACK_DEPLOY_APT_PACKAGES';
 export const AI_WORKER_APT_PACKAGES = 'ffmpeg';
 
 /**
+ * G-PROD-004-6: how many seconds Railway waits between the stop signal and the end of an old
+ * deployment; 0 without it. Read by the platform, never by the process. Only the two workers carry
+ * it, and `fixora-worker` gets more than one attempt of a job may take (`checkCrossField`).
+ */
+export const DRAINING_KEY = 'RAILWAY_DEPLOYMENT_DRAINING_SECONDS';
+const DRAINING_MAX_SECONDS = 300;
+
+/**
  * Keys a service may carry although no configuration section of its own declares them: the worker's
  * `PORT`, the port Railway's health check calls, equal to `WORKER_HEALTH_PORT` (D9); Next.js's own
  * telemetry switch on the web clients (D7). `PORT` on a service with a custom domain (FIX-DEP-004 D8)
@@ -223,10 +231,10 @@ export const AI_WORKER_APT_PACKAGES = 'ffmpeg';
  */
 export const PLATFORM_KEYS = Object.freeze({
   web: Object.freeze(['NEXT_TELEMETRY_DISABLED']),
-  'fixora-worker': Object.freeze(['PORT']),
+  'fixora-worker': Object.freeze(['PORT', DRAINING_KEY]),
   // FIX-DIAG-009 (plan D-7): Railpack's deploy-image apt list, read at build, never by the process;
   // the AI worker's image carries FFmpeg through it, and only that value is accepted (`checkImage`)
-  'fixora-ai-worker': Object.freeze([RAILPACK_APT_KEY]),
+  'fixora-ai-worker': Object.freeze([RAILPACK_APT_KEY, DRAINING_KEY]),
 });
 
 /**
@@ -1016,6 +1024,16 @@ function checkCrossField(service, variables) {
     if (set !== 0 && set !== names.length)
       fail(`${names.join(', ')} are set together or not at all`);
   };
+  // G-PROD-004-6: a waiting time no longer than one attempt would cut off every slow job
+  if (variables[DRAINING_KEY] !== undefined) {
+    const seconds = int(DRAINING_KEY);
+    const attemptMs = int('EVENT_CONSUMER_JOB_TIMEOUT_MS');
+    if (seconds === undefined || seconds < 1 || seconds > DRAINING_MAX_SECONDS) {
+      fail(`${DRAINING_KEY} must be a whole number of seconds from 1 to ${DRAINING_MAX_SECONDS}`);
+    } else if (attemptMs !== undefined && seconds * 1000 <= attemptMs) {
+      fail(`${DRAINING_KEY} must be longer than EVENT_CONSUMER_JOB_TIMEOUT_MS`);
+    }
+  }
   // FIX-VS-002 F-1 (OD-W2-02): the four media-limit keys are set together or not at all, and the
   // type list passes the rules `mediaLimitsFromValues` applies at start-up. MIRROR: the source of
   // truth is `CONTENT_TYPE_VALUE` and `mediaLimitsFromValues` in
