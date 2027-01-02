@@ -22,12 +22,18 @@ import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 
 import { startApi } from './bootstrap.js';
 import type * as CommerceComposition from './composition/commerce.js';
+import type * as DiagnosisComposition from './composition/diagnosis.js';
 import type * as EcosystemComposition from './composition/ecosystem.js';
+import type * as CommerceRoutes from './routes/commerce.js';
 import type { ListeningAddress } from './http/server.js';
 
 /** What the bootstrap composed Commerce with; the real composition runs unchanged. */
 type CommerceDeps = Parameters<(typeof CommerceComposition)['composeCommerceApplication']>[0];
-const composedWith = vi.hoisted(() => ({ commerce: [] as unknown[], ecosystem: [] as unknown[] }));
+const composedWith = vi.hoisted(() => ({
+  commerce: [] as unknown[],
+  commerceRoutes: [] as unknown[],
+  ecosystem: [] as unknown[],
+}));
 vi.mock('./composition/commerce.js', async (original) => {
   const real = await original<typeof CommerceComposition>();
   return {
@@ -35,6 +41,35 @@ vi.mock('./composition/commerce.js', async (original) => {
     composeCommerceApplication: (deps: CommerceDeps) => {
       composedWith.commerce.push(deps);
       return real.composeCommerceApplication(deps);
+    },
+  };
+});
+
+/**
+ * A Production start is refused while Diagnosis has no released values (its own tests prove that).
+ * For the one test that starts as `production` Diagnosis alone is composed as on Staging, so the
+ * start goes on to the line under test. Every other environment passes unchanged.
+ */
+vi.mock('./composition/diagnosis.js', async (original) => {
+  const real = await original<typeof DiagnosisComposition>();
+  return {
+    ...real,
+    composeDiagnosis: (deps: Parameters<typeof real.composeDiagnosis>[0]) =>
+      real.composeDiagnosis(
+        deps.environment === 'production' ? { ...deps, environment: 'staging' } : deps,
+      ),
+  };
+});
+
+/** What the bootstrap handed to the payment routes; the real routes are built unchanged. */
+type CommerceRoutesOptions = CommerceRoutes.CommerceRoutesOptions;
+vi.mock('./routes/commerce.js', async (original) => {
+  const real = await original<typeof CommerceRoutes>();
+  return {
+    ...real,
+    commerceRoutes: (options: CommerceRoutesOptions | undefined) => {
+      composedWith.commerceRoutes.push(options);
+      return real.commerceRoutes(options);
     },
   };
 });
@@ -514,6 +549,45 @@ describe('fixora-api bootstrap against the real database', () => {
       await run;
     }
   });
+
+  test.each([
+    ['development', true],
+    ['staging', true],
+    ['production', false],
+  ] as const)(
+    'FIX-COM-005 (TM-A-52): started as %s, the API tells the payment routes that one person may decide: %s',
+    async (environment, allowed) => {
+      composedWith.commerceRoutes.length = 0;
+      const controller = new AbortController();
+      let listening: () => void = () => undefined;
+      const ready = new Promise<void>((resolve) => {
+        listening = resolve;
+      });
+      const run = startApi({
+        source: {
+          ...source(`one-person-${environment}`),
+          APP_ENV: environment,
+          ...(environment === 'development'
+            ? {}
+            : { API_CORS_ALLOWED_ORIGINS: 'https://app.example.test' }),
+        },
+        signal: controller.signal,
+        sink,
+        onListening: () => {
+          listening();
+        },
+      });
+      try {
+        await Promise.race([ready, run]);
+        expect(composedWith.commerceRoutes).toHaveLength(1);
+        const [options] = composedWith.commerceRoutes as CommerceRoutesOptions[];
+        expect(options?.onePersonMayDecide).toBe(allowed);
+      } finally {
+        controller.abort();
+        await run;
+      }
+    },
+  );
 
   test('FIX-COM-002: the API reads the approved price on the decision pool: it answers while every connection of the request pool is held', async () => {
     composedWith.commerce.length = 0;

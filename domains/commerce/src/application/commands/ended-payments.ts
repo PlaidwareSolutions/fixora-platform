@@ -3,7 +3,7 @@ import { readPaymentCallStanding } from '@fixora/platform-payments';
 
 import type { Payment, ProviderCallIntent } from '../../domain/aggregates/model.js';
 import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js';
-import { isHoldLapsed } from '../../domain/state-machines/payment-operations.js';
+import { isHoldLongOver } from '../../domain/state-machines/payment-operations.js';
 import {
   conflictsAbout,
   isCaptureAttempt,
@@ -152,7 +152,7 @@ export async function neverChargedAndLapsed(
   }
   const authorizations = await runtime.payments.listAuthorizations(tx, payment.id);
   return (
-    isHoldLapsed(authorizations, runtime.clock()) &&
+    isHoldLongOver(authorizations, runtime.clock()) &&
     !(await isEverSaidCharged(runtime, tx, payment))
   );
 }

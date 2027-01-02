@@ -1,13 +1,13 @@
 'use client';
 
 import type { PropertyResponse } from '@fixora/api-client';
-import { classifyFailure, createCorrelation } from '@fixora/api-client';
+import { classifyFailure, createCorrelation, createIntent } from '@fixora/api-client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
-import { isExpiredAnswer } from '../../lib/commands';
+import { isExpiredAnswer, stateToSay } from '../../lib/commands';
 import { nextRoute } from '../../lib/onboarding';
 import {
   type AddressErrors,
@@ -25,6 +25,11 @@ import {
   consentWithoutEntry,
   forNewAddress,
 } from '../../lib/onboarding-property/out-state';
+import {
+  type UnansweredHome,
+  addHome,
+  unknownOf,
+} from '../../lib/onboarding-property/unanswered-homes';
 import { useAlive } from '../../lib/onboarding-property/use-alive';
 import { useCommandBook } from '../../lib/onboarding-property/use-command-book';
 import { usePropertyAccess } from '../../lib/onboarding-property/use-property-access';
@@ -39,6 +44,7 @@ import { useLoad } from '../../lib/use-server';
 import { StateView } from '../state-view';
 import { AddressFormView } from './address-form';
 import { CreatedView, OutOfAreaView } from './outcome-views';
+import { AnotherHomeQuestion, UnansweredHomeNotice } from './unanswered-home';
 
 type Phase = 'form' | 'out' | 'created';
 
@@ -66,6 +72,12 @@ export function OnboardFlow() {
   };
   const [joining, setJoining] = useState(false);
   const alive = useAlive();
+  const homes = propertyStores(session).unansweredHomes;
+  // the address is another one than the one without an answer: the person is asked
+  const [asking, setAsking] = useState(false);
+  const [presses, setPresses] = useState(0);
+  // the one sent now is not spoken of before its answer is in
+  const [waitingFor, setWaitingFor] = useState<readonly UnansweredHome[] | undefined>(undefined);
   const started = useRef(false);
 
   const context = result.phase === 'success' ? result.data : undefined;
@@ -109,26 +121,49 @@ export function OnboardFlow() {
     );
   if (context === undefined || route !== undefined || householdId === undefined)
     return <StateView state="loading" />;
+  const person = context.user_id ?? '';
+  const unanswered = waitingFor ?? homes.all(person);
 
   const report = (name: string, extra: Record<string, string> = {}) => {
     reporter.report({ kind: 'funnel', name, route: ROUTES.propertyOnboarding, ...extra });
   };
 
-  const create = async (): Promise<void> => {
+  const create = async (another = false): Promise<void> => {
     patch({ createFailure: undefined });
-    const key = payloadKey(householdId, fields);
-    const outcome = await commands.run('create', key, (intent) =>
-      api.call('createProperty', {
-        idempotencyKey: intent.idempotencyKey,
-        correlationId: intent.correlationId,
-        body: { household_id: householdId, address: buildAddressPayload(fields) },
-      }),
-    );
+    setAsking(false);
+    setWaitingFor(homes.all(person));
+    const content = payloadKey(householdId, fields);
+    const added = await addHome({
+      homes,
+      person,
+      household: householdId,
+      content,
+      another,
+      now: () => new Date(),
+      newKey: () => createIntent().idempotencyKey,
+      // one step for each code: what was unclear of it stays so, and the code is the kept one
+      send: (key) =>
+        commands.run(`create:${key}`, content, (intent) =>
+          api.call('createProperty', {
+            idempotencyKey: key,
+            correlationId: intent.correlationId,
+            body: { household_id: householdId, address: buildAddressPayload(fields) },
+          }),
+        ),
+    });
     if (!alive()) return; // the person changed or left: nothing of theirs continues
+    setWaitingFor(undefined);
+    setPresses((value) => value + 1);
+    if (added.kind === 'ask') {
+      setAsking(true);
+      return;
+    }
+    const { outcome } = added;
     if (!outcome.ok) {
       patch({
         createFailure: {
-          state: outcome.state,
+          // refused now, but an earlier try may have added it: not "your account cannot add a home"
+          state: stateToSay(outcome),
           failure: outcome.failure,
           retryAfterMs: outcome.retryAfterMs,
         },
@@ -232,6 +267,38 @@ export function OnboardFlow() {
     patch({ joinFailure: result.failure });
   };
 
+  const sentBefore =
+    unanswered.length === 0 ? null : (
+      <UnansweredHomeNotice
+        // after every press the homes are read again
+        key={String(presses)}
+        asked={unanswered}
+        again={
+          phase === 'out'
+            ? 'To send it again, choose the same address and save it as your home.'
+            : 'To send it again, enter the same address and press Continue.'
+        }
+        busy={checking || joining || commands.pending !== undefined}
+        onFound={() => {
+          // only this ends the wait: looking at a home says nothing of the one that was sent
+          const [found] = unanswered;
+          if (found !== undefined) homes.remove(person, found.key);
+          setAsking(false);
+          setPresses((value) => value + 1);
+          document.querySelector('h1')?.focus();
+        }}
+      />
+    );
+  const question = asking ? (
+    <AnotherHomeQuestion
+      unsure={unknownOf(unanswered).length > 1}
+      busy={checking || commands.pending !== undefined}
+      onYes={() => void create(true)}
+      onNo={() => {
+        setAsking(false);
+      }}
+    />
+  ) : null;
   const busy = checking || joining || commands.pending !== undefined;
   const failureView = (failure: Failure | undefined, retry: () => void, denied?: string) =>
     failure === undefined ? null : (
@@ -302,6 +369,8 @@ export function OnboardFlow() {
           () => void create(),
           'Your account cannot add a home to this household.',
         )}
+        {sentBefore}
+        {question}
         <p>
           <button
             className="secondary"
@@ -309,6 +378,7 @@ export function OnboardFlow() {
             disabled={busy}
             onClick={() => {
               setOut(forNewAddress);
+              setAsking(false);
               setZoneFailure(undefined);
               setPhase('form');
             }}
@@ -327,9 +397,13 @@ export function OnboardFlow() {
       busy={busy}
       households={households}
       householdId={householdId}
-      onHousehold={setChosenHousehold}
+      onHousehold={(id) => {
+        setAsking(false);
+        setChosenHousehold(id);
+      }}
       onChange={(name, value) => {
         if (name === 'postal' && value !== fields.postal) setOut(forNewAddress);
+        setAsking(false);
         setFields((current) => ({ ...current, [name]: value }));
       }}
       onSubmit={() => void submit()}
@@ -355,6 +429,8 @@ export function OnboardFlow() {
         () => void submit(),
         'Your account cannot add a home to this household.',
       )}
+      {sentBefore}
+      {question}
     </AddressFormView>
   );
 }

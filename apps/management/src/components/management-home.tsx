@@ -123,7 +123,7 @@ const GROUPS = [
 
 /**
  * The Management home (FIX-MGMT-001; FIX-MGMT-002 D-1): a link to each screen the server's list
- * allows. Presentation only (ADR-0012 R19). The text is a placeholder marked not for release.
+ * allows. Presentation only (ADR-0012 R19). The text is a placeholder.
  */
 export function ManagementHome() {
   const { permissions } = useShell();
@@ -141,7 +141,7 @@ export function ManagementHome() {
         </div>
       </div>
       {groups.length === 0 ? (
-        <p>No management screens are available yet. (Placeholder text, not for release.)</p>
+        <p>No management screens are available yet. (Placeholder)</p>
       ) : (
         groups.map((group) => (
           <section key={group.title} aria-label={group.title}>

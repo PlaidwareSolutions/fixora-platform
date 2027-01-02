@@ -105,6 +105,13 @@ export function createE2ePayments(): E2ePayments {
         // the provider surely did not take the call, so the same request can be sent again
         fake.scripts.onboardPayee.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'onboardPayee'));
         return { reference: '' };
+      case 'payee-unknown':
+        // the call went out and no answer came back: a person at Fixora settles it
+        fake.scripts.onboardPayee.script(fail(new Error('the answer was lost')));
+        return { reference: '' };
+      case 'payee-finished':
+        fake.scripts.getPayeeStatus.script(succeed({ status: 'ACTIVE', occurredAt }));
+        return { reference: '' };
       case 'customer': {
         const customerReference = reference('cus');
         fake.scripts.createCustomerReference.script(succeed({ customerReference, occurredAt }));

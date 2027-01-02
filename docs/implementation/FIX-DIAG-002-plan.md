@@ -184,3 +184,10 @@ Independent reviews ran at `162bba9` (2026-11-04); all 18 items were closed, sec
 Battery on `main` `be0e50c` merged in: 14 of 16 steps passed at first, integration on PostgreSQL 16 and 18 (1,283 tests each) and E2E (43 of 43) among them. Two failed and were fixed, then re-run and passed. `test`: the manifest's three added commands were in the specification's amendment but not in the form the workspace test reads, so the heading and three bullets now follow that form; no meaning changed. `test:contract`: the policy-context test still said the directory held only its README, and this requirement commits the first schema.
 
 **After merge:** migrations 0023 and 0024 apply on deploy; no new Railway variables. Smoke on Development and Staging once main CI has finished and the deploy is done.
+
+## Security review by hand, 2027-01-01
+
+The code on `main` at `929c2453a` was reviewed by hand. This was not a run of the `/security-review`
+command, and no box is ticked for it. The main code of the scope was read. Attacks on case
+ownership, media links, consent and the worker boundary were tried against the running API with a
+stand-in file store. No finding of medium severity or higher.

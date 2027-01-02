@@ -246,3 +246,10 @@ An independent STANDARD review ran. It found one MEDIUM-HIGH item and eight smal
 
 - The requirement file is marked DONE on this branch, with the proven boxes ticked; the progress report is not edited here, and its DONE comes after merge through reconciliation.
 - **After merge:** no migration, no new Railway variables. Smoke on both environments (Development and Staging) once the merge deploys.
+
+## Security review by hand, 2027-01-01
+
+The code on `main` at `929c2453a` was reviewed by hand. This was not a run of the `/security-review`
+command, and no box is ticked for it. The property screens and what they keep on the device were
+read. Access that was withdrawn and a second person on the same device were tried. No finding of
+medium severity or higher.

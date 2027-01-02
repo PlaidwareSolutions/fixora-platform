@@ -64,7 +64,7 @@ const IDENTITY = {
 const HOUR = 3_600_000;
 const WINDOW_HOURS = 24;
 // after any policy version the test activates (a version is effective from its activation)
-const T0 = new Date('2027-01-01T12:00:00.000Z');
+const T0 = new Date('2099-01-01T12:00:00.000Z');
 const at = (hours: number): Date => new Date(T0.getTime() + hours * HOUR);
 const RETENTION_ACTOR = {
   type: 'system' as const,
