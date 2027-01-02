@@ -15,7 +15,16 @@ import { ConfirmButton } from './confirm-button';
 import { holdLabels, shortRef, startedBy } from './labels';
 import { ReviewNotice } from './review-notice';
 import { SafetyAnswerMark } from './safety-answers';
-import { Cell, Empty, Loading, Records, RowHead, When } from '../blocks';
+import {
+  Cell,
+  DoneHere,
+  type DoneMessage,
+  Empty,
+  Loading,
+  Records,
+  RowHead,
+  When,
+} from '../blocks';
 import { PageHead, RefreshButton } from '../page-head';
 import { useSecondFactor } from '../use-second-factor';
 
@@ -136,7 +145,7 @@ export function ReviewQueue() {
   const { userId } = useShell();
   const { reporter } = useServices();
   const [routed, setRouted] = useState<
-    { readonly caseId: string; readonly reviewId: string } | undefined
+    { readonly done: DoneMessage; readonly reviewId: string } | undefined
   >(undefined);
 
   const [rowRefusal, setRowRefusal] = useState<Refusal | undefined>(undefined);
@@ -170,11 +179,13 @@ export function ReviewQueue() {
         />
       )}
       {routed === undefined ? null : (
-        <p className="done" role="status" data-testid="routed">
-          Case {shortRef(routed.caseId)} is in the queue.{' '}
-          <Link href={`/ops/ai-review/${routed.reviewId}`}>Open the review</Link>. Routing does not
-          clear a refusal and does not start AI analysis.
-        </p>
+        <div data-testid="routed">
+          {/* its row is gone, with the button that was pressed */}
+          <DoneHere message={routed.done} settled={!busy} />
+          <p>
+            <Link href={`/ops/ai-review/${routed.reviewId}`}>Open the review</Link>
+          </p>
+        </div>
       )}
       {state.phase === 'loading' ? <Loading>Reading the queue.</Loading> : null}
       {state.phase === 'failed' ? <ReviewNotice refusal={state.refusal} reads="unsaid" /> : null}
@@ -229,7 +240,13 @@ export function ReviewQueue() {
                       item={item}
                       onRefusal={setRowRefusal}
                       onRouted={(next) => {
-                        if (next !== null) setRouted(next);
+                        if (next !== null)
+                          setRouted({
+                            done: {
+                              text: `Case ${shortRef(next.caseId)} is in the queue. Routing does not clear a refusal and does not start AI analysis.`,
+                            },
+                            reviewId: next.reviewId,
+                          });
                         refresh();
                       }}
                     />

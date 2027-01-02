@@ -1,6 +1,7 @@
 'use client';
 
 import type { HeldCasesResponse, HumanReviewQueueEntry } from '@fixora/api-client';
+import { usePageRead } from '@fixora/staff-shell';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useServices } from '../app-context';
@@ -90,5 +91,10 @@ export function useReviewLists(options: { readonly withHeld?: boolean } = {}): {
 
   const offline = useRefreshTriggers(refresh);
 
-  return { state, refresh, busy: deps !== undefined && answered !== tick, offline };
+  const busy = deps !== undefined && answered !== tick;
+  usePageRead(
+    busy,
+    state.phase === 'failed' || (state.phase === 'ready' && state.stale !== undefined),
+  );
+  return { state, refresh, busy, offline };
 }

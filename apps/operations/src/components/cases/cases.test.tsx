@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   CREDENTIAL_REVIEW_PERMISSION,
+  DISPATCH_EXCEPTION_PERMISSION,
   INCIDENT_READ_PERMISSION,
   OPS_CASE_ASSIGN_PERMISSION,
   OPS_CASE_CLOSE_PERMISSION,
@@ -360,6 +361,24 @@ describe('the case as answered (D-1, D-7)', () => {
     expect(markup).toContain('&lt;img src=x onerror=alert(1)&gt; called the customer');
     expect(markup).not.toContain('<img');
     expect(markup).not.toContain(view.case.subject_id);
+  });
+
+  it('links a case about a service request to the request, for a holder of that page’s key only', () => {
+    const request = '00000a81-0000-4000-8000-000000000000';
+    const base = viewOf('OPEN');
+    const facts = (type: string, permissions: readonly string[]): string =>
+      markupOf(
+        <CaseDetails
+          view={{ ...base, case: { ...base.case, subject_type: type, subject_id: request } }}
+          userId={ME}
+        />,
+        { permissions },
+      ).markup;
+    expect(facts('SERVICE_REQUEST', [DISPATCH_EXCEPTION_PERMISSION])).toContain(
+      `<a data-testid="request-link" href="/ops/dispatch/${request}">Open the request</a>`,
+    );
+    expect(facts('SERVICE_REQUEST', [])).not.toContain('request-link');
+    expect(facts('CLAIM', [DISPATCH_EXCEPTION_PERMISSION])).not.toContain('request-link');
   });
 
   it('links a claim case to its claim workbench, and no other case (FIX-OPSW-009 D-10)', () => {

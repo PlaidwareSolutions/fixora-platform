@@ -1,6 +1,7 @@
 'use client';
 
-import { type ReactNode, useEffect, useState } from 'react';
+import { ReadButton, Told } from '@fixora/staff-shell';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import type { CaseRead } from '../../lib/cases/use-case-data';
 import {
@@ -54,18 +55,24 @@ function ListPage<T extends { readonly next_after: string | null }>({
   children,
   onStatus,
   after,
-  first,
+  number,
+  moved,
   onNext,
   onFirst,
 }: ListProps<T> & {
   readonly after: string | undefined;
-  readonly first: boolean;
+  /** Which page this is, from 1. */
+  readonly number: number;
+  /** The person went to this page with a button of this list. */
+  readonly moved: boolean;
   readonly onNext: (cursor: string) => void;
   readonly onFirst: () => void;
 }) {
   const read: CaseRead<T> = useExceptionList(reader, after, true, reportName, route, confidential);
   const { state, refresh, busy } = read;
   const [shownTick] = useState(refreshTick);
+  const [page] = useState<object>({});
+  const first = number === 1;
   useEffect(() => {
     // the page's Refresh; a page mounted after a Refresh has already read once
     if (refreshTick > shownTick) refresh();
@@ -105,6 +112,7 @@ function ListPage<T extends { readonly next_after: string | null }>({
   return (
     <>
       {notice}
+      <Told answer={moved ? page : undefined}>Page {number} is shown.</Told>
       {count(state.data) === 0 ? (
         <p className="nothing" data-testid={`${id}-empty`}>
           {first ? 'Nothing is waiting on this list.' : 'This page is empty.'}
@@ -115,21 +123,19 @@ function ListPage<T extends { readonly next_after: string | null }>({
       {first && next === null ? null : (
         <div className="actions">
           {first ? null : (
-            <button type="button" className="secondary" disabled={busy} onClick={onFirst}>
+            <ReadButton reading={busy} onPress={onFirst}>
               First page
-            </button>
+            </ReadButton>
           )}
           {next === null ? null : (
-            <button
-              type="button"
-              className="secondary"
-              disabled={busy}
-              onClick={() => {
+            <ReadButton
+              reading={busy}
+              onPress={() => {
                 onNext(next);
               }}
             >
               Next page
-            </button>
+            </ReadButton>
           )}
         </div>
       )}
@@ -145,22 +151,34 @@ export function ListSection<T extends { readonly next_after: string | null }>({
 }: ListProps<T> & { readonly title: string; readonly about: string }) {
   const [cursors, setCursors] = useState<readonly string[]>([]);
   const after = cursors.at(-1);
+  const [moved, setMoved] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  // the pressed button goes with its page: the person goes on at the name of the same list
+  const move = (): void => {
+    setMoved(true);
+    heading.current?.focus({ preventScroll: true });
+  };
   const { id } = props;
   return (
     <section className="card check-list" aria-labelledby={`${id}-title`} data-list={id}>
       <div className="check-list-head">
-        <h2 id={`${id}-title`}>{title}</h2>
+        <h2 id={`${id}-title`} ref={heading} tabIndex={-1}>
+          {title}
+        </h2>
         <p className="help">{about}</p>
       </div>
       <ListPage
         key={after ?? 'first'}
         {...props}
         after={after}
-        first={cursors.length === 0}
+        number={cursors.length + 1}
+        moved={moved}
         onNext={(cursor) => {
+          move();
           setCursors((previous) => (previous.at(-1) === after ? [...previous, cursor] : previous));
         }}
         onFirst={() => {
+          move();
           setCursors([]);
         }}
       />

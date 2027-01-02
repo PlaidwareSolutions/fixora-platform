@@ -1,5 +1,6 @@
 'use client';
 
+import { Told, takeFocus } from '@fixora/staff-shell';
 import type {
   OpsCaseSummary,
   OpsQueueCasePageResponse,
@@ -8,7 +9,7 @@ import type {
 } from '@fixora/api-client';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { OPS_CASE_ASSIGN_PERMISSION, holdsAny } from '../../lib/access';
 import { useServices } from '../../lib/app-context';
@@ -35,7 +36,16 @@ import { type ActionReportNames, useAction } from '../../lib/review/use-action';
 import { ShellContext, type ShellState, useShell } from '../../lib/shell-context';
 import { useLiveRefresh, useStreamOpener } from '../../lib/use-live-refresh';
 import { readableCode } from '../../lib/words';
-import { Cell, Done, type DoneMessage, Empty, Loading, Records, RowHead, When } from '../blocks';
+import {
+  Cell,
+  DoneHere,
+  type DoneMessage,
+  Empty,
+  Loading,
+  Records,
+  RowHead,
+  When,
+} from '../blocks';
 import { LiveStatus } from '../live-status';
 import { OfflineNotice } from '../offline-notice';
 import { ConfirmButton } from '../review/confirm-button';
@@ -145,6 +155,26 @@ function Row({
   );
 }
 
+interface Chosen {
+  /** The choice whose link brought the person here, as `filter:choice`. */
+  readonly came?: string | undefined;
+  readonly onChoose?: ((choice: string) => void) | undefined;
+}
+
+/** What is chosen now. It takes the focus of the link it replaces, and only then. */
+function ChosenFilter({ text, arrived }: { readonly text: string; readonly arrived: boolean }) {
+  const place = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (arrived) takeFocus(place.current);
+  }, [arrived]);
+  return (
+    <strong ref={place} tabIndex={-1} aria-current="true">
+      {text}
+      <span className="heard-only"> (chosen)</span>
+    </strong>
+  );
+}
+
 /** One filter's choices as links: "Any" and each value the server accepts (D-4). */
 function FilterLinks<K extends keyof QueueFilters>({
   name,
@@ -154,6 +184,8 @@ function FilterLinks<K extends keyof QueueFilters>({
   filters,
   base,
   usual,
+  came,
+  onChoose,
 }: {
   readonly name: K;
   readonly label: string;
@@ -163,7 +195,7 @@ function FilterLinks<K extends keyof QueueFilters>({
   readonly base: string;
   /** What the server does when nothing is chosen, where that is one of the values: then no "Any". */
   readonly usual?: NonNullable<QueueFilters[K]>;
-}) {
+} & Chosen) {
   const hrefFor = (value: NonNullable<QueueFilters[K]> | undefined): string => {
     const next = new URLSearchParams(searchOf(filters));
     if (value === undefined) next.delete(name);
@@ -194,12 +226,16 @@ function FilterLinks<K extends keyof QueueFilters>({
       {choices.map((choice) => (
         <Fragment key={choice.key}>
           {choice.on ? (
-            <strong aria-current="true">
-              {choice.text}
-              <span className="heard-only"> (chosen)</span>
-            </strong>
+            <ChosenFilter text={choice.text} arrived={came === `${name}:${choice.key}`} />
           ) : (
-            <Link href={choice.href}>{choice.text}</Link>
+            <Link
+              href={choice.href}
+              onClick={() => {
+                onChoose?.(`${name}:${choice.key}`);
+              }}
+            >
+              {choice.text}
+            </Link>
           )}{' '}
         </Fragment>
       ))}
@@ -211,10 +247,12 @@ function FilterLinks<K extends keyof QueueFilters>({
 export function QueueFilterBar({
   filters,
   base,
+  came,
+  onChoose,
 }: {
   readonly filters: QueueFilters;
   readonly base: string;
-}) {
+} & Chosen) {
   return (
     <nav className="filters" aria-label="Filters" data-testid="queue-filters">
       <ul>
@@ -225,6 +263,8 @@ export function QueueFilterBar({
           labelOf={caseStateLabel}
           filters={filters}
           base={base}
+          came={came}
+          onChoose={onChoose}
         />
         <FilterLinks
           name="assignee"
@@ -233,6 +273,8 @@ export function QueueFilterBar({
           labelOf={(v) => ASSIGNEE_LABEL[v]}
           filters={filters}
           base={base}
+          came={came}
+          onChoose={onChoose}
         />
         <FilterLinks
           name="order"
@@ -241,6 +283,8 @@ export function QueueFilterBar({
           labelOf={(v) => ORDER_LABEL[v]}
           filters={filters}
           base={base}
+          came={came}
+          onChoose={onChoose}
           usual="oldest"
         />
       </ul>
@@ -311,17 +355,34 @@ export function QueuePage({ queueId }: { readonly queueId: string }) {
   const filters = filtersFrom(useSearchParams());
   // review M-2: another filter is another page; nothing read, answered or refused carries over, so
   // the rows of the previous filter never show (or offer Take) under the new filter's labels
-  return <QueuePageForFilters key={searchOf(filters)} queueId={queueId} filters={filters} />;
+  // the link that was pressed is gone on the page it leads to: the choice made there takes the focus
+  const [came, setCame] = useState<string | undefined>(undefined);
+  return (
+    <QueuePageForFilters
+      key={searchOf(filters)}
+      queueId={queueId}
+      filters={filters}
+      came={came}
+      onChoose={setCame}
+    />
+  );
 }
 
 function QueuePageForFilters({
   queueId,
   filters,
+  came,
+  onChoose,
 }: {
   readonly queueId: string;
   readonly filters: QueueFilters;
+  /** The choice whose link brought the person here. */
+  readonly came: string | undefined;
+  readonly onChoose: (choice: string) => void;
 }) {
   const { state, refresh, busy, offline } = useQueueCases(queueId, filters);
+  /** This page, told once when it has come by a filter; not again when it is read again. */
+  const [page] = useState<object>({});
   const deps = useQueueDeps();
   // FIX-OPSW-014 D-8: the queue's stream, opened once the first read answered; it only reads again
   const openQueueStream = useCallback(
@@ -360,7 +421,9 @@ function QueuePageForFilters({
   const name =
     state.phase === 'ready' ? queueLabel(state.data.queue.queue_key) : knownQueueLabel(queueId);
   // actions wait for a failed re-read, a lost connection and a read in flight (D-6, amendment A-43)
-  const actionsOff = (state.phase === 'ready' && state.stale !== undefined) || offline || busy;
+  const readFailed =
+    state.phase === 'failed' || (state.phase === 'ready' && state.stale !== undefined);
+  const actionsOff = readFailed || offline || busy;
 
   return (
     <>
@@ -379,19 +442,23 @@ function QueuePageForFilters({
           }}
         />
       </PageHead>
-      <QueueFilterBar filters={filters} base={`/ops/queues/${queueId}`} />
+      <QueueFilterBar
+        filters={filters}
+        base={`/ops/queues/${queueId}`}
+        came={came}
+        onChoose={onChoose}
+      />
       {offline ? (
         <OfflineNotice>
           Take is switched off; the queue is read again when you are back online.
         </OfflineNotice>
       ) : null}
-      {done === undefined ? null : <Done message={done} />}
+      {done === undefined ? null : <DoneHere message={done} settled={!busy} />}
       {notice === undefined ? null : (
         <QueueNotice
           refusal={notice}
           reads={{
-            failed:
-              state.phase === 'failed' || (state.phase === 'ready' && state.stale !== undefined),
+            failed: readFailed,
             running: busy,
           }}
         />
@@ -400,6 +467,9 @@ function QueuePageForFilters({
       {state.phase === 'failed' ? <QueueNotice refusal={state.refusal} reads="unsaid" /> : null}
       {state.phase === 'ready' ? (
         <>
+          <Told answer={came === undefined ? undefined : page}>
+            {`${String(state.data.cases.length)} ${state.data.cases.length === 1 ? 'case is' : 'cases are'} shown.`}
+          </Told>
           {state.stale === undefined ? null : <QueueNotice refusal={state.stale} reads="unsaid" />}
           <ShellContext.Provider value={{ ...shell, staleLists: actionsOff, readingAgain: busy }}>
             <QueuePageBody

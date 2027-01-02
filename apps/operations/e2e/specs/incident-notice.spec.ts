@@ -222,7 +222,7 @@ test('focus stays on Refresh through a timed read and a pressed one; a press dur
     await pass(page, 1_000);
     expect(asked, name).toBe(index + 1);
     answer();
-    await expect(refresh, name).toHaveAttribute('aria-disabled', 'false');
+    await expect(refresh, name).not.toHaveAttribute('aria-disabled');
     await expect(refresh, name).toBeFocused();
   }
 });

@@ -58,7 +58,9 @@ describe('the filter (D-2)', () => {
   });
 
   it('refuses an actor that is not an identifier, a time that is not one, and an inverted window', () => {
-    expect(filterProblems(draft({ actorId: 'someone@example.test' }))).toHaveProperty('actorId');
+    expect(filterProblems(draft({ actorId: 'someone@example.test' })).actorId).toBe(
+      'This is not a whole account identifier. Copy it from the top of the account’s page, under Accounts and access.',
+    );
     expect(filterProblems(draft({ fromLocal: '2026-02-30' }))).toHaveProperty('fromLocal');
     expect(
       filterProblems(draft({ fromLocal: '2026-11-02T00:00', beforeLocal: '2026-11-01T00:00' })),

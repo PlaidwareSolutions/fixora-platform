@@ -204,7 +204,11 @@ export function UserScreen({ userId }: { readonly userId: string }) {
         title={`Account ${shortId(userId)}`}
         code={userId}
         lead="Its state, the roles it holds, and what can be changed on it."
-        again={{ what: 'the account', onClick: refresh, disabled: reading }}
+        again={{
+          what: 'the account',
+          onClick: refresh,
+          reading,
+        }}
       />
       {outcome === undefined ? null : (
         <UserOutcomeView

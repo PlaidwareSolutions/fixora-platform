@@ -1,5 +1,6 @@
 'use client';
 
+import { ReadButton, Told, oncePerPress } from '@fixora/staff-shell';
 import type { PolicyDecisionResponse } from '@fixora/api-client';
 import { useState } from 'react';
 
@@ -31,9 +32,10 @@ export function DecisionLookup() {
   const [answer, setAnswer] = useState<Answer | undefined>(undefined);
   const typed = id.trim().toLowerCase();
   const valid = UUID.test(typed);
+  const wrong = typed !== '' && !valid;
 
   const look = (): void => {
-    if (deps === undefined || !valid) return;
+    if (deps === undefined || !valid || busy) return;
     setBusy(true);
     void readDecision(deps, typed).then((result) => {
       setBusy(false);
@@ -60,6 +62,7 @@ export function DecisionLookup() {
     >
       <h2 id="decision-lookup-title">Look up a policy decision</h2>
       <form
+        onKeyDown={oncePerPress}
         onSubmit={(event) => {
           event.preventDefault();
           look();
@@ -71,22 +74,24 @@ export function DecisionLookup() {
           value={id}
           autoComplete="off"
           spellCheck={false}
-          aria-describedby="decision-id-hint"
+          aria-invalid={wrong ? true : undefined}
+          aria-describedby={wrong ? 'decision-id-error decision-id-hint' : 'decision-id-hint'}
           onChange={(event) => {
             setId(event.target.value);
           }}
         />
+        {wrong ? (
+          <p className="field-error" id="decision-id-error">
+            This is not a full decision identifier. Paste it exactly as the record shows it.
+          </p>
+        ) : null}
         <p className="help" id="decision-id-hint">
           The identifier from the record that names the decision, for example a block or a log line.
         </p>
         <div className="actions">
-          <button
-            type="submit"
-            className="secondary"
-            disabled={!valid || busy || deps === undefined}
-          >
+          <ReadButton submit reading={busy} off={!valid || deps === undefined}>
             Show the decision
-          </button>
+          </ReadButton>
         </div>
       </form>
       {busy ? <p role="status">Reading the decision.</p> : null}
@@ -96,6 +101,9 @@ export function DecisionLookup() {
           copy={policyCopy(answer.refusal.id)}
           reference={answer.refusal.reference}
         />
+      ) : null}
+      {answer?.kind === 'decision' ? (
+        <Told answer={answer}>The decision is shown below.</Told>
       ) : null}
       {answer?.kind === 'decision' ? <DecisionView decision={answer.decision} /> : null}
     </section>

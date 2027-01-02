@@ -8,6 +8,7 @@ import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/te
 import { ShellContext } from '../../lib/shell-context';
 import { closeStatement } from './action-forms';
 import { EvidenceList } from './evidence-panel';
+import { afterStep } from './labels';
 import { ReviewNotice } from './review-notice';
 import { WorkbenchBody } from './review-workbench';
 
@@ -513,5 +514,13 @@ describe('ReviewNotice', () => {
     expect(markup).toContain('refused by the safety check');
     expect(markup).toContain('ref-9');
     expect(markup).not.toContain(CASE_ID);
+  });
+});
+
+describe('what a step left the case in, said after it', () => {
+  it('is a sentence, never the code', () => {
+    expect(afterStep('CUSTOMER_DECISION')).toBe(' The case now waits for the household to decide.');
+    expect(afterStep('CLOSED')).toBe('');
+    expect(afterStep('SAFETY_ESCALATION')).toBe(' The case status is now: Safety escalation.');
   });
 });

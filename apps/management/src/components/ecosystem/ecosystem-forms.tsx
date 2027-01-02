@@ -161,8 +161,8 @@ export function CreatePartnerForm({ context }: { readonly context: FormContext }
           <p>
             This creates the partner <code data-testid="create-partner-key">{key}</code> named{' '}
             <q data-testid="create-partner-name">{name}</q>. Its label is the name its webhooks
-            carry and cannot be changed afterwards. Only the scripted test partner exists in this
-            wave: create no real partner here.
+            carry and cannot be changed afterwards. Only the scripted test partner exists for now:
+            create no real partner here.
           </p>
         </>
       }

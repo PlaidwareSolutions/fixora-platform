@@ -21,7 +21,12 @@ import {
   useStaff,
   useTimeline,
 } from '../../lib/cases/use-case-data';
-import { CREDENTIAL_REVIEW_PERMISSION, INCIDENT_READ_PERMISSION } from '../../lib/access';
+import {
+  CREDENTIAL_REVIEW_PERMISSION,
+  DISPATCH_EXCEPTION_PERMISSION,
+  INCIDENT_READ_PERMISSION,
+} from '../../lib/access';
+import { DISPATCH_CASE_SUBJECT } from '../../lib/dispatch/case-link';
 import { OPS_ESCALATION_REASONS } from '../../lib/reason-codes';
 import { caseStateLabel } from '../../lib/queues/filters';
 import { readableCode } from '../../lib/words';
@@ -82,6 +87,19 @@ export function CaseFacts({ view, userId }: DetailsProps) {
         <Fact label="Kind">{readableCode(c.case_kind)}</Fact>
         <Fact label="About">
           {readableCode(c.subject_type)} <code>{shortRef(c.subject_id)}</code>
+          {c.subject_type === DISPATCH_CASE_SUBJECT &&
+          permissions?.includes(DISPATCH_EXCEPTION_PERMISSION) ? (
+            // a route, no call; the request's dispatch page checks its own key
+            <>
+              {' '}
+              <Link
+                href={`/ops/dispatch/${encodeURIComponent(c.subject_id)}`}
+                data-testid="request-link"
+              >
+                Open the request
+              </Link>
+            </>
+          ) : null}
           {c.subject_type === 'CLAIM' ? (
             // FIX-OPSW-009 D-10: a route, no call; the claim page checks its own key
             <>
@@ -396,8 +414,9 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
     state.phase === 'failed' ||
     (state.phase === 'ready' && state.stale !== undefined) ||
     (actions.state.phase === 'ready' && actions.state.stale !== undefined);
-  // actions wait for a failed re-read, a lost connection and a read in flight (D-4, A-43)
-  const actionsOff = readFailed || offline || busy;
+  // actions wait for a failed re-read and a lost connection (D-4, A-43), and for a read in flight:
+  // that one is `readingAgain`, because nothing has failed then and nobody may be told so
+  const actionsOff = readFailed || offline;
 
   return (
     <>

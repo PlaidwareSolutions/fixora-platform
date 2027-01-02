@@ -1,5 +1,6 @@
 'use client';
 
+import { usePageRead } from '@fixora/staff-shell';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useServices } from './app-context';
@@ -75,6 +76,9 @@ export function useRefreshTriggers(refresh: () => void, onSeen = refresh): boole
   return offline;
 }
 
+const hasStale = (state: { readonly phase: string; readonly stale?: unknown }): boolean =>
+  state.phase === 'ready' && state.stale !== undefined;
+
 const nothing = (): void => undefined;
 
 /**
@@ -132,7 +136,10 @@ export function useRead<T, R extends ReadRefusal>(
   const { reporter } = useServices();
   const [state, setState] = useState<Loaded<T, R>>({ phase: 'loading' });
   const [tick, setTick] = useState(0);
-  const [answered, setAnswered] = useState<string | undefined>(undefined);
+  const [answered, setAnswered] = useState<{
+    readonly asked: string;
+    readonly read: typeof read;
+  }>();
   const [newest] = useState(newestAnswer);
   // the caller's callbacks, kept current without restarting the read
   const succeeded = useRef(onSuccess);
@@ -161,7 +168,7 @@ export function useRead<T, R extends ReadRefusal>(
     reading.current = true;
     newest.take(read(deps), (result) => {
       reading.current = false;
-      setAnswered(asked);
+      setAnswered({ asked, read });
       if (result.ok) {
         setState({ phase: 'ready', data: result.data });
         succeeded.current?.(result.data);
@@ -180,5 +187,16 @@ export function useRead<T, R extends ReadRefusal>(
     });
   }, [deps, read, asked, reporter, name, route, drops, newest]);
 
-  return { state, refresh, busy: deps !== undefined && answered !== asked, offline, turn: tick };
+  const underWay =
+    deps !== undefined &&
+    read !== undefined &&
+    !(answered?.asked === asked && answered.read === read);
+  usePageRead(underWay, state.phase === 'failed' || hasStale(state));
+  return {
+    state,
+    refresh,
+    busy: deps !== undefined && answered?.asked !== asked,
+    offline,
+    turn: tick,
+  };
 }

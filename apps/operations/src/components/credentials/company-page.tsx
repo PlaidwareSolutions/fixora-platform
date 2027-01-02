@@ -1,5 +1,6 @@
 'use client';
 
+import { MoreButton } from '@fixora/staff-shell';
 import { UUID } from '../../lib/credentials/bodies';
 import { companyScope } from '../../lib/credentials/credential-api';
 import {
@@ -66,12 +67,16 @@ function Technicians({ company }: { readonly company: CompanyData }) {
           ))}
         </Records>
       )}
-      {state.phase === 'ready' && state.data.more ? (
-        <p>
-          <button type="button" className="secondary" onClick={showMore} disabled={busy || offline}>
-            Show more
-          </button>
-        </p>
+      {state.phase === 'ready' ? (
+        <MoreButton
+          more={state.data.more}
+          reading={busy}
+          failed={state.stale !== undefined}
+          off={offline}
+          onMore={showMore}
+        >
+          Show more
+        </MoreButton>
       ) : null}
     </section>
   );
