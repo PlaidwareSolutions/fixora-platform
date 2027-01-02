@@ -2534,7 +2534,7 @@ paths:
     get:
       operationId: listReconciliationItems
       summary: 'List the open reconciliation items (staff)'
-      description: 'GetReconciliationStatus (FIX-OPSW-008): the open reconciliation items, oldest first, at most 50; truncated says that more exist. An item names a payment, a payout, both or neither. No person, and no provider reference but the events of an item about events that could not be read (G-COM-006-3). Permission payment.staff-read.'
+      description: 'GetReconciliationStatus (FIX-OPSW-008): the open reconciliation items, oldest first, at most 50; truncated says that more exist, and next_after is the after of the next page. An item names a payment, a payout, both or neither. No person, and no provider reference but the events of an item about events that could not be read (G-COM-006-3). Permission payment.staff-read.'
       security:
         - bearerAuth: []
       parameters:
@@ -2546,6 +2546,13 @@ paths:
             type: string
             enum:
               - OPEN
+        - name: after
+          in: query
+          required: false
+          description: 'next_after of the page before: the page starts with the open item that follows that one, also when that one has been closed since. An id that no item has is refused (COMMERCE_REQUEST_INVALID).'
+          schema:
+            type: string
+            format: uuid
       responses:
         '200':
           description: 'OK.'
@@ -46098,6 +46105,16 @@ components:
         recorded_charge:
           description: 'G-COM-005-16: whether two staff members took this charge into the record from the provider. No payout follows from such a charge.'
           type: boolean
+        unmatched_report_open:
+          description: 'FIX-COM-005: an open item that names no payment tells of a provider report that Fixora could not match by itself, and the report names a recorded card hold of this payment, or disputes its charge. Present only then. It says where staff look (listReconciliationItems); it changes nothing that may be done with the payment.'
+          type: boolean
+          const: true
+        unmatched_report_item_ids:
+          description: 'The items unmatched_report_open tells of, oldest first, at most 50, by the ids under which listReconciliationItems lists them. Present with unmatched_report_open only; an older server leaves it out.'
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { type: string, format: uuid }
         reported_charge:
           description: 'FIX-COM-005: the payment ended without a charge, or its hold was kept because the job ended, and something said that this hold was charged. So no card can be entered for the job, or nothing can be decided about the hold; null when nothing did. The same while the job goes on: the hold is then not charged until it is settled. operation_id is the request to ask the provider about with reconcilePayment, null when nobody can ask. read_by_user_id asked for the latest read: another person must confirm it. shown is what that read showed: GONE or HELD, no charge, so the report is false; CHARGED, with charged_amount, which the confirmation records as it is. HELD is for a hold that still stands only. The same while a payment waits, once a read showed something that needs two people: the hold gone although something said that it was charged, or a charge of another amount than Fixora asked for, of a hold it never recorded, or one that a report or an answer contradicts. operation_id is then that request, in intents or in hold_release_request. All four fields are null when no read settles it (G-COM-005-29): what the provider said about a hold names two holds, one without its name, or a request of another kind, or a confirmation of what was shown is always refused, because it may be about a hold of another payment. Nothing is offered then, and the commerce lead decides.'
           type: [object, 'null']
@@ -46576,6 +46593,10 @@ components:
                           currency: { type: string, pattern: '^[A-Z]{3}$' }
                       occurred_at: { type: string, format: date-time }
         truncated: { type: boolean }
+        next_after:
+          description: 'The after of the next page; null on the last one. An older server leaves it out.'
+          type: [string, 'null']
+          format: uuid
     UnreadableProviderEvent:
       description: 'An event of the payment provider that Fixora could not read (G-COM-006-3), for the staff member who looks it up there. payee_organization_id is the company Fixora holds that account for, null when it holds none.'
       type: object

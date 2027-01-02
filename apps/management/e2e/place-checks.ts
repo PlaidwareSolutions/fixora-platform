@@ -68,6 +68,12 @@ export async function holdAll(
 /** Long enough for the words that are given 100 ms after an answer, and for any second ones. */
 export const quiet = (page: Page): Promise<void> => page.waitForTimeout(400);
 
+/** The person comes back to the browser tab, and the screen reads again. */
+export const comesBack = (page: Page): Promise<void> =>
+  page.evaluate(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+
 /**
  * Presses `button` by keyboard while the reads it starts are held: it keeps the focus and says that it
  * waits, and a second press asks nothing. Then lets the reads go.

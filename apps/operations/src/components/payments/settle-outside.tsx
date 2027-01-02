@@ -179,14 +179,15 @@ export function SettleOutside(props: Props) {
   }
   return (
     <>
-      <StepForm {...props} statement={statement} action="CONFIRM">
+      {/* keyed by the statement: a confirmation belongs to the statement it was opened for */}
+      <StepForm key={`confirm:${statement.id}`} {...props} statement={statement} action="CONFIRM">
         <p data-testid="statement-waits">
           On {when(statement.stated_at)} a staff member stated: “{said}”. Look at the provider
           yourself before you confirm it.
         </p>
         {children}
       </StepForm>
-      <StepForm {...props} statement={statement} action="WITHDRAW">
+      <StepForm key={`withdraw:${statement.id}`} {...props} statement={statement} action="WITHDRAW">
         {null}
       </StepForm>
     </>

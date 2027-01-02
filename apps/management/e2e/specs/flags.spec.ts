@@ -24,6 +24,7 @@ import {
   openPanel,
 } from '../fixtures';
 import { ME_ID } from '../geography-stub';
+import { comesBack, quiet } from '../place-checks';
 
 /**
  * The feature flag screen in a real browser (FIX-MGMT-006 D-13): the declared flags with their rules
@@ -476,5 +477,75 @@ test.describe('the feature flag screen (FIX-MGMT-006)', () => {
     ).toBeVisible();
     await expect(page.getByRole('link', { name: 'Feature flags' })).toHaveCount(0);
     expect(fs.requests.filter((r) => r.path.startsWith(ROUTE))).toEqual([]);
+  });
+
+  for (const decision of ['approve', 'decline'] as const) {
+    test(`${decision}: another proposal starts its own step, and the same one keeps it`, async ({
+      page,
+    }) => {
+      const fs = new FlagsStub();
+      const propose = (id: string, percentage: number): void => {
+        for (const earlier of fs.rollouts) earlier.status = 'DECLINED';
+        fs.rollouts.push({
+          id,
+          flag: NEW_FLOW,
+          kind: 'change',
+          expected_version: 1,
+          rules: [{ target: { environment: 'staging' }, enabled: true, percentage }],
+          restores_version: null,
+          status: 'PROPOSED',
+          proposed_by: ADMIN_B,
+          proposed_at: '2026-11-28T09:00:00.000Z',
+          decided_by: null,
+          decided_at: null,
+          applied_version: null,
+          version: 1,
+        });
+      };
+      const [first, second] = [
+        '91000000-0000-4000-8000-000000000001',
+        '91000000-0000-4000-8000-000000000002',
+      ] as const;
+      propose(first, 10);
+      await enter(page, fs);
+      await ready(page);
+      const statement = await review(page, `${decision}-${first}`, 'Ten percent is fine');
+      const reads = fs.requests.length;
+      await comesBack(page);
+      await expect.poll(() => fs.requests.length).toBeGreaterThan(reads);
+      await quiet(page);
+      await expect(statement).toBeVisible();
+      await expect(page.locator(`#${decision}-${first}-reason`)).toHaveValue('Ten percent is fine');
+      // away from the tab: it was withdrawn, and another change was proposed
+      propose(second, 100);
+      await comesBack(page);
+      await expect(page.getByTestId(`${NEW_FLOW}-proposed`)).toContainText('100%');
+      await openPanel(page, `${decision}-${second}`);
+      await expect(page.getByTestId(`${decision}-${second}-statement`)).toHaveCount(0);
+      await expect(page.locator(`#${decision}-${second}-reason`)).toHaveValue('');
+      expect(fs.commands()).toEqual([]);
+      expect(fs.violations).toEqual([]);
+    });
+  }
+
+  test('an open step to roll back ends when another version is in force', async ({ page }) => {
+    const fs = new FlagsStub();
+    fs.applyBehind(NEW_FLOW, [
+      { target: { environment: 'staging' }, enabled: true, percentage: 50 },
+    ]);
+    await enter(page, fs);
+    await ready(page);
+    const id = `rollback-${NEW_FLOW}`;
+    const statement = await review(page, id, 'Errors went up');
+    await expect(statement).toContainText('version 1');
+    fs.applyBehind(NEW_FLOW, [
+      { target: { environment: 'staging' }, enabled: true, percentage: 75 },
+    ]);
+    await comesBack(page);
+    await expect(page.getByTestId(`${NEW_FLOW}-version`)).toContainText('3, since');
+    await expect(statement).toHaveCount(0);
+    await expect(page.locator(`#${id}-reason`)).toHaveValue('Errors went up');
+    expect(fs.commands()).toEqual([]);
+    expect(fs.violations).toEqual([]);
   });
 });

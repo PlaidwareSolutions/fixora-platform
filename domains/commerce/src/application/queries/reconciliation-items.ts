@@ -16,7 +16,7 @@ import { UNREADABLE_EVENT_KIND } from '../commands/unreadable-events.js';
 
 /**
  * `GetReconciliationStatus` (Commerce section 8; FIX-OPSW-008 S-1): the open reconciliation items,
- * oldest first, so a person can find what waits. An item names a payment, a payout, both or neither
+ * oldest first, a page at a time, so a person can find what waits. An item names a payment, a payout, both or neither
  * (G-COM-004-9). An item that a report of the provider opened names the provider's record and the
  * reported amount, so a person can find it there (G-COM-002-5). The provider's event ids are named only
  * where the item is about events nobody could read, because a person must look them up (G-COM-006-3). These
@@ -24,7 +24,7 @@ import { UNREADABLE_EVENT_KIND } from '../commands/unreadable-events.js';
  * company's account. Never who resolved an item. The route authorised `payment.staff-read`.
  */
 
-/** An engineering bound on one answer. */
+/** An engineering bound on one answer; `next_after` names where the next one starts. */
 export const RECONCILIATION_LIST_LIMIT = 50;
 /** What the list shows at once of the events nobody could read; `listUnreadableProviderEvents` has them all. */
 export const UNREADABLE_EVENTS_SHOWN = Object.freeze({ perType: 10, perItem: 50 });
@@ -94,6 +94,8 @@ export interface ReconciliationItemsDto {
   readonly items: readonly ListedReconciliationItemDto[];
   /** True when more open items exist than the answer lists. */
   readonly truncated: boolean;
+  /** The `after` of the next page; null at the end. */
+  readonly next_after: string | null;
 }
 
 const toLater = ({ count, outcome, amount, occurredAt }: LaterReports) =>
@@ -107,14 +109,25 @@ const toLater = ({ count, outcome, amount, occurredAt }: LaterReports) =>
 export async function listReconciliationItems(
   runtime: CommerceRuntime,
   status: unknown,
+  from?: unknown,
 ): Promise<ReconciliationItemsDto> {
   if (status !== 'OPEN') throw requestInvalid(['status']);
+  const after = from === undefined ? null : readId(from, 'after');
   return requireDatabase(runtime).transaction(async (tx) => {
+    // an empty page would read as the end of the list, so an item nobody has is refused
+    if (
+      after !== null &&
+      (await runtime.reconciliation.loadReconciliationItem(tx, after)) === undefined
+    ) {
+      throw requestInvalid(['after']);
+    }
     const rows = await runtime.reconciliation.listOpenReconciliationItems(
       tx,
       RECONCILIATION_LIST_LIMIT + 1,
+      after,
     );
     const listed = rows.slice(0, RECONCILIATION_LIST_LIMIT);
+    const truncated = rows.length > RECONCILIATION_LIST_LIMIT;
     const events = await runtime.unreadableEvents.listUnreadableEvents(
       tx,
       listed.flatMap(({ item }) => (item.kind === UNREADABLE_EVENT_KIND ? [item.id] : [])),
@@ -171,7 +184,8 @@ export async function listReconciliationItems(
           }),
         ),
       ),
-      truncated: rows.length > RECONCILIATION_LIST_LIMIT,
+      truncated,
+      next_after: truncated ? (listed.at(-1)?.item.id ?? null) : null,
     });
   });
 }

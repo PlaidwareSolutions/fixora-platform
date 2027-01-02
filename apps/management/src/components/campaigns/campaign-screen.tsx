@@ -305,7 +305,12 @@ export function CampaignScreen({ campaignId }: { readonly campaignId: string }) 
                   <VersionForm context={context} campaign={campaign} audiences={audiences} />
                 ) : null}
                 {actions.validate && canDraft && newest !== undefined ? (
-                  <ValidateForm context={context} campaign={campaign} version={newest} />
+                  <ValidateForm
+                    key={newest.id}
+                    context={context}
+                    campaign={campaign}
+                    version={newest}
+                  />
                 ) : null}
                 {actions.approve && canApprove && campaign.validated_version_id !== null ? (
                   mayApprove(campaign, me) ? (

@@ -89,7 +89,9 @@ function Flag({
       <RuleList rules={flag.rules} testId={`${key}-rules`} />
       <Codes title="Its name in the code" items={[{ name: plainName(key), code: key }]} />
       {rollout === undefined ? null : (
+        // keyed by the proposal: a confirmation belongs to the proposal it was opened for
         <section
+          key={rollout.feature_flag_rollout_id}
           className="part"
           aria-labelledby={`rollout-${key}`}
           data-rollout={rollout.feature_flag_rollout_id}
@@ -168,7 +170,9 @@ function Flag({
           {/* keyed by version (review m-1): an untyped draft follows the rules in force; a typed
               one is kept in the draft store across a re-read */}
           <ChangeForm key={flag.version} context={context} flag={flag} />
-          {canRollBack(flag.version) ? <RollbackForm context={context} flag={flag} /> : null}
+          {canRollBack(flag.version) ? (
+            <RollbackForm key={`rollback:${String(flag.version)}`} context={context} flag={flag} />
+          ) : null}
         </Changes>
       ) : (
         <p className="help" data-testid={`${key}-one-at-a-time`}>

@@ -15,6 +15,7 @@ import {
   stubPayment,
   usd,
 } from '../payment-stub';
+import { holdAll, quiet } from '../place-checks';
 
 /**
  * The ways out for a payment that no command could move, in a real browser (FIX-COM-005): the decision about
@@ -78,6 +79,16 @@ const press = (page: Page, id: string): Promise<void> =>
   panel(page, id)
     .getByRole('button', { name: /^Confirm: / })
     .click();
+/**
+ * Asks the provider, and presses Refresh as the answer says. Refresh works while the question is still being
+ * sent too, but what it reads then is from before it.
+ */
+async function askAndRefresh(page: Page, id: string): Promise<void> {
+  await review(page, id);
+  await press(page, id);
+  await expect(page.getByTestId('done')).toContainText('press Refresh in a moment');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+}
 async function axe(page: Page): Promise<void> {
   const { violations } = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
@@ -130,6 +141,122 @@ test('free the whole hold: said before the click, asked once, and not shown as f
     [`${BASE}/kept-hold/release`, { expected_version: 3, reason: REASON }],
   ]);
   expect(ps.violations).toEqual([]);
+});
+
+const OPTIONS = `${BASE}/kept-hold`;
+const comesBack = (page: Page): Promise<void> =>
+  page.evaluate(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+
+for (const [what, readAgain] of [
+  ['coming back to the browser tab', comesBack],
+  ['Refresh', (page: Page) => page.getByRole('button', { name: 'Refresh' }).click()],
+] as const) {
+  test(`${what}: the decision is off until what can be decided is read again, not only the payment`, async ({
+    page,
+  }) => {
+    await open(page, proposed());
+    const statement = await review(page, 'kept-hold-confirm');
+    await panel(page, 'kept-hold-withdraw').getByLabel('Reason (required)').fill(REASON);
+    const confirm = panel(page, 'kept-hold-confirm').getByRole('button', { name: /^Confirm: / });
+    const withdraw = panel(page, 'kept-hold-withdraw').getByRole('button', {
+      name: 'Review and confirm',
+    });
+    await expect(confirm).toBeEnabled();
+    await expect(withdraw).toBeEnabled();
+    const options = await holdAll(page, (url) => url.pathname === OPTIONS);
+    await readAgain(page);
+    await expect.poll(options.asked).toBe(1);
+    await quiet(page);
+    await expect(confirm).toBeDisabled();
+    await expect(withdraw).toBeDisabled();
+    await options.letGo();
+    await expect(confirm).toBeEnabled();
+    await expect(withdraw).toBeEnabled();
+    await expect(statement).toBeVisible();
+  });
+}
+
+const replaceProposal = (ps: PaymentStub): void => {
+  const [earlier] = ps.payment(1).kept_hold_decisions;
+  if (!earlier?.charge) throw new Error('no proposal');
+  ps.payment(1).kept_hold_decisions = [
+    { ...earlier, status: 'WITHDRAWN', ended_at: '2026-12-21T10:05:00.000Z' },
+    {
+      ...earlier,
+      id: operationId(71),
+      proposed_at: '2026-12-21T10:06:00.000Z',
+      charge: { ...earlier.charge, amount: usd(9000) },
+    },
+  ];
+};
+
+for (const [id, other] of [
+  ['kept-hold-confirm', 'kept-hold-withdraw'],
+  ['kept-hold-withdraw', 'kept-hold-confirm'],
+] as const) {
+  test(`${id}: another proposal starts its own confirmation, and the same one keeps the open step`, async ({
+    page,
+  }) => {
+    const ps = proposed();
+    await open(page, ps);
+    const facts = page.getByTestId('kept-hold-proposal');
+    const reason = (form: string): Locator => panel(page, form).getByLabel('Reason (required)');
+    const statement = await review(page, id);
+    await reason(other).fill(REASON);
+    const read = page.waitForResponse((answer) => new URL(answer.url()).pathname === OPTIONS);
+    await comesBack(page);
+    await read;
+    await quiet(page);
+    await expect(facts).toContainText('$45.00');
+    await expect(statement).toBeVisible();
+    await expect(reason(id)).toHaveValue(REASON);
+    await expect(reason(other)).toHaveValue(REASON);
+    // away from the tab: the proposal is taken back and another one is made
+    replaceProposal(ps);
+    await comesBack(page);
+    await expect(facts).toContainText('$90.00');
+    await expect(statement).toHaveCount(0);
+    await expect(reason(id)).toHaveValue('');
+    await expect(reason(other)).toHaveValue('');
+    await expect(
+      panel(page, id).getByRole('button', { name: 'Review and confirm' }),
+    ).toBeDisabled();
+    expect(posts(ps)).toEqual([]);
+    expect(ps.violations).toEqual([]);
+  });
+}
+
+test('what can be decided could not be read again: said in the panel, the decision is off, and it recovers', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = proposed();
+  await open(page, ps);
+  await panel(page, 'kept-hold-confirm').getByLabel('Reason (required)').fill(REASON);
+  const button = panel(page, 'kept-hold-confirm').getByRole('button', {
+    name: 'Review and confirm',
+  });
+  await expect(button).toBeEnabled();
+  const unreadable = page.getByTestId('kept-hold').getByTestId('kept-hold-unreadable');
+  await expect(unreadable).toHaveCount(0);
+  const isOptions = (url: URL): boolean => url.pathname === OPTIONS;
+  await page.route(isOptions, (route) =>
+    route.fulfill({ status: 503, contentType: 'application/json', body: '{}' }),
+  );
+  await comesBack(page);
+  await expect(unreadable).toContainText('What can be decided could not be read. Press Refresh.');
+  await expect(button).toBeDisabled();
+  await axe(page);
+  await page.unroute(isOptions);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(unreadable).toHaveCount(0);
+  await expect(button).toBeEnabled();
+  await expect(panel(page, 'kept-hold-confirm').getByLabel('Reason (required)')).toHaveValue(
+    REASON,
+  );
+  expect(posts(ps)).toEqual([]);
 });
 
 test('propose a charge: every field is needed, nothing is sent, and the same person cannot confirm it', async ({
@@ -285,9 +412,7 @@ test('a hold that was charged instead of freed: read, then recorded, so that it 
   const check = `release-check-${operationId(1)}`;
   const confirm = `release-charge-confirm-${operationId(1)}`;
   await expect(panel(page, confirm)).toHaveCount(0);
-  await review(page, check);
-  await press(page, check);
-  await page.getByRole('button', { name: 'Refresh' }).click();
+  await askAndRefresh(page, check);
   const statement = await review(page, confirm);
   await expect(statement).toContainText('It does not give the money back');
   await press(page, confirm);
@@ -305,9 +430,7 @@ for (const shows of ['CHARGED', 'GONE'] as const) {
     ps.requestRead = shows === 'GONE' ? 'DECLINED' : 'NOTHING';
     ps.releaseShows = shows;
     await open(page, ps);
-    await review(page, `release-check-${operationId(1)}`);
-    await press(page, `release-check-${operationId(1)}`);
-    await page.getByRole('button', { name: 'Refresh' }).click();
+    await askAndRefresh(page, `release-check-${operationId(1)}`);
     const confirm = `reported-confirm-${operationId(1)}`;
     await expect(panel(page, confirm)).toContainText(
       shows === 'CHARGED' ? '$45.00 was charged on the hold' : 'is gone and was not charged',
@@ -360,9 +483,7 @@ test('a reported charge that was false: one person asks, and another one confirm
   await open(page, ps);
   const check = `reported-check-${operationId(1)}`;
   const confirm = `reported-confirm-${operationId(1)}`;
-  await review(page, check);
-  await press(page, check);
-  await page.getByRole('button', { name: 'Refresh' }).click();
+  await askAndRefresh(page, check);
   await refusedToThisPerson(page, confirm, ...ASKED_IT);
   // a colleague had asked instead
   ps.payment(1).reported_charge = {
@@ -412,9 +533,7 @@ for (const shows of ['CHARGED', 'HELD'] as const) {
     await open(page, ps);
     const check = `reported-check-${operation_id}`;
     const confirm = `reported-confirm-${operation_id}`;
-    await review(page, check);
-    await press(page, check);
-    await page.getByRole('button', { name: 'Refresh' }).click();
+    await askAndRefresh(page, check);
     await expect(panel(page, confirm)).toContainText(
       shows === 'CHARGED' ? '$45.00 was charged on the hold' : 'still on the card',
     );
@@ -478,9 +597,7 @@ for (const chargeIsFor of ['APPROVED_PRICE', 'OTHER_PAYMENT'] as const) {
     ps.reportedShows = 'CHARGED';
     ps.chargeIsFor = chargeIsFor;
     await open(page, ps);
-    await review(page, `reported-check-${operation_id}`);
-    await press(page, `reported-check-${operation_id}`);
-    await page.getByRole('button', { name: 'Refresh' }).click();
+    await askAndRefresh(page, `reported-check-${operation_id}`);
     await refusedToThisPerson(page, `reported-confirm-${operation_id}`, ...ASKED_IT);
     // a colleague had asked instead
     const { reported_charge } = ps.payment(1);

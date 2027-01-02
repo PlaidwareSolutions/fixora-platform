@@ -130,6 +130,8 @@ export function useRead<T, R extends ReadRefusal>(
   follow?: number,
   /** The refusals after which nothing of an earlier answer is kept; a function that never changes. */
   drops?: (refusal: R) => boolean,
+  /** Told of a refusal that counts, beside `onSuccess`: never of one that a newer read took over from. */
+  onRefusal?: () => void,
 ): RepeatedRead<T, R> {
   const { reporter } = useServices();
   const [state, setState] = useState<Loaded<T, R>>({ phase: 'loading' });
@@ -139,11 +141,13 @@ export function useRead<T, R extends ReadRefusal>(
     readonly read: typeof read;
   }>();
   const [newest] = useState(newestAnswer);
-  // the caller's success callback, kept current without restarting the read
+  // the caller's callbacks, kept current without restarting the read
   const succeeded = useRef(onSuccess);
+  const refused = useRef(onRefusal);
   useEffect(() => {
     succeeded.current = onSuccess;
-  }, [onSuccess]);
+    refused.current = onRefusal;
+  }, [onSuccess, onRefusal]);
   const refresh = useCallback(() => {
     // review N-C: a read already in flight is superseded at once, not when the next one starts, so
     // a read started before a command can never answer (or judge the command's answer) after it
@@ -171,6 +175,7 @@ export function useRead<T, R extends ReadRefusal>(
         return;
       }
       const { refusal } = result;
+      refused.current?.();
       reporter.report({
         kind: 'error',
         name,
@@ -190,7 +195,7 @@ export function useRead<T, R extends ReadRefusal>(
   return {
     state,
     refresh,
-    busy: deps !== undefined && answered?.asked !== asked,
+    busy: deps !== undefined && (answered?.asked !== asked || underWay),
     offline,
     turn: tick,
   };

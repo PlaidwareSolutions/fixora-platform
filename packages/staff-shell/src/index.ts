@@ -91,3 +91,4 @@ export {
   useFieldInPlace,
   useFocusIsOwed,
 } from './use-confirm-focus.js';
+export { plainAction, plainName } from './plain.js';

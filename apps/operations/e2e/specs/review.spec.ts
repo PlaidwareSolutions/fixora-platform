@@ -392,7 +392,9 @@ test('a result under way when the case leaves: the page waits for its answer, sa
   await expect(waiting).toBeVisible();
   await expect(page.getByTestId('last-step')).toBeFocused();
   answerIt();
-  await expect(page.getByTestId('done')).toContainText('The result was recorded');
+  await expect(page.getByTestId('done')).toContainText(
+    'The result was recorded. The case now waits for the household to decide.',
+  );
   // the part that waited is gone, and the focus is on what became of it, not at the top of the page
   await expect(page.getByRole('group', { name: 'The result was recorded' })).toBeFocused();
   const sent = rs.requestsTo(/conclude-with-result$/);
@@ -914,6 +916,36 @@ test('a send-back that needed the code: its line is open again after the code, w
   await expect(press(panel(page, 'send-back'), REVIEW['send-back'])).toBeFocused();
   await confirm(page, 'send-back', 'Send back for more evidence');
   await expect(page.getByTestId('done')).toContainText('sent back for more evidence');
+  noViolations(rs);
+});
+
+test('an open step ends when the case changed meanwhile, and what was typed stays', async ({
+  page,
+}) => {
+  const rs = new ReviewStub();
+  rs.reviews = [review(1, { hold_reasons: HELD_PERSON })];
+  await enter(page, rs, open(1));
+  const form = panel(page, 'send-back');
+  await unfold(page, MORE_EVIDENCE);
+  await form.getByLabel(/Private note/).fill('one photo is not enough');
+  await press(form, REVIEW['send-back']).click();
+  const statement = page.getByTestId('send-back-statement');
+  await expect(statement).toBeVisible();
+  const comesBack = (): Promise<unknown> =>
+    page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  const reads = rs.requestsTo(/^GET \/api\/v1\/manage\/diagnostic-reviews$/).length;
+  await comesBack();
+  await expect
+    .poll(() => rs.requestsTo(/^GET \/api\/v1\/manage\/diagnostic-reviews$/).length)
+    .toBeGreaterThan(reads);
+  await expect(statement).toBeVisible();
+  // away from the tab: another upload became usable
+  Object.assign(rs.find(1) ?? {}, { usable: 2, case_version: 8 });
+  await comesBack();
+  await expect(page.getByTestId('usable-count')).toHaveText('2');
+  await expect(statement).toHaveCount(0);
+  await expect(form.getByLabel(/Private note/)).toHaveValue('one photo is not enough');
+  expect(rs.requestsTo(/^POST /)).toHaveLength(0);
   noViolations(rs);
 });
 

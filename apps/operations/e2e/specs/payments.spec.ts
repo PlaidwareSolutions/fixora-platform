@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { withoutRandomIds } from '@fixora/test-utils/leak-check';
-import { type Locator, type Page, expect } from '@playwright/test';
+import { type Locator, type Page, type Route, expect } from '@playwright/test';
 
 import {
   DISCONNECTED,
@@ -146,6 +146,214 @@ test('the exceptions: open items, cases and a payment by its identifier', async 
   await page.getByTestId('open-payment').click();
   await expect(page.getByTestId('payment-state')).toHaveText('Held on the card, not charged');
   expect(posts(ps)).toHaveLength(0);
+  noViolations(ps);
+});
+
+/** `count` reports that match no payment, the oldest first. */
+const manyItems = (count: number) => {
+  const ps = new PaymentStub();
+  ps.looseItems = Array.from({ length: count }, (_, n) =>
+    stubItem(100 + n, { kind: 'UNMATCHED_AUTHORIZATION' }),
+  );
+  return ps;
+};
+const openRows = (page: Page) => page.locator('[data-section="open-items"] tbody tr');
+const showMore = (page: Page) => page.getByRole('button', { name: 'Show more items' });
+
+test('more than 100 open items: every one can be reached and closed, and the page says when there are more', async ({
+  page,
+}) => {
+  const ps = manyItems(120);
+  // the report of this payment waits on the last page
+  const waits = itemId(210);
+  ps.payments = [
+    stubPayment(1, { unmatched_report_open: true, unmatched_report_item_ids: [waits] }),
+  ];
+  await enter(page, ps, paymentPath(1));
+  const note = page.getByTestId('unmatched-report');
+  await expect(note).toContainText(`as item ${waits.slice(0, 8)}`);
+  await note.getByRole('link').click();
+
+  const rows = openRows(page);
+  await expect(rows).toHaveCount(50);
+  await expect(page.getByTestId('open-items-truncated')).toContainText('The oldest 50 are shown');
+  await showMore(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(rows).toHaveCount(100);
+  await expect(showMore(page)).toBeFocused();
+  await expect(page.getByTestId('open-items-truncated')).toContainText('The oldest 100 are shown');
+  await page.keyboard.press('Enter');
+  await expect(rows).toHaveCount(120);
+  await expect(showMore(page)).toHaveCount(0);
+  await expect(page.getByTestId('open-items-truncated')).toHaveCount(0);
+  await expect(page.getByText('Everything is shown.')).toBeFocused();
+  const ids = await rows.evaluateAll((all) => all.map((row) => row.getAttribute('data-item')));
+  expect(ids).toEqual(ps.looseItems.map((i) => i.id));
+
+  // the reference of the note finds the row and the form
+  const named = `item ${waits.slice(0, 8)}`;
+  await expect(rows.filter({ hasText: named })).toHaveCount(1);
+  const form = page.locator('[data-unmatched] > summary', { hasText: named });
+  await expect(form).toHaveCount(1);
+  await form.click();
+  await giveReason(page, `close-${waits}`);
+
+  // the person looks it up at the provider in another tab and comes back: all is read again and stays
+  const before = ps.requests.length;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  const reads = () =>
+    ps.requests.slice(before).filter((r) => r.path.endsWith('/reconciliation-items')).length;
+  await expect.poll(reads).toBe(3);
+  await expect(rows).toHaveCount(120);
+  await expect(panel(page, `close-${waits}`).getByLabel('Reason (required)')).toHaveValue(REASON);
+  await confirm(page, `close-${waits}`);
+  await expect(done(page)).toBeVisible();
+  await expect(rows).toHaveCount(119);
+  await expect(rows.filter({ hasText: named })).toHaveCount(0);
+  noViolations(ps);
+});
+
+test('exactly 50 open items: nothing more is offered', async ({ page }) => {
+  const ps = manyItems(50);
+  await enter(page, ps, '/ops/payments');
+  await expect(openRows(page)).toHaveCount(50);
+  await expect(page.getByTestId('open-items-truncated')).toHaveCount(0);
+  await expect(showMore(page)).toHaveCount(0);
+  noViolations(ps);
+});
+
+test('the next items cannot be read: Refresh brings back what is shown, and only the button asks for them again', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = manyItems(51);
+  const { stubs } = await enter(page, ps, '/ops/payments');
+  const rows = openRows(page);
+  const section = page.locator('[data-section="open-items"]');
+  await expect(rows).toHaveCount(50);
+  const first = itemId(100);
+  const form = `close-${first}`;
+  await page.locator(`[data-unmatched="${first}"] > summary`).click();
+  await giveReason(page, form);
+  // its first request does not reach the server, so it is kept, with its key
+  const sent: { path: string; key: string | undefined }[] = [];
+  const asked: (string | undefined)[] = [];
+  let [lose, refuse] = [true, true];
+  stubs.handler = (request) => {
+    if (request.method === 'POST') {
+      sent.push({ path: request.path, key: request.headers['idempotency-key'] });
+      if (lose) return UNAVAILABLE;
+    }
+    if (request.path.endsWith('/reconciliation-items')) asked.push(request.query.after);
+    return refuse && request.query.after !== undefined ? UNAVAILABLE : ps.handler(request);
+  };
+  await confirm(page, form);
+  await expect(refusal(page)).toBeVisible();
+  lose = false;
+  await expect(review(page, form)).toBeEnabled();
+  asked.length = 0;
+
+  await showMore(page).click();
+  await expect(section.locator('[data-refusal]')).toBeVisible();
+  await expect(rows).toHaveCount(50);
+  expect(asked).toContain(itemId(149));
+  // while the last read failed, nothing can be sent
+  await expect(review(page, form)).toBeDisabled();
+
+  asked.length = 0;
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(section.locator('[data-refusal]')).toHaveCount(0);
+  expect(asked).toEqual([undefined]);
+  await expect(rows).toHaveCount(50);
+  await expect(page.getByTestId('open-items-truncated')).toBeVisible();
+  await expect(panel(page, form).getByLabel('Reason (required)')).toHaveValue(REASON);
+  await expect(review(page, form)).toBeEnabled();
+
+  refuse = false;
+  await showMore(page).click();
+  await expect(rows).toHaveCount(51);
+  await axe(page);
+  // the reason and the key stayed with this item, and no other one got them
+  await page.locator(`[data-unmatched="${itemId(150)}"] > summary`).click();
+  await expect(panel(page, `close-${itemId(150)}`).getByLabel('Reason (required)')).toHaveValue('');
+  await confirm(page, form);
+  await expect(done(page)).toBeVisible();
+  await expect(rows).toHaveCount(50);
+  expect(new Set(sent.map((r) => r.path))).toEqual(
+    new Set([`/api/v1/manage/reconciliation-items/${first}/resolve`]),
+  );
+  expect(sent.length).toBeGreaterThan(1);
+  expect(new Set(sent.map((r) => r.key)).size).toBe(1);
+  noViolations(ps);
+});
+
+test('the browser tab is looked at again while the next items are read: they still come, also when the first read fails', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = manyItems(51);
+  await enter(page, ps, '/ops/payments');
+  const rows = openRows(page);
+  await expect(rows).toHaveCount(50);
+  const isList = (url: URL) => url.pathname.endsWith('/reconciliation-items');
+  const held: Route[] = [];
+  await page.route(isList, (route) => {
+    held.push(route);
+  });
+  await showMore(page).click();
+  await expect.poll(() => held.length).toBe(1);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect.poll(() => held.length).toBe(2);
+  // the read of the press fails while the read that took over from it is still under way
+  const failed = page.waitForEvent('requestfailed');
+  await held[0]?.abort();
+  await failed;
+  await page.unroute(isList);
+  await held[1]?.fallback();
+  await expect(rows).toHaveCount(51);
+  await expect(page.locator('[data-section="open-items"] [data-refusal]')).toHaveCount(0);
+
+  // the later reads take both pages too
+  const before = ps.requests.length;
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect
+    .poll(() =>
+      ps.requests
+        .slice(before)
+        .filter((r) => r.path.endsWith('/reconciliation-items'))
+        .map((r) => r.query.after),
+    )
+    .toEqual([undefined, itemId(149)]);
+  await expect(rows).toHaveCount(51);
+  noViolations(ps);
+});
+
+test('the next page comes from an older server: the page never says that everything is shown', async ({
+  page,
+}) => {
+  const ps = manyItems(51);
+  const { stubs } = await enter(page, ps, '/ops/payments');
+  await expect(openRows(page)).toHaveCount(50);
+  await showMore(page).click();
+  await expect(page.getByText('Everything is shown.')).toBeVisible();
+  // it says that more are open, and names no next page
+  stubs.handler = (request) => {
+    if (!request.path.endsWith('/reconciliation-items')) return ps.handler(request);
+    const answer = ps.handler({ ...request, query: { status: 'OPEN' } });
+    const body = answer?.body as { data: Record<string, unknown> };
+    return {
+      status: 200,
+      // left out of the answer, as an undefined field is
+      body: { ...body, data: { ...body.data, truncated: true, next_after: undefined } },
+    };
+  };
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByTestId('open-items-truncated')).toContainText(
+    'More items are open than are shown',
+  );
+  await expect(openRows(page)).toHaveCount(50);
+  await expect(page.getByText('Everything is shown.')).toHaveCount(0);
+  await expect(showMore(page)).toHaveCount(0);
   noViolations(ps);
 });
 
@@ -315,6 +523,24 @@ test('several unmatched reports are folded, and each closes on its own', async (
   await expect(done(page)).toBeVisible();
   await expect(page.locator('[data-unmatched]')).toHaveCount(1);
   expect(ps.looseItems.map((i) => i.status)).toEqual(['OPEN', 'RESOLVED']);
+  noViolations(ps);
+});
+
+test('an open step to close an unmatched report ends when a further report came, and the reason stays', async ({
+  page,
+}) => {
+  const ps = unmatchedStub();
+  await enter(page, ps, '/ops/payments');
+  await giveReason(page, LOOSE);
+  await review(page, LOOSE).click();
+  const statement = page.getByTestId(`${LOOSE}-statement`);
+  await expect(statement).toBeVisible();
+  ps.looseItems = [stubItem(2, { kind: 'UNMATCHED_DISPUTE', version: 5 })];
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(statement).toHaveCount(0);
+  await expect(panel(page, LOOSE).getByLabel('Reason (required)')).toHaveValue(REASON);
+  await expect(review(page, LOOSE)).toBeEnabled();
+  expect(posts(ps)).toEqual([]);
   noViolations(ps);
 });
 
@@ -1729,10 +1955,11 @@ test('a dispute that matches no payment: the page and the confirmation say so, a
   await expect(warning).toBeVisible();
   await expect(warning).toHaveRole('status');
   await expect(warning).toContainText('matches no payment');
-  // the item may not be there yet, or be past the end of the list: the page promises neither
+  // the item may not be there yet, or be further down the list: the page says both
   await expect(warning).toContainText('no payout is sent until a person has looked at it');
   await expect(warning).toContainText('can take about 15 minutes to appear');
-  await expect(warning).toContainText('may not show every item');
+  await expect(warning).toContainText('for as long as the list offers it');
+  await expect(warning).toContainText('not there after that time, tell the commerce lead');
   const overflow = () =>
     page.evaluate(() => {
       const { scrollWidth, clientWidth } = document.documentElement;

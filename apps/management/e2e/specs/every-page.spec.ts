@@ -150,9 +150,7 @@ const FREE_REASON = {
 /** Whether the forms of each page mark a field that is filled in with "!". */
 const MARKS_FIELDS: Readonly<Record<string, true | NotHere>> = {
   '/manage': { notHere: 'no form' },
-  '/manage/policies': {
-    notHere: 'its one field keeps the button off until it holds an identifier, and marks nothing',
-  },
+  '/manage/policies': true,
   '/manage/markets': true,
   '/manage/trades': true,
   '/manage/policies/[policyName]': true,

@@ -130,6 +130,45 @@ describe('what a payment’s page offers (D-4)', () => {
     );
   });
 
+  it('a report that waits on the list is told with a link, and changes no action', () => {
+    for (const of of [
+      { state: 'CAPTURE_PENDING' as const, intents: [intent()] },
+      { state: 'AUTHORIZED' as const },
+      { state: 'AUTH_FAILED' as const },
+    ]) {
+      const items = { reconciliation_items: [item()] };
+      const plain = paymentPage(payment({ ...of, ...items }));
+      const told = paymentPage(payment({ ...of, ...items, unmatched_report_open: true }));
+      expect(plain).not.toContain('data-testid="unmatched-report"');
+      expect(told).toContain('data-testid="unmatched-report"');
+      expect(told).toContain('href="/ops/payments"');
+      expect(told).toMatch(/“Tied\s+to no payment”/);
+      // all of the page but that text is the same, actions included
+      expect(told.replace(/<p data-testid="unmatched-report">.*?<\/p>/s, '')).toBe(plain);
+    }
+    // with the short reference that the list shows, or without one from an older server
+    const ids = (unmatched_report_item_ids?: string[]) =>
+      paymentPage(
+        payment({
+          unmatched_report_open: true,
+          ...(unmatched_report_item_ids === undefined ? {} : { unmatched_report_item_ids }),
+        }),
+      ).replace(/<!-- -->/g, '');
+    expect(ids()).toContain('“Tied to no payment”. The oldest');
+    // the button may not be there: with an older server, or when nothing more is open
+    expect(ids()).toContain(
+      'press “Show more items” for as long as the list offers it. If it is still not there, tell the commerce lead.',
+    );
+    expect(ids([READ_ID])).toContain(`, as item ${READ_ID.slice(0, 8)}. The oldest`);
+    expect(ids([READ_ID, PAYOUT_ID])).toContain(
+      `, as items ${READ_ID.slice(0, 8)}, ${PAYOUT_ID.slice(0, 8)}. The oldest`,
+    );
+    // without an item of its own it does not say “None.” beside the report
+    const bare = paymentPage(payment({ unmatched_report_open: true }));
+    expect(bare).toContain('data-testid="unmatched-report"');
+    expect(bare).not.toContain('data-testid="items-none"');
+  });
+
   it('an open request is asked about; an answer a person must confirm is shown and confirmed', () => {
     expect(
       actions(paymentPage(payment({ state: 'CAPTURE_PENDING', intents: [intent()] }))),
@@ -815,6 +854,20 @@ describe('the lists and the notice', () => {
     expect(markup).toContain('data-testid="open-items-truncated"');
   });
 
+  it('each item has its short reference, and the page says how many are shown while more are open', () => {
+    const shown = (rest: { truncated: boolean; next_after?: string | null }) =>
+      show(() => <ItemTable data={{ items: [{ ...row, id: READ_ID }], ...rest }} />).replace(
+        /<!-- -->/g,
+        '',
+      );
+    const more = shown({ truncated: true, next_after: READ_ID });
+    expect(more).toContain(`(item ${READ_ID.slice(0, 8)})`);
+    expect(more).toContain('The oldest 1 are shown, and more are open. Press “Show more items”');
+    // an older server has no next page to ask for
+    expect(shown({ truncated: true })).toContain('the oldest are listed first');
+    expect(shown({ truncated: false, next_after: null })).not.toContain('open-items-truncated');
+  });
+
   const unmatched = { ...row, kind: 'UNMATCHED_REFUND', payment_id: null, payout_id: null };
   const table = (item: typeof row, mayClose: boolean) =>
     show(() => <ItemTable data={{ items: [item], truncated: false }} mayClose={mayClose} />);
@@ -1053,6 +1106,10 @@ describe('a lost customer record or company account (section 4c)', () => {
     const both = company('PROVIDER_OUTCOME_UNKNOWN', true, true);
     expect(actions(both)).toEqual([`look-${ITEM_ID}`, `close-${ITEM_ID}`]);
     expect(both).toContain(COMPANY_ID);
+    // the same short reference as its row on the list
+    expect(both.replace(/<!-- -->/g, '')).toContain(
+      `company ${COMPANY_ID.slice(0, 8)} (item ${ITEM_ID.slice(0, 8)}), opened`,
+    );
     expect(both).not.toContain('data-testid="not-your-action"');
     const onboard = company('PROVIDER_OUTCOME_UNKNOWN', true, false);
     expect(actions(onboard)).toEqual([`look-${ITEM_ID}`]);

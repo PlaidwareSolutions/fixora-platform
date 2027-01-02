@@ -128,6 +128,42 @@ describe('the reads', () => {
     ]);
   });
 
+  it('the open items, as many pages as asked for, as one list', async () => {
+    const page = (id: string, next_after?: string | null) =>
+      ok({
+        items: [{ id }],
+        truncated: typeof next_after === 'string',
+        ...(next_after === undefined ? {} : { next_after }),
+      });
+    const url = `${BASE}/reconciliation-items?status=OPEN`;
+    const read = async (pages: number, answers: Response[]) => {
+      const { deps, seen } = await setup(answers);
+      const answer = await readOpenItems(deps, pages);
+      return {
+        asked: seen.map((s) => s.url),
+        ids: answer.ok ? answer.data.items.map((i) => i.id) : undefined,
+        next: answer.ok ? answer.data.next_after : undefined,
+      };
+    };
+    expect(await read(1, [page('a', 'a')])).toEqual({ asked: [url], ids: ['a'], next: 'a' });
+    expect(await read(2, [page('a', 'a'), page('b', 'b')])).toEqual({
+      asked: [url, `${url}&after=a`],
+      ids: ['a', 'b'],
+      next: 'b',
+    });
+    // the end comes before the pages do; an older server names no next page
+    expect(await read(3, [page('a', 'a'), page('b', null)])).toMatchObject({ ids: ['a', 'b'] });
+    expect(await read(3, [page('a')])).toMatchObject({ asked: [url], ids: ['a'] });
+    // never a list with a gap in it
+    const refused = new Response(
+      JSON.stringify({
+        error: { code: 'COMMERCE_REQUEST_INVALID', message: 'x', retryable: false, details: {} },
+      }),
+      { status: 400, headers: { 'content-type': 'application/json' } },
+    );
+    expect(await read(2, [page('a', 'a'), refused])).toMatchObject({ ids: undefined });
+  });
+
   it('the open items, one payment and one payout', async () => {
     const { deps, seen } = await setup([
       ok({ items: [], truncated: false }),

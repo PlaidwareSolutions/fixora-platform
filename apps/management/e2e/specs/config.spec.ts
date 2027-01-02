@@ -3,6 +3,7 @@ import { type Page, expect } from '@playwright/test';
 import { ADMIN_B, ConfigStub, NO_CONFIG_ME, configMe } from '../config-stub';
 import { axe, expectConsoleErrors, signInWithEmailCode, signOut, stub, test } from '../fixtures';
 import { ME_ID } from '../geography-stub';
+import { comesBack } from '../place-checks';
 
 /**
  * The support contact page in a real browser (FIX-MGMT-008 Part 2): two people take a contact from
@@ -250,4 +251,28 @@ test('without its permission the page is refused and nothing is read', async ({ 
   await signInWithEmailCode(page);
   await expect(page.getByText('You do not have access to this page')).toBeVisible();
   expect(cs.requests).toEqual([]);
+});
+
+test('an open step to go back ends when another contact is in use', async ({ page }) => {
+  const cs = new ConfigStub();
+  const use = (phone: string): void => {
+    cs.versions.push({ value: { ...FIRST, phone }, since: '2026-12-29T10:00:00.000Z' });
+  };
+  use('+15125550142');
+  use('+17135550110');
+  await enter(page, cs);
+  const title = 'Go back to the contact before this one';
+  await openPanel(page, title);
+  const form = panel(page, title);
+  await form.getByLabel('Why? (kept in the history)').fill('Demo contact');
+  await form.getByRole('button', { name: 'Review and confirm' }).click();
+  const statement = page.getByTestId('contact-back-statement');
+  await expect(statement).toContainText('(512) 555-0142');
+  use('+12105550133');
+  await comesBack(page);
+  await expect(now(page)).toContainText('(210) 555-0133');
+  await expect(statement).toHaveCount(0);
+  await expect(form.getByLabel('Why? (kept in the history)')).toHaveValue('Demo contact');
+  expect(cs.changes).toEqual([]);
+  expect(cs.violations).toEqual([]);
 });

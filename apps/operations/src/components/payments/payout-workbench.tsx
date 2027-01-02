@@ -8,7 +8,12 @@ import type {
 import Link from 'next/link';
 import { type ReactNode, useCallback } from 'react';
 
-import { PAYMENT_STATE, PAYOUT_STATE, requestInWords } from '../../lib/payments/labels';
+import {
+  PAYMENT_STATE,
+  PAYOUT_STATE,
+  FIND_THE_ITEM,
+  requestInWords,
+} from '../../lib/payments/labels';
 import { amountText, formatAmount, readAmount } from '../../lib/payments/money';
 import {
   ACTION_KEY,
@@ -104,9 +109,8 @@ function UnmatchedDispute() {
         <Link className="in-text" href="/ops/payments">
           Look at the open items
         </Link>
-        . The list starts with the oldest and may not show every item, and the item of a dispute can
-        take about 15 minutes to appear. If you do not find it there after that, tell the commerce
-        lead.
+        . {FIND_THE_ITEM} The item of a dispute can take about 15 minutes to appear. If it is still
+        not there after that time, tell the commerce lead.
       </p>
     </div>
   );

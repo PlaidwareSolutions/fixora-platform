@@ -24,7 +24,7 @@ import { ShellContext, useShell } from '../../lib/shell-context';
 import { CheckedField } from '../checked-field';
 import { CredentialNotice } from './credential-notice';
 import { Decision, type DecisionContext } from './decision-forms';
-import { Loading } from '../blocks';
+import { Fact, Loading } from '../blocks';
 
 /**
  * The skills of a technician in review or later (`reviseTechnicianSkills`, FIX-SUP-006; Part 2,
@@ -93,6 +93,18 @@ function ReviseSkills({
           </li>
         ))}
       </ul>
+      <details className="support" data-testid="skill-codes">
+        <summary>Details for support</summary>
+        <dl className="facts">
+          {choices.map((choice) =>
+            choice.code === null ? null : (
+              <Fact key={choice.id} label={choice.name}>
+                <code>{choice.code}</code>
+              </Fact>
+            ),
+          )}
+        </dl>
+      </details>
       {tooMany ? (
         <p className="field-error">A technician holds at most {MAX_SKILLS} skills.</p>
       ) : null}

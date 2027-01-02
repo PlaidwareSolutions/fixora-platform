@@ -331,6 +331,8 @@ export class PaymentStub {
   /** The lost records, by the identifier of their item. */
   readonly lost = new Map<string, LostAsk>();
   truncated = false;
+  /** How many open items one page of the list holds. */
+  itemsPerPage = 50;
   cases: { id: string; subject_type: 'PAYMENT' | 'PAYOUT'; subject_id: string }[] = [];
   recentSignIn = true;
   /** The provider's answers are applied when a request is made; off: the outcome stays unknown. */
@@ -455,7 +457,8 @@ export class PaymentStub {
 
   private read({ path, query }: ApiRequestView): ApiAnswer | undefined {
     if (path === '/api/v1/manage/reconciliation-items') {
-      if (JSON.stringify(query) !== '{"status":"OPEN"}') {
+      const { after, ...filter } = query;
+      if (JSON.stringify(filter) !== '{"status":"OPEN"}') {
         this.violations.push(`${path}: query ${JSON.stringify(query)}`);
       }
       const view = (item: StubItem, payment_id: string | null, payout_id: string | null) => ({
@@ -480,16 +483,20 @@ export class PaymentStub {
           ? { waits_for_second_person: true as const }
           : {}),
       });
+      // closed items keep their place, so a page also starts after one that was closed since
+      const all = [
+        ...this.payments.flatMap((p) => p.reconciliation_items.map((i) => view(i, p.id, null))),
+        ...this.looseItems.map((i) => view(i, null, null)),
+      ];
+      const from = all.findIndex((i) => i.id === after) + 1;
+      if (after !== undefined && from === 0) return err(400, 'COMMERCE_REQUEST_INVALID');
+      const open = all.slice(from).filter((i) => i.status === 'OPEN');
+      const items = open.slice(0, this.itemsPerPage);
+      const more = open.length > items.length;
       return ok({
-        items: [
-          ...this.payments.flatMap((p) =>
-            p.reconciliation_items
-              .filter((i) => i.status === 'OPEN')
-              .map((i) => view(i, p.id, null)),
-          ),
-          ...this.looseItems.filter((i) => i.status === 'OPEN').map((i) => view(i, null, null)),
-        ],
-        truncated: this.truncated,
+        items,
+        truncated: this.truncated || more,
+        next_after: more ? (items.at(-1)?.id ?? null) : null,
       });
     }
     if (path === '/api/v1/manage/ops/queues') {
