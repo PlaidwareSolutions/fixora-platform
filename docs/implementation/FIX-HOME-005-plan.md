@@ -259,3 +259,10 @@ Independent reviews ran under three lenses: correctness, security and architectu
 - The post-merge smoke check runs on Development and Staging (one per merge batch).
 - Merge order: after FIX-ID-005 (merged), beside FIX-RISK-005. The progress report row is set by reconciliation after the merge.
 - FIX-HO-002 and FIX-HO-003 treat the matrix as their merge-before-release proof (founder Q5); FIX-HO-003 re-runs its E2E AC-06 and AC-07 after this merges.
+
+## Security review by hand, 2027-01-01
+
+The code on `main` at `929c2453a` was reviewed by hand. This was not a run of the `/security-review`
+command, and no box is ticked for it. The permission decision, its grants and the two deletion
+consumers were read. Withdrawn access was tried for a read and a write against the running API. No
+finding of medium severity or higher.

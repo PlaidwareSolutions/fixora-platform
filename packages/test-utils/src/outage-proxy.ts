@@ -1,8 +1,9 @@
 /**
- * Test support of the FIX-PROD-004 outage drills: a TCP proxy in front of the PostgreSQL or Redis
+ * @fixora/test-utils/outage-proxy: test support of the FIX-PROD-004 outage drills of the API, the
+ * worker and the AI worker: a TCP proxy in front of the PostgreSQL or Redis
  * of the suite. `cut` drops every connection and refuses new ones, which is what the programs see
  * when the server is gone; `restore` listens again on the same port. The server itself is never
- * stopped, so nothing else that uses it notices. Test-only: excluded from the build.
+ * stopped, so nothing else that uses it notices.
  */
 import net from 'node:net';
 

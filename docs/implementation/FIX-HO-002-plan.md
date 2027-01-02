@@ -299,3 +299,10 @@ Decision of 2027-01-01, the recommended option under the part-owner's standing i
 - **What the tab keeps.** One `sessionStorage` record, `fixora.homeowner.unanswered-homes`: the request code, household, person and time. No address, and no fingerprint of one either, because addresses can be tried one after the other against it. After a reload the server compares: another address under the kept code is refused with `IDEMPOTENCY_KEY_REUSED`. It is removed once answered, at sign-out and when the person changes.
 - **Records of a home (FIX-HO-016 D-11).** A new warranty or maintenance entry whose answer was lost keeps its request code for its own words, also when another entry is sent in between, until the page is reloaded. Corrections keep one code for each entry corrected.
 - **Limits.** Another tab or device does not know of it. A session that has ended, followed by a reload, also clears the code, because the page then finds nobody signed in: the same address is a new request from then on, without a question. The server knows a request code for 30 days. "Made since" compares this device's clock with the server's, with two minutes to spare; with a clock further off, the home is among the others in the list.
+
+## Security review by hand, 2027-01-01
+
+The code on `main` at `929c2453a` was reviewed by hand. This was not a run of the `/security-review`
+command, and no box is ticked for it. The onboarding screens and the routes behind them were read.
+Creating a home for another household, extra fields and a key used by two people were tried against
+the running API. No finding of medium severity or higher.
