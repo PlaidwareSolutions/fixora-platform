@@ -33,6 +33,8 @@ export interface TestHostedProcessOptions {
 export interface TestJobPlant {
   /** Event ids whose job ends the process, each time. */
   readonly crash?: readonly string[];
+  /** Event ids a job in `crash` waits for: it ends the process only while they are all in hand. */
+  readonly beside?: readonly string[];
   /** Event ids and how long their job waits before it is processed, each time. */
   readonly hold?: Readonly<Record<string, number>>;
   /** Event ids and how long the recording of their end waits, or that it ends the process, each time. */
@@ -65,10 +67,16 @@ const preload = (
   `data:text/javascript,${encodeURIComponent(`
     import { readFileSync } from 'node:fs';
     import { registerHooks } from 'node:module';
+    const taken = new Map();
     globalThis.fixoraPlantedJob = async (job) => {
-      const { crash = [], hold = {} } = JSON.parse(readFileSync(${JSON.stringify(file)}, 'utf8'));
+      const { crash = [], beside = [], hold = {} } = JSON.parse(readFileSync(${JSON.stringify(file)}, 'utf8'));
       const id = job.data?.event_id;
+      taken.set(id, performance.now());
       if (crash.includes(id)) {
+        // taken less than half a second ago, so within any time limit: still in hand. Its own id too: a
+        // wait that went on after the time limit must not end the process between two takes
+        const inHand = (other) => performance.now() - (taken.get(other) ?? -Infinity) < 500;
+        while (beside.length > 0 && ![id, ...beside].every(inHand)) await new Promise((done) => setTimeout(done, 5));
         setImmediate(() => { throw new Error('planted'); });
         await new Promise(() => {});
       }
