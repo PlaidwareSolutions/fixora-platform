@@ -1,3 +1,4 @@
+import { ConfigError } from '@fixora/platform-config';
 import { IDEMPOTENCY_KEY_HEADER } from '@fixora/platform-idempotency';
 import { CORRELATION_HEADERS } from '@fixora/platform-observability';
 import { describe, expect, test } from 'vitest';
@@ -39,7 +40,7 @@ describe('parseCorsOrigins', () => {
 
   test('http is refused outside development and for any non-loopback host', () => {
     for (const environment of ['staging', 'production'] as const) {
-      expect(() => parseCorsOrigins('http://localhost:3000', environment)).toThrow(TypeError);
+      expect(() => parseCorsOrigins('http://localhost:3000', environment)).toThrow(ConfigError);
     }
     expect(() => parseCorsOrigins('http://app.fixora.invalid', 'development')).toThrow(/https/);
     expect(() => parseCorsOrigins('http://localhost.fixora.invalid', 'development')).toThrow(
@@ -65,8 +66,8 @@ describe('parseCorsOrigins', () => {
       } catch (error) {
         thrown = error;
       }
-      expect(thrown, raw).toBeInstanceOf(TypeError);
-      expect((thrown as Error).message, raw).toMatch(/^API_CORS_ALLOWED_ORIGINS: /);
+      expect(thrown, raw).toBeInstanceOf(ConfigError);
+      expect((thrown as Error).message, raw).toContain('[api.API_CORS_ALLOWED_ORIGINS]: ');
       expect((thrown as Error).message, raw).not.toContain('fixora.invalid');
     }
     expect(() => parseCorsOrigins(`${APP},${APP}`, 'development')).toThrow(/item 2 is a duplicate/);

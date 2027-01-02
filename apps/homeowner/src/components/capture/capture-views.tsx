@@ -173,10 +173,21 @@ const STATE_TEXT: Readonly<Record<MediaState, string>> = {
   REMOVED: 'Removed',
 };
 
+const REFUSAL_TEXT: Readonly<Record<Refusal, string>> = {
+  empty: 'That file is empty.',
+  type: 'That kind of file is not accepted.',
+  size: 'That file is too large to add here.',
+  count: 'No more files can be added here.',
+  details:
+    'We could not take the place, time and phone details out of this photo, so it was not added. Choose another photo, or save this one as a JPEG and add it again.',
+};
+
 const REASON_TEXT: Readonly<Record<FailureReason, string>> = {
   consent_required: 'Your consent is needed before this can be sent.',
   safety_denied: 'This case cannot take files.',
   limit: 'There is no room for this file.',
+  too_large: REFUSAL_TEXT.size,
+  type_refused: REFUSAL_TEXT.type,
   not_editable: 'Files can no longer be added here.',
   offline: 'You are offline. Press Resume when you are back online; nothing was lost.',
   unavailable: 'Fixora could not take this just now. Try again in a moment.',
@@ -188,15 +199,6 @@ const REASON_TEXT: Readonly<Record<FailureReason, string>> = {
   unconfirmed:
     'We could not confirm whether Fixora received this file. Try again; it is not added twice.',
   unexpected: 'Something went wrong with this file.',
-};
-
-const REFUSAL_TEXT: Readonly<Record<Refusal, string>> = {
-  empty: 'That file is empty.',
-  type: 'That kind of file is not accepted.',
-  size: 'That file is too large to add here.',
-  count: 'No more files can be added here.',
-  details:
-    'We could not take the place, time and phone details out of this photo, so it was not added. Choose another photo, or save this one as a JPEG and add it again.',
 };
 
 export function refusalText(refusal: Refusal): string {

@@ -976,6 +976,41 @@ test('a recorded clip plays back before it is sent; once received it only opens'
   expect(problems.filter((line) => line.includes('Content Security Policy'))).toEqual([]);
 });
 
+test('B-17: a photo over the limit of a photo reads as too large, and the other one stays', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  const { principal, caseId } = await ready(signInAs);
+  const stored = (await storedObjects()).count;
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  const input = page.getByLabel('Choose photos or video');
+  await expect(input).toBeVisible();
+  const small = { name: 'a.png', mimeType: 'image/png', buffer: await photo(page) };
+  // under the general limit, which is the only one that the page knows before it asks
+  const large = {
+    ...small,
+    name: 'b.png',
+    buffer: Buffer.concat([small.buffer, Buffer.alloc(1_000_000)]),
+  };
+  await input.setInputFiles([small, large]);
+  await expect(page.getByTestId('asset')).toHaveCount(2);
+  await expect(page.getByTestId('refusals')).toHaveCount(0);
+  await uploadNow(page);
+  await expect(page.getByTestId('asset-reason')).toContainText(
+    'That file is too large to add here.',
+  );
+  await expect(page.getByTestId('asset-reason')).not.toContainText('no room');
+  await expect(
+    page.getByTestId('asset-reason').getByRole('button', { name: 'Try again' }),
+  ).toHaveCount(0);
+  await expect(received(page)).toHaveCount(1);
+  await checkAccessibility();
+  expect((await storedObjects()).count).toBe(stored + 1);
+  const { media } = await readCase(principal, caseId);
+  expect(media.map(({ verified }) => verified)).toEqual([true]);
+});
+
 test('a file that does not arrive stops the send: the case is not sent without it', async ({
   page,
   signInAs,

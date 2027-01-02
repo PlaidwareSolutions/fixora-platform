@@ -383,6 +383,7 @@
         "ORGANIZATION_INVITATION_LIFETIME_MS": "604800000",
         "DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES": "image/jpeg,image/png,image/heic,video/mp4,video/quicktime",
         "DIAGNOSIS_MEDIA_MAX_SIZE_BYTES": "524288000",
+        "DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES": "15728640",
         "DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE": "13",
         "DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS": "60",
         "SUPPLY_EVIDENCE_ALLOWED_CONTENT_TYPES": "application/pdf,image/jpeg,image/png,image/heic",

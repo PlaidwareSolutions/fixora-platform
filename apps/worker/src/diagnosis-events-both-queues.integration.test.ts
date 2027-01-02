@@ -298,6 +298,7 @@ describe('G-OPS-004-7: a submitted case and an uploaded photo reach the timeline
       publisher: {
         isAvailable: () => bull.isAvailable(),
         hasJob: (envelope, queue) => bull.hasJob(envelope, queue),
+        findFailedJob: (envelope, queue) => bull.findFailedJob(envelope, queue),
         publish: async (envelope, queue) => {
           resent.push(`${String(queue)}|${envelope.event_id}`);
           await bull.publish(envelope, queue);

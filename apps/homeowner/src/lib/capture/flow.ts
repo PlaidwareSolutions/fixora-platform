@@ -51,6 +51,8 @@ export type FailureReason =
   | 'consent_required'
   | 'safety_denied'
   | 'limit'
+  | 'too_large'
+  | 'type_refused'
   | 'not_editable'
   | 'offline'
   | 'unavailable'
@@ -149,7 +151,13 @@ export function reasonOf(outcome: Extract<CommandOutcome<unknown>, { ok: false }
       return { reason: 'consent_required', retryable: false };
     case 'DIAGNOSIS_SAFETY_CHECK_DENIED':
       return { reason: 'safety_denied', retryable: false };
-    case 'DIAGNOSIS_MEDIA_LIMIT_EXCEEDED':
+    case 'DIAGNOSIS_MEDIA_LIMIT_EXCEEDED': {
+      // B-17: which limit it was. A photo may have a smaller one of its own, which the page does not know before
+      const limit = outcome.failure.kind === 'api' ? outcome.failure.details.limit : undefined;
+      if (limit === 'SIZE') return { reason: 'too_large', retryable: false };
+      if (limit === 'TYPE') return { reason: 'type_refused', retryable: false };
+      return { reason: 'limit', retryable: false };
+    }
     case 'DIAGNOSIS_MEDIA_LIMITS_NOT_SET':
       return { reason: 'limit', retryable: false };
     case 'DIAGNOSIS_CASE_NOT_EDITABLE':
