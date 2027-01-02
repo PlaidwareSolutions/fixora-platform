@@ -82,6 +82,8 @@ export interface IntentStore {
    * before every attempt.
    */
   standing(ownerId: OwnerId, sendKey: string): Standing;
+  /** The person's tap to send it again: an earlier wish to forget it is over (`KeptSends.takeBack`). */
+  takeBack(ownerId: OwnerId, key: string): void;
   /** False while the device cannot say what it keeps: an empty answer then means nothing. */
   canRead(): boolean;
   /**
@@ -161,13 +163,15 @@ export function createIntentStore(
           createdAt: now(),
         });
       });
-      return begun.kind !== 'unreadable' && begun.send.action === action ? begun.send : undefined;
+      if (begun.kind === 'unreadable' || begun.send.action !== action) return undefined;
+      kept.takeBack(ownerId, begun.send.idempotencyKey);
+      return begun.send;
     },
     resolve(offerId: string, ownerId: OwnerId, sentKey?: string) {
       if (!known(ownerId)) return;
       const key = sentKey ?? find(offerId, ownerId)?.idempotencyKey;
-      if (key !== undefined && kept.withKey(key).some((f) => f.subject === offerId))
-        kept.settle(ownerId, key);
+      // the answer counts also when another tab removed the send first
+      if (key !== undefined) kept.settle(ownerId, key);
     },
     forget(_offerId: string, ownerId: OwnerId, sentKey: string) {
       return known(ownerId) && kept.forget(ownerId, sentKey);
@@ -178,6 +182,9 @@ export function createIntentStore(
     hasAny: kept.hasAny,
     standing(ownerId: OwnerId, sendKey: string) {
       return known(ownerId) ? kept.standing(ownerId, sendKey) : 'gone';
+    },
+    takeBack(ownerId: OwnerId, key: string) {
+      if (known(ownerId)) kept.takeBack(ownerId, key);
     },
     canRead: kept.canRead,
     holds: kept.holds,

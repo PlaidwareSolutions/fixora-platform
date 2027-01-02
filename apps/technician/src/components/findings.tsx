@@ -70,7 +70,7 @@ import { type TextProblem, textProblem } from '../lib/text-bound';
 import { whenHere } from '../lib/time';
 import { type LoadState, isExpiredAnswer, useLoad } from '../lib/use-load';
 import { type Standing, keptSend, refusedForget } from '../lib/kept-sends';
-import { stillStored, storedOutcome } from '../lib/shown-send';
+import { endedElsewhere, stillStored, storedOutcome } from '../lib/shown-send';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { StateView } from './state-view';
@@ -1064,14 +1064,11 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
   );
 
   /** How a send that is not kept any more went, when it did not end on this page. */
-  const endedElsewhere = useCallback(
-    (key: string, owner: string): 'missing' | 'elsewhere' | undefined => {
-      const left = [
-        ...stores.sent.unaccounted(requestId, owner),
-        ...stores.queue.unaccounted(requestId, owner),
-      ].find((each) => each.key === key);
-      return left === undefined ? undefined : left.missing ? 'missing' : 'elsewhere';
-    },
+  const endedOf = useCallback(
+    (key: string | undefined, owner: string | undefined): 'missing' | 'elsewhere' | undefined =>
+      owner === undefined
+        ? undefined
+        : endedElsewhere([stores.sent, stores.queue], requestId, owner, key),
     [requestId, stores],
   );
 
@@ -1086,11 +1083,11 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
           ? shown.intent.idempotencyKey
           : undefined;
     if (!mounted.current || owner === undefined || key === undefined) return false;
-    const why = endedElsewhere(key, owner);
+    const why = endedOf(key, owner);
     if (why === undefined) return false;
     showStored(why);
     return true;
-  }, [endedElsewhere, showStored]);
+  }, [endedOf, showStored]);
 
   /**
    * A send heard that the account is refused: nothing of the job stays on the page (the brief goes with
@@ -1286,6 +1283,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       if (ownerRef.current !== undefined && ownerRef.current !== owner) {
         // another person now (review M1): nothing of the earlier person stays on the screen
         setDraft(EMPTY_DRAFT);
+        setTriedWords(undefined);
         setOutcome(undefined);
       }
       ownerRef.current = owner;
@@ -1407,10 +1405,12 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
 
   /** "Send now" on a queued finding: that one goes, never one kept in its place since (section 10). */
   const sendQueued = async ({ operation_id: id, owner_id: owner }: OfflineOperation) => {
+    // the tap takes an earlier "Forget it" back, before anything is waited for
+    offline.queue.takeBack(owner, id);
     const answers = await offline.replayer.replay([id]);
     if (!mounted.current || answers.some((answer) => answer.operationId === id)) return;
     const stands = offline.queue.standing(owner, id);
-    if (stands === 'gone' || stands === 'missing') showStored();
+    if (stands === 'gone' || stands === 'missing') showStored(endedOf(id, owner));
     else if (stands === 'unsure')
       showStored(offline.replayer.wentOut(id) ? 'unconfirmed' : 'unchecked');
   };
@@ -1466,6 +1466,8 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
         showStored(routed.sameWords ? 'earlier_try' : 'missing');
         return;
       }
+      // this Save makes a finding of its own: what was said of an earlier one is over
+      setTriedWords(undefined);
       if (routed.kind === 'queue') {
         // FIX-TECH-016 D-1: a finding is an allowlisted operation; offline, it is queued, not sent
         const queued = offline.queue.enqueue({
@@ -1559,8 +1561,10 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       const mine = stillStored(held(), shownKey);
       if (waiting !== undefined && waiting.operation_id === shownQueued) {
         void sendQueued(waiting);
-      } else if (mine !== undefined) void run(mine);
-      else showStored();
+      } else if (mine !== undefined) {
+        store.takeBack(mine.ownerId, mine.idempotencyKey);
+        void run(mine);
+      } else showStored(endedOf(shownQueued ?? shownKey, ownerRef.current));
     },
     // the person may drop their own stored send; it undoes nothing on the server
     forget: () => {
@@ -1575,7 +1579,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
           return;
         }
         if (draft.text.trim() === '') setDraft(draftOfQueued(kept));
-        const ended = endedElsewhere(kept.operation_id, kept.owner_id);
+        const ended = endedOf(kept.operation_id, kept.owner_id);
         if (ended !== undefined) {
           // another tab was first: what Fixora has of it is not known here
           showStored(ended);
@@ -1588,7 +1592,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       }
       const mine = stillStored(held(), shownKey);
       if (mine === undefined) {
-        showStored();
+        showStored(endedOf(shownQueued ?? shownKey, ownerRef.current));
         return;
       }
       if (!store.forget(requestId, mine.idempotencyKey, mine.ownerId)) {
@@ -1599,7 +1603,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       if (mine.action === 'record' && draft.text.trim() === '') {
         setDraft({ text: (mine.body as FindingBody).description, correcting: null });
       }
-      const ended = endedElsewhere(mine.idempotencyKey, mine.ownerId);
+      const ended = endedOf(mine.idempotencyKey, mine.ownerId);
       if (ended !== undefined) {
         showStored(ended);
         return;

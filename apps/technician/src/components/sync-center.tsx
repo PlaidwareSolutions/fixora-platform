@@ -888,6 +888,9 @@ export function SyncCenterScreen() {
       // final review MINOR-1 (c): what still waits is counted for the person the round was sent for
       // the tap is for the findings listed on the page, never for one kept since (section 10)
       const listed = snapshot.waiting.operations.map((op) => op.operation_id);
+      // and takes an earlier "Forget it" of them back, before anything is waited for
+      for (const op of snapshot.waiting.operations)
+        offline.queue.takeBack(op.owner_id, op.operation_id);
       void roundOfSendNow({
         ownerNow: () => ownerRef.current,
         run: () => offline.replayer.replay(listed),

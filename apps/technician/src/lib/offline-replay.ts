@@ -282,8 +282,8 @@ export function createReplayer(options: ReplayerOptions): Replayer {
       if (!same() || !mayContinue()) break;
       // asked again: another tab may have sent or forgotten it meanwhile, and a device that cannot be
       // read does not say that it is still wanted (it stays kept for the next round)
-      // a tap of the person settles a finding that the device never confirmed, and takes back a wish to
-      // forget it; the app's own round leaves such a one alone
+      // a tap of the person settles a finding that the device never confirmed. One they asked to forget
+      // stays out of every round: the tap itself took an earlier wish back, so this one came after it
       if (only !== undefined) queue.confirm(ownerId, id);
       const allowed = only === undefined ? mayGoByItself : maySend;
       if (!allowed(queue.standing(ownerId, id))) continue;
@@ -297,9 +297,7 @@ export function createReplayer(options: ReplayerOptions): Replayer {
       const kept: Caller = {
         call: ((name: string, input: { readonly correlationId?: string }) => {
           const stands = mayContinue() ? queue.standing(ownerId, id) : 'stale';
-          // the tap that began this round took back every earlier wish to forget it: one that is here
-          // now came during the round, and nothing more goes out
-          if (stands !== 'stale' && stands !== 'suspended' && allowed(stands)) {
+          if (stands !== 'stale' && allowed(stands)) {
             if (same()) untold.add(id);
             return (guarded.call as (o: string, i: unknown) => Promise<unknown>)(name, input);
           }

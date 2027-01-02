@@ -1198,8 +1198,10 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
     // "Check with Fixora" / "Try again": the same stored key and body, so the server returns the prior result
     check: () => {
       const stored = stillStored(store.peek(requestId, ownerRef.current), shownKey);
-      if (stored?.action === 'schedule') void run(stored);
-      else {
+      if (stored?.action === 'schedule') {
+        store.takeBack(stored.ownerId, stored.idempotencyKey);
+        void run(stored);
+      } else {
         if (shownKey !== undefined) say('elsewhere');
         show({ phase: 'loading' });
         setAttempt((n) => n + 1);

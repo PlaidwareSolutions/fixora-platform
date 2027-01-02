@@ -124,6 +124,8 @@ export interface JobIntentStore<Action extends string, Body> {
   toldMissing(ownerId: string, key: string): void;
   /** The person decided, with that said, to make a new one all the same. */
   leaveBehind(ownerId: string, key: string): void;
+  /** The person's tap to send it again: an earlier wish to forget it is over (`KeptSends.takeBack`). */
+  takeBack(ownerId: string, key: string): void;
   /** False while the device cannot say what it keeps: an empty answer then means nothing. */
   canRead(): boolean;
   /**
@@ -242,16 +244,20 @@ export function createJobIntentStore<Action extends string, Body>(
       });
       if (begun.kind === 'unreadable') return begun;
       const { send } = begun;
-      return begun.kind === 'new' ||
+      const same =
+        begun.kind === 'new' ||
         (send.workOrderId === workOrderId &&
           send.action === action &&
-          canonical(send.body) === canonical(body))
-        ? { kind: 'intent', intent: send }
-        : { kind: 'blocked' };
+          canonical(send.body) === canonical(body));
+      if (!same) return { kind: 'blocked' };
+      kept.takeBack(ownerId, send.idempotencyKey);
+      return { kind: 'intent', intent: send };
     },
     resolve(subjectId: string, idempotencyKey: string, ownerId?: string) {
-      for (const owner of owners(subjectId, idempotencyKey, ownerId))
-        kept.settle(owner, idempotencyKey);
+      // the answer counts also when another tab removed the send first
+      if (ownerId !== undefined) kept.settle(ownerId, idempotencyKey);
+      else
+        for (const owner of owners(subjectId, idempotencyKey)) kept.settle(owner, idempotencyKey);
     },
     forget(subjectId: string, idempotencyKey: string, ownerId?: string) {
       const theirs = owners(subjectId, idempotencyKey, ownerId);
@@ -264,6 +270,7 @@ export function createJobIntentStore<Action extends string, Body>(
     },
     hasAny: kept.hasAny,
     standing: kept.standing,
+    takeBack: kept.takeBack,
     unaccounted: kept.unaccounted,
     toldMissing: kept.toldMissing,
     leaveBehind: kept.leaveBehind,

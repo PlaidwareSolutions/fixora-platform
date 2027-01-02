@@ -147,3 +147,25 @@ export function storedOutcome<T extends Send, Other extends { readonly kind: str
     ? current
     : { kind: 'pending', intent: stored, initial: true };
 }
+
+/**
+ * How a send that a screen shows went, when it is not kept any more and did not end on this page;
+ * undefined when it is still kept, or ended here (the page said so itself then).
+ */
+export function endedElsewhere(
+  stores: readonly {
+    unaccounted(
+      subject: string,
+      owner: string,
+    ): readonly { readonly key: string; readonly missing: boolean }[];
+  }[],
+  subject: string,
+  owner: string,
+  key: string | undefined,
+): 'missing' | 'elsewhere' | undefined {
+  if (key === undefined) return undefined;
+  for (const store of stores)
+    for (const each of store.unaccounted(subject, owner))
+      if (each.key === key) return each.missing ? 'missing' : 'elsewhere';
+  return undefined;
+}

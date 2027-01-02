@@ -126,7 +126,9 @@ export interface OfflineQueue {
    * whether it is gone: it is still kept then, and would still be sent.
    */
   forget(operationId: string, ownerId: string): boolean;
-  /** The person wants this entry sent: a provisional one, or one they had asked to forget. */
+  /** The person's tap to send it again: an earlier wish to forget it is over (`KeptSends.takeBack`). */
+  takeBack(ownerId: string, operationId: string): void;
+  /** The person wants this entry sent: a provisional one becomes ready. */
   confirm(ownerId: string, operationId: string): void;
   /** What stands of an entry of the owner (`Standing`). */
   standing(ownerId: string, operationId: string): Standing;
@@ -323,6 +325,7 @@ export function createOfflineQueue(
       if (gone) notify();
       return gone;
     },
+    takeBack: kept.takeBack,
     confirm: kept.confirm,
     standing: kept.standing,
     unaccounted: kept.unaccounted,

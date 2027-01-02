@@ -147,6 +147,8 @@ export interface ActionIntentStore {
    * before every attempt.
    */
   standing(ownerId: OwnerId, sendKey: string): Standing;
+  /** The person's tap to send it again: an earlier wish to forget it is over (`KeptSends.takeBack`). */
+  takeBack(ownerId: OwnerId, key: string): void;
   /** False while the device cannot say what it keeps: an empty answer then means nothing. */
   canRead(): boolean;
   /**
@@ -296,10 +298,12 @@ export function createActionIntentStore(
       if (begun.kind === 'unreadable') return begun;
       if (begun.kind === 'new') dropQueuedTaps();
       const { send } = begun;
-      return begun.kind === 'new' ||
-        (send.action === action && canonical(send.payload) === canonical(payload))
-        ? { kind: 'intent', intent: send }
-        : { kind: 'blocked' };
+      const same =
+        begun.kind === 'new' ||
+        (send.action === action && canonical(send.payload) === canonical(payload));
+      if (!same) return { kind: 'blocked' };
+      kept.takeBack(ownerId, send.idempotencyKey);
+      return { kind: 'intent', intent: send };
     },
     dropQueuedTap(subjectId: string): DroppedTap | undefined {
       const queued = queuedTapOf(storage, subjectId);
@@ -311,8 +315,8 @@ export function createActionIntentStore(
     resolve(subjectId: string, ownerId: OwnerId, sentKey?: string) {
       if (!known(ownerId)) return;
       const key = sentKey ?? find(subjectId, ownerId)?.idempotencyKey;
-      if (key !== undefined && kept.withKey(key).some((f) => f.subject === subjectId))
-        kept.settle(ownerId, key);
+      // the answer counts also when another tab removed the send first
+      if (key !== undefined) kept.settle(ownerId, key);
       dropQueuedTaps();
     },
     forget(_subjectId: string, ownerId: OwnerId, sentKey: string) {
@@ -324,6 +328,9 @@ export function createActionIntentStore(
     hasAny: kept.hasAny,
     standing(ownerId: OwnerId, sendKey: string) {
       return known(ownerId) ? kept.standing(ownerId, sendKey) : 'gone';
+    },
+    takeBack(ownerId: OwnerId, key: string) {
+      if (known(ownerId)) kept.takeBack(ownerId, key);
     },
     canRead: kept.canRead,
     holds: kept.holds,

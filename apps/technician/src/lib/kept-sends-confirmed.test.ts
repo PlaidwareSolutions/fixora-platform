@@ -8,7 +8,7 @@ import { earlierTry, recordAsNew, shownAfterSave, toldEarlierTries } from './off
 import { OFFLINE_QUEUE_STORAGE_KEY, createOfflineQueue } from './offline-queue';
 import { createAppReplayGate } from './pwa/replay-gate';
 import { connectPendingHold } from './pwa/start';
-import { createPageSends } from './shown-send';
+import { createPageSends, endedElsewhere } from './shown-send';
 
 /**
  * FIX-TECH-017 section 10: nothing is sent by the app itself, and nothing is told as done, unless the
@@ -324,6 +324,26 @@ describe('an earlier try of the same words, asked about by every Save in both pl
     expect(asked(one)).toEqual({ kind: 'none' });
   });
 
+  it('answered on this page after another tab had removed it: nothing is asked about it', () => {
+    const storage = testDevice();
+    const one = page(storage);
+    const key = sendOnline(one);
+    page(storage.tab()).online.resolve(REQUEST, key, A);
+    expect(asked(one)).toEqual({ kind: 'not_here', sameWords: true });
+    one.online.resolve(REQUEST, key, A);
+    expect(asked(one)).toEqual({ kind: 'none' });
+  });
+
+  it('a screen loaded for another person: nothing of this one stays in the page’s memory', () => {
+    const storage = testDevice();
+    const one = page(storage);
+    const key = sendOnline(one);
+    page(storage.tab()).online.resolve(REQUEST, key, A);
+    expect(one.online.unaccounted(REQUEST, A)).toHaveLength(1);
+    one.online.get(REQUEST, 'somebody-else');
+    expect(one.online.unaccounted(REQUEST, A)).toEqual([]);
+  });
+
   it('is for that person and that job only', () => {
     const storage = testDevice();
     const one = page(storage);
@@ -351,48 +371,99 @@ describe('"Forget it" that the device did not confirm', () => {
     storage.state.refusesWrites = false;
     await one.replayer.replay();
     expect([one.sent, one.queue.standing(A, key)]).toEqual([[], 'suspended']);
-    await one.replayer.replay([key]);
+    await sendNow(one, key);
     expect(new Set(one.sent)).toEqual(new Set([key]));
     expect(one.queue.standing(A, key)).toBe('stored');
   });
 
-  it('pressed while "Send now" is under way: no further try goes out', async () => {
+  /** The device refuses one removal: the wish is known to this page only. */
+  const refusedForgetOf = (storage: TestDevice, forget: () => boolean): void => {
+    storage.state.refusesRemovals = true;
+    expect(forget()).toBe(false);
+    storage.state.refusesRemovals = false;
+  };
+  const sendNow = (at: Page, key: string) => {
+    at.queue.takeBack(A, key);
+    return at.replayer.replay([key]);
+  };
+
+  it('pressed after "Send now", while the person is read: nothing goes out; a new tap sends it', async () => {
+    const storage = testDevice();
+    const one = page(storage);
+    const key = keep(one);
+    one.during.owner = () => {
+      refusedForgetOf(storage, () => one.queue.forget(key, A));
+      one.during.owner = undefined;
+    };
+    await sendNow(one, key);
+    expect([one.sent, one.queue.standing(A, key)]).toEqual([[], 'suspended']);
+    await sendNow(one, key);
+    expect(new Set(one.sent)).toEqual(new Set([key]));
+  });
+
+  it('pressed between two tries of "Send now": no further try goes out', async () => {
     const storage = testDevice();
     const one = page(storage);
     const key = keep(one);
     one.during.send = () => {
-      storage.state.refusesRemovals = true;
-      expect(one.queue.forget(key, A)).toBe(false);
+      refusedForgetOf(storage, () => one.queue.forget(key, A));
       one.during.send = undefined;
       return undefined;
     };
-    await one.replayer.replay([key]);
+    await sendNow(one, key);
     expect(one.sent).toEqual([key]);
     expect(one.queue.standing(A, key)).toBe('suspended');
     expect(one.replayer.lastTry(key)).toEqual({ kind: 'unconfirmed' });
   });
 
-  it('pressed on another screen while a send online is under way: no further try goes out, and that it is kept is said', () => {
+  it('pressed while an earlier finding of the same round goes out: this one stays', async () => {
+    const storage = testDevice();
+    const one = page(storage);
+    const first = keep(one);
+    const made = one.queue.enqueue({ ...finding('Another job.'), subjectId: WORK_ORDER });
+    if (made.kind !== 'queued') throw new Error('expected queued');
+    const second = made.operation.operation_id;
+    one.during.send = () => {
+      if (one.queue.standing(A, second) !== 'suspended')
+        refusedForgetOf(storage, () => one.queue.forget(second, A));
+      return { ok: true, status: 201, data: {} } as never;
+    };
+    await one.replayer.replay([first, second]);
+    expect(one.sent).toEqual([first]);
+    await sendNow(one, second);
+    expect(one.sent).toEqual([first, second]);
+  });
+
+  it('pressed on another screen while a send online is under way: no further try, and that it is kept is said', () => {
     const storage = testDevice();
     const one = page(storage);
     const begun = one.online.begin(REQUEST, A, WORK_ORDER, 'record', finding().payload);
     if (begun.kind !== 'intent') throw new Error('expected an intent');
     const key = begun.intent.idempotencyKey;
     const told: string[] = [];
-    const tap = () =>
-      keptSend(
-        () => one.online.standing(A, key),
-        (why) => told.push(why),
-      );
-    const first = tap();
-    expect(first.still()).toBe(true);
-    storage.state.refusesRemovals = true;
-    expect(one.online.forget(REQUEST, key, A)).toBe(false);
-    expect(first.still()).toBe(false);
-    first.gone(true);
+    const tap = keptSend(
+      () => one.online.standing(A, key),
+      (why) => told.push(why),
+    );
+    expect(tap.still()).toBe(true);
+    refusedForgetOf(storage, () => one.online.forget(REQUEST, key, A));
+    expect(tap.still()).toBe(false);
+    tap.gone(true);
     expect(told).toEqual(['kept']);
-    // a tap after that is the person's newer wish
-    expect(tap().still()).toBe(true);
+    one.online.takeBack(A, key);
+    expect(tap.still()).toBe(true);
+  });
+
+  it('that worked and could not be checked is not told as ended in another tab', () => {
+    const storage = testDevice();
+    const one = page(storage);
+    const key = keep(one);
+    storage.state.afterWrite = () => {
+      storage.state.unreadable = true;
+    };
+    expect(one.queue.forget(key, A)).toBe(false);
+    storage.state.unreadable = false;
+    expect(endedElsewhere([one.online, one.queue], REQUEST, A, key)).toBe('missing');
   });
 
   it('a page opened afterwards does not know of it, and its round sends the finding (the plan, 10.6)', async () => {
@@ -406,7 +477,7 @@ describe('"Forget it" that the device did not confirm', () => {
   it('ends when another tab forgets it: nothing is shown as kept any more', () => {
     const { storage, one, key } = refused();
     expect(page(storage.tab()).queue.forget(key, A)).toBe(true);
-    expect([keys(one), one.queue.standing(A, key)]).toEqual([[], 'gone']);
+    expect([keys(one), one.queue.standing(A, key)]).toEqual([[], 'missing']);
   });
 });
 

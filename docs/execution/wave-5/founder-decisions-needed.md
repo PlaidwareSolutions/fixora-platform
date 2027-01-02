@@ -678,6 +678,10 @@ Not a founder decision. A sign-out removes everything of the person from the dev
 
 Not a founder decision. **Now:** the app begins nothing new while storage can be written and not read, holds a waiting update, looks again every 15 seconds and says that it cannot read the storage. When storage is refused for reading and writing, a new page works from its own memory and may make a second entry for the same work; both are shown once the storage answers. **Remedy:** decide how long a page waits for its storage before it works from memory, and whether the update may then go ahead; owner: the lead.
 
+### G-TECH-017-5 The same task or part saved again after another tab had the answer (lead item, engineering; raised by the FIX-TECH-017 plan, section 10.6)
+
+Not a founder decision. **Now:** a finding with the same words as an earlier try is recorded again only when the person says so. For tasks and parts the page says that the earlier one was answered or forgotten in another tab, and a new Save with the same words adds another record. **Remedy:** ask the same question for tasks and parts; owner: the lead.
+
 **Known limit, accepted 2027-01-01 (recommended option taken under the part-owner's standing instruction):** a tab that still runs the technician app from before this change does not know what was forgotten in a newer tab, and may show and send it. This ends once no device holds the older build.
 
 ## 4. Ambiguities in the sources the founder may wish to clarify

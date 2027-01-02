@@ -1648,6 +1648,7 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
           ? undefined
           : stillStored(store.peek(appointment.id, ownerRef.current), shownKey);
       if (appointment !== undefined && stored !== undefined && isAppointmentAction(stored.action)) {
+        store.takeBack(stored.ownerId, stored.idempotencyKey);
         void run(appointment, stored.action, stored);
       } else {
         if (appointment !== undefined && shownKey !== undefined && stored === undefined)

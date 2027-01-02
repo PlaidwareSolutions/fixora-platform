@@ -880,6 +880,8 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
         return;
       }
       checkingRef.current = true;
+      // at the tap: a "Forget it" that comes while the offer is read again still counts
+      store.takeBack(stored.ownerId, stored.idempotencyKey);
       void (async () => {
         const again = await loadOffer(api, offer.id, createCorrelation().correlationId);
         // G-CMD-RETRY-PERSON-1: the person may have changed during the read: nothing more is done

@@ -46,6 +46,10 @@ const STEPS = [
   'online 1',
   'online 2',
   'check 1',
+  // and "Forget it" on that page, refused by the device, while the person is read or between two tries
+  'tap, forget at the read 1',
+  'tap, forget at the try 1',
+  'check, forget at the try 1',
   'check 2',
   'anew 1',
   'anew 2',
@@ -129,8 +133,10 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
   const toldKept = new Set<string>();
   const toldNotKept = new Set<string>();
   const forgotten = new Set<string>();
-  /** The person asked, whatever the page could say of it. */
+  /** "Forget it" was confirmed by the page: the words are the person's to decide on again. */
   const askedToForget = new Set<string>();
+  /** The same, also when the page could not confirm it: it may be gone. */
+  const pressedForget = new Set<string>();
   /** The pages where "Forget it" was confirmed, by key. */
   const forgottenOn = new Map<string, Set<number>>();
   const answered = new Set<string>();
@@ -183,6 +189,8 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
               const other = pages[mine === 0 ? 1 : 0];
               for (const intent of other.sent.list(A)) {
                 const text = (intent.body as FindingBody).description;
+                wanted(other, intent.idempotencyKey);
+                other.sent.takeBack(A, intent.idempotencyKey);
                 request(intent.idempotencyKey, text, other, true, true);
                 record(intent.idempotencyKey, text);
                 answered.add(intent.idempotencyKey);
@@ -229,6 +237,8 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
     readonly queue: ReturnType<typeof createOfflineQueue>;
     /** What was sent online and has no answer. */
     readonly sent: ReturnType<typeof createFindingIntentStore>;
+    /** When this page's own "Forget it" comes while its send is under way. */
+    during: 'read' | 'try' | undefined;
     /** The words the page offers "Record it as a new finding" for. */
     tried: string | undefined;
     /** Whether its last Save was online: the next "Record it as a new finding" is too. */
@@ -263,11 +273,8 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
       say('sent by the app although the person was told that it was not kept');
     // what the person sends with a tap while online does not go through the update gate
     if (from.build.stale && !online) say('a request from a replaced build');
-    if (from.held.has(key) && !byTap) say('sent by the page that was asked to forget it');
-    if (byTap) {
-      tapped.add(key);
-      from.held.delete(key);
-    }
+    if (from.held.has(key)) say('sent by the page that was asked to forget it');
+    if (byTap) tapped.add(key);
   };
 
   const open = (n: 0 | 1): Page => {
@@ -289,9 +296,11 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
             input: { idempotencyKey: string; body: { description: string } },
           ) => {
             if (build.stale) say('a request from a replaced build');
+            if (name === 'getOrganizationMemberships') forgetNow(page, 'read');
             if (name === 'getOrganizationMemberships')
               return Promise.resolve({ ok: true, status: 200, data: { user_id: A } });
             request(input.idempotencyKey, input.body.description, page, tap.on);
+            forgetNow(page, 'try');
             const answer = answers.shift() ?? 'none';
             if (answer !== 'expired') record(input.idempotencyKey, input.body.description);
             if (answer === 'saved') {
@@ -334,6 +343,7 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
       kept,
       queue,
       sent,
+      during: undefined,
       tried: undefined,
       online: false,
       replayer,
@@ -359,9 +369,12 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
   const sendOnline = (page: Page, intent: FindingIntent): void => {
     const key = intent.idempotencyKey;
     const text = (intent.body as FindingBody).description;
+    wanted(page, key);
+    page.sent.takeBack(A, key);
     for (let tries = 0; tries < 2; tries += 1) {
       if (closed(page) || !maySend(page.sent.standing(A, key)) || closed(page)) return;
       request(key, text, page, true, true);
+      forgetNow(page, 'try');
       const answer = answers.shift() ?? 'none';
       if (answer !== 'expired') record(key, text);
       if (answer === 'new build') page.build.stale = true;
@@ -412,7 +425,7 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
       const key = shown.operation.operation_id;
       const somewhere = holds(key) || page.queue.standing(A, key) === 'memory' || answered.has(key);
       // signed out, or ended by the other page, in this very moment
-      const ended = closed(page) || askedToForget.has(key);
+      const ended = closed(page) || pressedForget.has(key);
       if (words.get(key) !== text) say('the form was emptied for other words');
       if (!somewhere && !ended) say('the words left the form, and nothing holds them');
       page.draft = undefined;
@@ -450,7 +463,7 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
     const online = shown === undefined ? page.sent.peek(REQUEST, A) : undefined;
     const key = shown?.operation_id ?? online?.idempotencyKey;
     if (key === undefined) return;
-    askedToForget.add(key);
+    pressedForget.add(key);
     const done =
       shown === undefined ? page.sent.forget(REQUEST, key, A) : page.queue.forget(key, A);
     if (!done) {
@@ -461,9 +474,26 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
     if (earlierKeys.has(key) && !truth.has(MARK + key) && !truth.has(ENDED + key))
       say('said to be forgotten, and the earlier build can bring it back');
     forgotten.add(key);
+    askedToForget.add(key);
     forgottenOn.set(key, (forgottenOn.get(key) ?? new Set<number>()).add(n));
     // the words go back into an empty form
     page.draft ??= words.get(key);
+  }
+
+  /** A tap to send it: an earlier wish to forget it is over. */
+  function wanted(page: Page, key: string): void {
+    page.held.delete(key);
+  }
+
+  /** The person presses "Forget it" while the page's own send is under way, and the device refuses it. */
+  function forgetNow(page: Page, when: 'read' | 'try'): void {
+    if (page.during !== when || !page.open) return;
+    page.during = undefined;
+    const before = [outage, acting] as const;
+    outage = 'writes';
+    acting = true;
+    forget(page.n);
+    [outage, acting] = before;
   }
 
   function signOut(): void {
@@ -535,6 +565,7 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
       continue;
     }
     if (!page.open) continue;
+    if (step.includes('forget at')) page.during = step.includes('read') ? 'read' : 'try';
     if (step.startsWith('save')) save(page);
     else if (step.startsWith('online')) save(page, true);
     else if (step.startsWith('anew')) saveAsNew(page);
@@ -546,6 +577,8 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
     else {
       const [shown] = page.queue.list(A);
       if (shown === undefined) continue;
+      wanted(page, shown.operation_id);
+      page.queue.takeBack(A, shown.operation_id);
       page.tap.on = true;
       await page.replayer.replay([shown.operation_id]);
       page.tap.on = false;
@@ -558,7 +591,7 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
   const last = open(0);
   const kept = last.queue.list(A).map((op) => op.operation_id);
   for (const key of toldKept) {
-    if (kept.includes(key) || askedToForget.has(key) || answered.has(key) || signedOut.has(key))
+    if (kept.includes(key) || pressedForget.has(key) || answered.has(key) || signedOut.has(key))
       continue;
     // one that only a page held is lost with that page, and that page had said so
     const only = onPageOnly.get(key);

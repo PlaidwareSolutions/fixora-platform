@@ -2,7 +2,15 @@
 
 import { type ClientState, classifyFailure, createCorrelation } from '@fixora/api-client';
 import Link from 'next/link';
-import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  type Ref,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 
 import { useMountBinding, useServices } from '../lib/app-context';
 import { isRequestId } from '../lib/brief';
@@ -60,7 +68,7 @@ import { isExpiredAnswer } from '../lib/use-load';
 import { type Confirming, confirmedBody, reviewDraft, stillNamed } from '../lib/confirm-state';
 import { NotForRelease, PriceFields, PriceLines, VersionPrice } from './price-fields';
 import { keptSend, refusedForget } from '../lib/kept-sends';
-import { stillStored, storedOutcome } from '../lib/shown-send';
+import { endedElsewhere, stillStored, storedOutcome } from '../lib/shown-send';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { StateView } from './state-view';
@@ -1174,6 +1182,12 @@ export function ScopeChangeScreen({ requestId }: { readonly requestId: string })
   const ownerRef = useRef<string | undefined>(undefined);
   const focusRef = useRef<HTMLElement>(null);
   const { node: sendNotice, say, clear: clearNotice } = useSendNotice();
+  /** The send the page shows: its buttons mean that one, never another stored since. */
+  const shownKey = outcome?.kind === 'pending' ? outcome.intent.idempotencyKey : undefined;
+  const shownKeyRef = useRef(shownKey);
+  useLayoutEffect(() => {
+    shownKeyRef.current = shownKey;
+  }, [shownKey]);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const choiceRef = useRef<HTMLInputElement>(null);
   const route = '/jobs/[requestId]/scope-change';
@@ -1426,6 +1440,11 @@ export function ScopeChangeScreen({ requestId }: { readonly requestId: string })
       ownerRef.current = owner;
       // a stored send is shown first (never resent by itself); read the store NOW and only the owner's
       const still = store.get(requestId, owner);
+      // the send on the page ended in another tab: it does not go without a sentence
+      const ended = sendingRef.current
+        ? undefined
+        : endedElsewhere([store], requestId, owner, shownKeyRef.current);
+      if (ended !== undefined) say(ended);
       if (!sendingRef.current) setOutcome((current) => storedOutcome(current, still));
       if (found.data.kind === 'absent') {
         apply({ phase: 'absent' });
@@ -1448,7 +1467,7 @@ export function ScopeChangeScreen({ requestId }: { readonly requestId: string })
       }
       apply(screenOf(read.data));
     })();
-  }, [api, session, reporter, requestId, attempt, store, valid, gate, applyRead]);
+  }, [api, session, reporter, requestId, attempt, store, valid, gate, applyRead, say]);
 
   // D-6 (OD-W5-07 option A): while a change waits and nothing is being sent, read the two scope
   // reads again on the interval (two calls a tick), through the same latest-read gate
@@ -1544,9 +1563,6 @@ export function ScopeChangeScreen({ requestId }: { readonly requestId: string })
     void run(begun.intent);
   };
 
-  /** The send the page shows: its buttons mean that one, never another stored since. */
-  const shownKey = outcome?.kind === 'pending' ? outcome.intent.idempotencyKey : undefined;
-
   const handlers: ChangeHandlers = {
     edit: (next) => {
       setDraft(next);
@@ -1638,8 +1654,10 @@ export function ScopeChangeScreen({ requestId }: { readonly requestId: string })
     // "Check with Fixora" / "Try again": the same stored key and body, so the server returns the prior result
     check: () => {
       const mine = stillStored(held(), shownKey);
-      if (mine !== undefined) void run(mine);
-      else showStored();
+      if (mine !== undefined) {
+        store.takeBack(mine.ownerId, mine.idempotencyKey);
+        void run(mine);
+      } else showStored();
     },
     // the person may drop their own stored send; it undoes nothing on the server
     forget: () => {

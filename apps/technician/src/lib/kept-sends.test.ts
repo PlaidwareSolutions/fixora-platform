@@ -204,7 +204,7 @@ describe('the device cannot be read for a moment', () => {
     expect(storage.text()).not.toContain(key);
   });
 
-  it('row 5: removed, and the device cannot say so: kept until it can, then gone', () => {
+  it('row 5: removed, and the device cannot say so: kept until it can, then not there', () => {
     const storage = testDevice();
     const store = open(storage);
     const { idempotencyKey: key } = begin(store);
@@ -214,7 +214,7 @@ describe('the device cannot be read for a moment', () => {
     expect(store.forget(REQUEST, key, A)).toBe(false);
     expect(store.standing(A, key)).toBe('unsure');
     storage.state.unreadable = false;
-    expect([store.peek(REQUEST, A), store.standing(A, key)]).toEqual([undefined, 'gone']);
+    expect([store.peek(REQUEST, A), store.standing(A, key)]).toEqual([undefined, 'missing']);
   });
 
   it('row 6: a name that goes while the names are counted hides no other one', () => {

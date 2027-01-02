@@ -2071,7 +2071,7 @@ describe('G-CMD-RETRY-PERSON-1: every send is bound to the person of its mounted
     // the question is the first thing of the attempt; between it and the guarded call stands only the
     // note that a request goes out, so nothing there can wait or send
     expect(run).toMatch(
-      /const kept: Caller = \{\s*call: \(\(name: string, input: \{ readonly correlationId\?: string \}\) => \{\s*const stands = mayContinue\(\) \? queue\.standing\(ownerId, id\) : 'stale';\s*if \(stands !== 'stale' && stands !== 'suspended' && allowed\(stands\)\) \{\s*if \(same\(\)\) untold\.add\(id\);\s*return \(guarded\.call as \(o: string, i: unknown\) => Promise<unknown>\)\(name, input\);\s*\}\s*sent\.stopped = stands;\s*return Promise\.resolve\(\{\s*ok: false,/,
+      /const kept: Caller = \{\s*call: \(\(name: string, input: \{ readonly correlationId\?: string \}\) => \{\s*const stands = mayContinue\(\) \? queue\.standing\(ownerId, id\) : 'stale';\s*if \(stands !== 'stale' && allowed\(stands\)\) \{\s*if \(same\(\)\) untold\.add\(id\);\s*return \(guarded\.call as \(o: string, i: unknown\) => Promise<unknown>\)\(name, input\);\s*\}\s*sent\.stopped = stands;\s*return Promise\.resolve\(\{\s*ok: false,/,
     );
     // the build is asked for every request, the read of the person included
     expect(run).toMatch(

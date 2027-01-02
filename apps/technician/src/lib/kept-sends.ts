@@ -79,9 +79,12 @@ export type Standing =
 /** Whether the app may send it by itself. */
 export const mayGoByItself = (standing: Standing): boolean =>
   standing === 'stored' || standing === 'memory';
-/** Whether a tap of the person on this send may send it. */
+/**
+ * Whether a tap of the person on this send may send it. A `suspended` one goes on no path: a tap takes the
+ * wish to forget it back first (`takeBack`, at the tap itself), so a wish that comes later still counts.
+ */
 export const maySend = (standing: Standing): boolean =>
-  mayGoByItself(standing) || standing === 'provisional' || standing === 'suspended';
+  mayGoByItself(standing) || standing === 'provisional';
 
 /** What is kept for one subject of an owner; `unreadable`: nothing is known, and it cannot be asked. */
 export type Held<T> =
@@ -134,9 +137,11 @@ export interface KeptSends<T> {
     make: () => T,
   ) => Begun<T> | Exclude<Held<T>, { kind: 'none' }>;
   /**
-   * The person wants this one sent: a provisional send becomes ready, if the device takes that, and an
-   * earlier wish to forget it is taken back.
+   * The person wants this one sent after all: an earlier wish to forget it is over. Only for the tap
+   * itself, before anything is waited for.
    */
+  readonly takeBack: (owner: string, key: string) => void;
+  /** The person wants this one sent: a provisional send becomes ready, if the device takes that. */
   readonly confirm: (owner: string, key: string) => void;
   readonly standing: (owner: string, key: string) => Standing;
   /** The server answered it: never sent or shown again by this page, whatever the device allows. */
@@ -456,8 +461,12 @@ export function createKeptSends<T>(
     if (snapshot === undefined) return undefined;
     for (const [id, copy] of copies)
       if (copy.stored && !snapshot.sends.has(id)) drop(id, copy.send);
-    // forgotten after all, or answered: in another tab, or by a removal that could not be checked
-    for (const id of suspended) if (!snapshot.sends.has(id)) suspended.delete(id);
+    // gone after all: another tab ended it, or this page's own "Forget it" worked and could not be checked
+    for (const id of suspended)
+      if (!snapshot.sends.has(id)) {
+        if (!settled.has(id)) missing.add(id);
+        suspended.delete(id);
+      }
     for (const [id, send] of snapshot.sends) {
       // answered, and the device refused the removal then: asked again
       if (settled.has(id)) {
@@ -631,10 +640,11 @@ export function createKeptSends<T>(
         ? { kind: 'unreadable' as const, full: true as const }
         : { kind: 'unreadable' as const };
     },
+    takeBack(owner: string, key: string) {
+      suspended.delete(idOf(owner, key));
+    },
     confirm(owner: string, key: string) {
-      const id = idOf(owner, key);
-      if (standing(owner, key) === 'suspended') suspended.delete(id);
-      if (standing(owner, key) === 'provisional') makeReady(id);
+      if (standing(owner, key) === 'provisional') makeReady(idOf(owner, key));
     },
     standing,
     settle(owner: string, key: string) {
@@ -668,6 +678,7 @@ export function createKeptSends<T>(
       // one that was gone before the tap ended elsewhere: what Fixora has of it is still not known
       if (stands !== 'gone' && stands !== 'missing') {
         withheld.delete(id);
+        missing.delete(id);
         unaccounted.delete(id);
       }
       return true;
@@ -697,7 +708,10 @@ export function createKeptSends<T>(
         }
         sweep(snapshot);
       }
-      for (const [id, copy] of copies) if (kind.about(copy.send).owner !== owner) copies.delete(id);
+      // nothing of another person stays in this page's memory either
+      const theirs = (id: string): boolean => !id.startsWith(idOf(owner, ''));
+      for (const ids of [copies, withheld, unaccounted, missing])
+        for (const id of [...ids.keys()]) if (theirs(id)) ids.delete(id);
     },
     tidy() {
       try {
@@ -810,14 +824,10 @@ export function keptSend(
   standing: () => Standing,
   stopped: (why: 'elsewhere' | 'missing' | 'kept' | 'unchecked' | 'unconfirmed') => void,
 ): { readonly still: () => boolean; readonly gone: (tried: boolean) => void } {
-  let last: Standing | undefined;
+  let last: Standing = 'stored';
   return {
     still: () => {
-      const before = last;
       last = standing();
-      // a wish to forget it that came after the tap (from another screen of the page) stops the next try;
-      // one from before the tap does not, because the person wants it sent now
-      if (last === 'suspended' && before !== undefined && before !== 'suspended') return false;
       return maySend(last);
     },
     gone: (tried) => {

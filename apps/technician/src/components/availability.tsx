@@ -707,8 +707,10 @@ export function AvailabilityEditor({
     check: () => {
       const shownKey = editor.phase === 'unconfirmed' ? editor.sendKey : undefined;
       const stored = stillStored(store.peek(technicianId, ownerId), shownKey);
-      if (stored?.action === 'availability') void run(stored);
-      else {
+      if (stored?.action === 'availability') {
+        store.takeBack(stored.ownerId, stored.idempotencyKey);
+        void run(stored);
+      } else {
         if (shownKey !== undefined) {
           // what was typed is back in the editor after the re-read. Never the texts of the draft: they
           // may have been typed in another zone, and nobody saw the form since

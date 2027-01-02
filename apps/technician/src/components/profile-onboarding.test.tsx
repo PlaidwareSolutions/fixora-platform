@@ -42,6 +42,7 @@ const offline = {
     remove: () => undefined,
     forget: () => true,
     confirm: () => undefined,
+    takeBack: () => undefined,
     hasAny: () => false,
     hasReadable: () => false,
     readsNow: () => true,

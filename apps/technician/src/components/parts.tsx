@@ -2,7 +2,15 @@
 
 import { type ClientState, classifyFailure, createCorrelation } from '@fixora/api-client';
 import Link from 'next/link';
-import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  type Ref,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 
 import { useMountBinding, useServices } from '../lib/app-context';
 import { isRequestId } from '../lib/brief';
@@ -53,7 +61,7 @@ import { type TextProblem, textProblem } from '../lib/text-bound';
 import { whenHere } from '../lib/time';
 import { isExpiredAnswer } from '../lib/use-load';
 import { keptSend, refusedForget } from '../lib/kept-sends';
-import { stillStored, storedOutcome } from '../lib/shown-send';
+import { endedElsewhere, stillStored, storedOutcome } from '../lib/shown-send';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { LabelPhoto } from './label-photo/label-photo';
@@ -1198,6 +1206,12 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
   const ownerRef = useRef<string | undefined>(undefined);
   const focusRef = useRef<HTMLElement>(null);
   const { node: sendNotice, say, clear: clearNotice } = useSendNotice();
+  /** The send the page shows: its buttons mean that one, never another stored since. */
+  const shownKey = outcome?.kind === 'pending' ? outcome.intent.idempotencyKey : undefined;
+  const shownKeyRef = useRef(shownKey);
+  useLayoutEffect(() => {
+    shownKeyRef.current = shownKey;
+  }, [shownKey]);
   const inputRef = useRef<HTMLTextAreaElement & HTMLInputElement>(null);
   const route = '/jobs/[requestId]/parts';
   // FIX-TECH-019 Part 2: the screen's one holdsUnsent signal
@@ -1402,6 +1416,11 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
       ownerRef.current = owner;
       // a stored send is shown first (never resent by itself)
       const still = store.get(requestId, owner);
+      // the send on the page ended in another tab: it does not go without a sentence
+      const ended = sendingRef.current
+        ? undefined
+        : endedElsewhere([store], requestId, owner, shownKeyRef.current);
+      if (ended !== undefined) say(ended);
       if (!sendingRef.current) setOutcome((current) => storedOutcome(current, still));
       if (found.data.kind === 'absent') {
         viewRef.current = undefined;
@@ -1466,7 +1485,7 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
       reporter.report({ kind: 'funnel', name: 'parts_viewed', route });
       apply({ phase: 'ready', view, equipment });
     })();
-  }, [api, session, reporter, requestId, attempt, store, valid, gate]);
+  }, [api, session, reporter, requestId, attempt, store, valid, gate, say]);
 
   // the controls that had focus are gone once a result replaces them: focus moves to the result
   const focusKey = takesFocus(outcome)
@@ -1475,9 +1494,6 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
   useEffect(() => {
     if (focusKey !== '') focusRef.current?.focus();
   }, [focusKey]);
-
-  /** The send the page shows: its buttons mean that one, never another stored since. */
-  const shownKey = outcome?.kind === 'pending' ? outcome.intent.idempotencyKey : undefined;
 
   const handlers: PartsHandlers = {
     edit: (next) => {
@@ -1549,8 +1565,10 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
     // "Check with Fixora" / "Try again": the same stored key and body, so the server returns the prior result
     check: () => {
       const mine = stillStored(held(), shownKey);
-      if (mine !== undefined) void run(mine);
-      else showStored();
+      if (mine !== undefined) {
+        store.takeBack(mine.ownerId, mine.idempotencyKey);
+        void run(mine);
+      } else showStored();
     },
     // the person may drop their own stored send; it undoes nothing on the server
     forget: () => {
