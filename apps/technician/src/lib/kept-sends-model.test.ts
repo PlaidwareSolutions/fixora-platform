@@ -153,12 +153,15 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
 
   let calls = 0;
   let outage: Fault | undefined;
+  /** The device refuses the "Forget it" that comes during a send. */
+  let refusing = false;
   let acting = false; // what happens inside a fault has none of its own
   const earlier = { list: null as string | null };
   let faultSeen = false;
 
   const watched = (device: TestDevice, mine: 0 | 1): TestDevice => {
     const before = (grows: boolean, writes: boolean): void => {
+      if (refusing && writes) throw new Error('QuotaExceededError');
       if (acting) return;
       calls += 1;
       const { fault } = plan;
@@ -489,11 +492,12 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
   function forgetNow(page: Page, when: 'read' | 'try'): void {
     if (page.during !== when || !page.open) return;
     page.during = undefined;
-    const before = [outage, acting] as const;
-    outage = 'writes';
+    const before = acting;
+    refusing = true;
     acting = true;
     forget(page.n);
-    [outage, acting] = before;
+    refusing = false;
+    acting = before;
   }
 
   function signOut(): void {
