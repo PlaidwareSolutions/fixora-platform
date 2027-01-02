@@ -39,6 +39,11 @@ export interface StoreMemory<T> {
   readonly withheld: Map<string, T>;
   /** Withheld, or taken by the device, and not there at a later read: nobody here knows why. */
   readonly missing: Set<string>;
+  /**
+   * Every send this page knew of that is not on the device now and was neither answered nor forgotten on
+   * this page: Fixora may have it. `KeptSends.unaccounted` asks for them before a new one is made.
+   */
+  readonly unaccounted: Map<string, T>;
   /** The person asked to forget it, and the device did not confirm that: this page sends it with a tap only. */
   readonly suspended: Set<string>;
   /** Seen in the earlier builds' record: one of their tabs may write it back. */
@@ -62,6 +67,7 @@ export function createPageSends(): PageSends {
         settled: new Set<string>(),
         withheld: new Map(),
         missing: new Set<string>(),
+        unaccounted: new Map(),
         suspended: new Set<string>(),
         fromRecord: new Set<string>(),
       };

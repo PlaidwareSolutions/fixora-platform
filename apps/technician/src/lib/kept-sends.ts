@@ -96,6 +96,16 @@ export type Held<T> =
   /** `full`: it can be read, and it refused to finish keeping a new one; nothing of that one is left. */
   | { readonly kind: 'unreadable'; readonly full?: true };
 
+/** An earlier send that this page cannot account for (`KeptSends.unaccounted`). */
+export interface Unaccounted<T> {
+  readonly send: T;
+  readonly key: string;
+  /** Nobody here knows whether it was ever kept; otherwise it was answered or forgotten in another tab. */
+  readonly missing: boolean;
+  /** Its keeping was not confirmed when it was made, and that it is not there was not told yet. */
+  readonly untold: boolean;
+}
+
 /** `sure: false`: taken by the device, which did not show it again; `standing` says what it knows. */
 export interface Begun<T> {
   readonly kind: 'new';
@@ -112,6 +122,17 @@ export interface KeptSends<T> {
   readonly hasAny: () => boolean;
   /** Whether the device can say now what it keeps (true too when it never allows storage at all). */
   readonly canRead: () => boolean;
+  /** Whether the device answers a read right now; a page without any storage has nothing to ask. */
+  readonly readsNow: () => boolean;
+  /**
+   * The owner's earlier sends for a subject that are not kept any more and that this page saw neither
+   * the answer of nor an end by the person here. Fixora may have any of them. Changes nothing.
+   */
+  readonly unaccounted: (subject: string, owner: string) => readonly Unaccounted<T>[];
+  /** The page said that this one is not there. */
+  readonly toldMissing: (owner: string, key: string) => void;
+  /** The person decided, with that said, to make a new one all the same. */
+  readonly leaveBehind: (owner: string, key: string) => void;
   /** Keeps a new send, unless one is kept for the subject or the device cannot say whether one is. */
   readonly begin: (
     subject: string,
@@ -241,7 +262,9 @@ export function createKeptSends<T>(
   const now = options.now ?? (() => Date.now());
   const shown = options.sends ?? new Set<string>();
   const page = options.kept ?? createPageSends();
-  const { copies, settled, withheld, missing, suspended, fromRecord } = page.of<T>(kind.storageKey);
+  const { copies, settled, withheld, missing, unaccounted, suspended, fromRecord } = page.of<T>(
+    kind.storageKey,
+  );
   const entries = entriesOf(kind.storageKey);
   const readies = readiesOf(kind.storageKey);
   const marks = marksOf(kind.storageKey);
@@ -431,10 +454,14 @@ export function createKeptSends<T>(
    */
   const look = (owner?: string): Snapshot<T> | undefined => {
     const snapshot = read();
-    for (const [id, copy] of copies) if (!fresh(copy.send)) copies.delete(id);
+    const drop = (id: string, send: T): void => {
+      copies.delete(id);
+      if (!settled.has(id)) unaccounted.set(id, send);
+    };
+    for (const [id, copy] of copies) if (!fresh(copy.send)) drop(id, copy.send);
     if (snapshot === undefined) return undefined;
     for (const [id, copy] of copies)
-      if (copy.stored && !snapshot.sends.has(id)) copies.delete(id);
+      if (copy.stored && !snapshot.sends.has(id)) drop(id, copy.send);
     // forgotten after all, or answered: in another tab, or by a removal that could not be checked
     for (const id of suspended) if (!snapshot.sends.has(id)) suspended.delete(id);
     for (const [id, send] of snapshot.sends) {
@@ -449,6 +476,7 @@ export function createKeptSends<T>(
         snapshot.ready.has(id) ||
         (told && kind.byItself === true && makeReady(id) && read()?.ready.has(id) === true);
       copies.set(id, { send, stored: true, ready, told });
+      unaccounted.delete(id);
     }
     if (owner !== undefined) {
       for (const [id, copy] of copies)
@@ -517,6 +545,7 @@ export function createKeptSends<T>(
       .filter((facts) => facts.key === key);
   };
   const canRead = (): boolean => look() !== undefined || neverAllowed();
+  const readsNow = (): boolean => storage === undefined || look() !== undefined;
 
   return Object.freeze({
     held,
@@ -529,6 +558,25 @@ export function createKeptSends<T>(
       return copies.size > 0;
     },
     canRead,
+    readsNow,
+    unaccounted(subject: string, owner: string) {
+      look(owner);
+      return [...unaccounted].flatMap(([id, send]) => {
+        const facts = kind.about(send);
+        if (facts.subject !== subject || facts.owner !== owner) return [];
+        const untold = withheld.has(id);
+        const aged = !fresh(send);
+        return [{ send, key: facts.key, missing: untold || missing.has(id) || aged, untold }];
+      });
+    },
+    toldMissing(owner: string, key: string) {
+      const id = idOf(owner, key);
+      if (unaccounted.has(id) && withheld.delete(id)) missing.add(id);
+    },
+    leaveBehind(owner: string, key: string) {
+      const id = idOf(owner, key);
+      if (unaccounted.delete(id)) withheld.delete(id);
+    },
     begin(subject: string, owner: string, make: () => T) {
       const before = held(subject, owner);
       if (before.kind !== 'none') return before;
@@ -560,6 +608,7 @@ export function createKeptSends<T>(
       // It is not written again, and the person is told (`standing` says `missing`)
       if (snapshot !== undefined && !snapshot.sends.has(id)) {
         missing.add(id);
+        unaccounted.set(id, send);
         return { kind: 'new' as const, send, sure: false };
       }
       const other = own(owner).find(
@@ -598,6 +647,7 @@ export function createKeptSends<T>(
       const id = idOf(owner, key);
       settled.add(id);
       withheld.delete(id);
+      unaccounted.delete(id);
       copies.delete(id);
       removeStored(id, true);
     },
@@ -620,8 +670,12 @@ export function createKeptSends<T>(
         if (!ended || after.sends.has(id) || after.listed.has(id)) return false;
       }
       suspended.delete(id);
-      withheld.delete(id);
       copies.delete(id);
+      // one that was gone before the tap ended elsewhere: what Fixora has of it is still not known
+      if (stands !== 'gone' && stands !== 'missing') {
+        withheld.delete(id);
+        unaccounted.delete(id);
+      }
       return true;
     },
     withKey,
@@ -674,7 +728,7 @@ export function clearKeptSends(
   page: PageSends,
   now: number = Date.now(),
 ): void {
-  const { copies, withheld, missing, suspended, fromRecord } = page.of(storageKey);
+  const { copies, withheld, missing, unaccounted, suspended, fromRecord } = page.of(storageKey);
   const known = [...copies.keys()].flatMap((id) => [
     entriesOf(storageKey) + id,
     readiesOf(storageKey) + id,
@@ -683,6 +737,7 @@ export function clearKeptSends(
   copies.clear();
   withheld.clear();
   missing.clear();
+  unaccounted.clear();
   suspended.clear();
   fromRecord.clear();
   if (storage === undefined) return;

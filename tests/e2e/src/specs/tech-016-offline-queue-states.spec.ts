@@ -640,6 +640,54 @@ test.describe('two tabs, and a device that cannot be read', () => {
     await expect(second.getByTestId('finding-queued-text')).toHaveText('The other person’s words.');
   });
 
+  test('a queued finding that the other tab sends: its card goes with a sentence, and the same words are recorded again only by the person’s own choice', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    await mock(page);
+    await queuedOffline(page, WORDS, await connectionOf(page));
+    const second = await secondTab(page, `/jobs/${REQUEST}/findings`);
+    await expect(second.getByTestId('finding-result')).toBeVisible();
+    await expectSaidElsewhere(page);
+    await expect(page.getByTestId('finding-queued-text')).toHaveCount(0);
+    expect(posts).toEqual([]); // the one request was the other tab's
+  });
+
+  test('a Save online whose answer was lost, confirmed in the other tab: the same words make no second finding unless the person says so', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    let works = false;
+    await mock(page, {
+      record: (route) => (works ? answer(route, 200, recorded) : route.abort('connectionreset')),
+    });
+    await page.goto(`/jobs/${REQUEST}/findings`);
+    await page.getByTestId('finding-input').fill(WORDS);
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('finding-result')).toContainText('may or may not');
+    const tried = posts.length;
+    const second = await secondTab(page, `/jobs/${REQUEST}/findings`, {
+      record: (route) => answer(route, 200, recorded),
+    });
+    await second.getByTestId('finding-check').click();
+    await expect(second.getByTestId('finding-result')).toContainText('saved');
+    await page.getByTestId('finding-check').click();
+    await expectSaidElsewhere(page);
+    await expect(page.getByTestId('finding-input')).toHaveValue(WORDS);
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('send-notice')).toHaveAttribute('data-kind', 'earlier_try');
+    await expect(page.getByTestId('finding-input')).toHaveValue(WORDS);
+    expect(posts).toHaveLength(tried);
+    works = true;
+    await page.getByTestId('finding-save-as-new').click();
+    await expect.poll(() => posts.length).toBe(tried + 1);
+    expect(new Set(posts.map((post) => post.key)).size).toBe(2);
+  });
+
   test('a finding the device never confirmed: a page opened later shows it and does not send it; "Send now" does, under its key', async ({
     page,
     signInAs,

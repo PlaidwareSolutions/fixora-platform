@@ -50,28 +50,37 @@ const EMPTY = { text: '', correcting: null };
 
 describe('FIX-TECH-016 D-5, D-6: where a Save goes', () => {
   it('offline with nothing unresolved: queued, never sent', () => {
-    expect(routeSave({ online: false, held: undefined, queued: undefined })).toEqual({
+    expect(routeSave({ online: false, earlier: { kind: 'none' } })).toEqual({
       kind: 'queue',
     });
   });
   it('online with nothing unresolved: the FIX-TECH-007 send', () => {
-    expect(routeSave({ online: true, held: undefined, queued: undefined })).toEqual({
+    expect(routeSave({ online: true, earlier: { kind: 'none' } })).toEqual({
       kind: 'send',
     });
   });
   it('a queued finding of the job blocks a new one, online or offline', () => {
     for (const online of [true, false]) {
-      expect(routeSave({ online, held: undefined, queued: operation })).toEqual({
+      expect(routeSave({ online, earlier: { kind: 'waiting', operation } })).toEqual({
         kind: 'blocked',
         operation,
       });
     }
   });
-  it('an unresolved online send is shown first, offline too', () => {
-    expect(routeSave({ online: false, held: intent, queued: operation })).toEqual({
+  it('an unresolved online send is shown, offline too', () => {
+    expect(routeSave({ online: false, earlier: { kind: 'pending', intent } })).toEqual({
       kind: 'pending',
       intent,
     });
+  });
+  it('an earlier try that is not here, or that cannot be asked about, makes no new send', () => {
+    for (const online of [true, false]) {
+      expect(routeSave({ online, earlier: { kind: 'unknown' } })).toEqual({ kind: 'unchecked' });
+      expect(routeSave({ online, earlier: { kind: 'not_here', sameWords: true } })).toEqual({
+        kind: 'ask',
+        sameWords: true,
+      });
+    }
   });
 });
 

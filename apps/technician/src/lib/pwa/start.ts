@@ -27,7 +27,7 @@ export const LOOK_AGAIN_MS = 15 * 1000;
  */
 export function connectPendingHold(
   updates: Pick<UpdateController, 'setPending' | 'setWordsHeld'>,
-  queue: Pick<OfflineQueue, 'hasAny' | 'hasReadable' | 'canRead' | 'subscribe'>,
+  queue: Pick<OfflineQueue, 'hasAny' | 'hasReadable' | 'readsNow' | 'subscribe'>,
   gate: Pick<ReplayGate, 'inFlight' | 'subscribe'> & {
     readonly replayer: Pick<ReplayGate['replayer'], 'holdsWords'>;
   },
@@ -47,7 +47,7 @@ export function connectPendingHold(
     stopLooking = waits ? later(sync) : undefined;
     const other = gate.inFlight() || words;
     // nothing is known to wait: the page then says only that it cannot be read
-    const unread = waits && !other && !queue.canRead() && !queue.hasReadable();
+    const unread = waits && !other && !queue.readsNow() && !queue.hasReadable();
     updates.setPending(waits || other, unread);
   };
   sync();
@@ -62,7 +62,7 @@ export function connectPendingHold(
 
 export function startPwa(
   pwa: { readonly updates: UpdateController; readonly gate: ReplayGate },
-  queue: Pick<OfflineQueue, 'hasAny' | 'hasReadable' | 'canRead' | 'subscribe'>,
+  queue: Pick<OfflineQueue, 'hasAny' | 'hasReadable' | 'readsNow' | 'subscribe'>,
   builtRuntime: boolean,
 ): () => void {
   if (typeof window === 'undefined') return () => undefined;

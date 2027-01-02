@@ -1455,10 +1455,20 @@ describe('FIX-TECH-016 offline queue source scans', () => {
       'service.record_finding',
     ]);
     // the queue branch is taken only on the device's offline word (routeSave, unit-tested in offline-findings)
-    expect(screen).toMatch(/routeSave\(\{\s*online: isOnline\(\),/);
+    expect(screen).toMatch(/routeSave\(\{ online: isOnline\(\), earlier \}\)/);
     expect(screen).toMatch(
       /if \(routed\.kind === 'queue'\) \{\s*const queued = offline\.queue\.enqueue\(/,
     );
+    // every Save, online and offline, first asks both places about an earlier try (section 10)
+    const save = /\n {4}save: \(\) => \{[\s\S]*?\n {4}\},/.exec(screen)?.[0] ?? '';
+    const asks = save.indexOf('earlierTry(stores, requestId, owner, draft.text)');
+    expect(asks).toBeGreaterThan(-1);
+    expect(asks).toBeLessThan(save.indexOf('offline.queue.enqueue('));
+    expect(asks).toBeLessThan(save.indexOf("store.begin(requestId, owner, view.workOrderId, 'record'"));
+    expect(screen.match(/'record', body\)/g)).toHaveLength(1);
+    // only the person's own button decides that the same words are another finding
+    expect(screen.match(/\brecordAsNew\(/g)).toHaveLength(1);
+    expect(screen).toMatch(/saveAsNew: \(\) => \{[^}]*recordAsNew\(stores, requestId, owner, draft\.text\);/);
     // accepting refuses offline before anything is stored or sent
     const accept = /accept: \(\) => \{[\s\S]*?\n {4}\},/.exec(screen)?.[0] ?? '';
     const refusal = "if (routeAccept(isOnline()) === 'refuse_offline')";
@@ -2057,7 +2067,7 @@ describe('G-CMD-RETRY-PERSON-1: every send is bound to the person of its mounted
     // the question is the first thing of the attempt; between it and the guarded call stands only the
     // note that a request goes out, so nothing there can wait or send
     expect(run).toMatch(
-      /const kept: Caller = \{\s*call: \(\(name: string, input: \{ readonly correlationId\?: string \}\) => \{\s*const stands = mayContinue\(\) \? queue\.standing\(ownerId, id\) : 'stale';\s*if \(stands !== 'stale' && allowed\(stands\)\) \{\s*if \(same\(\)\) untold\.add\(id\);\s*return \(guarded\.call as \(o: string, i: unknown\) => Promise<unknown>\)\(name, input\);\s*\}\s*sent\.stopped = stands;\s*return Promise\.resolve\(\{\s*ok: false,/,
+      /const kept: Caller = \{\s*call: \(\(name: string, input: \{ readonly correlationId\?: string \}\) => \{\s*const stands = mayContinue\(\) \? queue\.standing\(ownerId, id\) : 'stale';\s*if \(stands !== 'stale' && stands !== 'suspended' && allowed\(stands\)\) \{\s*if \(same\(\)\) untold\.add\(id\);\s*return \(guarded\.call as \(o: string, i: unknown\) => Promise<unknown>\)\(name, input\);\s*\}\s*sent\.stopped = stands;\s*return Promise\.resolve\(\{\s*ok: false,/,
     );
     // the build is asked for every request, the read of the person included
     expect(run).toMatch(

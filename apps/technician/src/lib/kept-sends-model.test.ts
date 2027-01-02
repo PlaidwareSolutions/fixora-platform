@@ -2,27 +2,40 @@ import type { ApiResult } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
 import { type TestDevice, testDevice } from './device.test-support';
-import { clearKeptSends } from './kept-sends';
-import { shownAfterSave } from './offline-findings';
+import { FINDING_INTENTS_STORAGE_KEY, createFindingIntentStore } from './finding-intents';
+import type { FindingBody, FindingIntent } from './finding-intents';
+import { clearKeptSends, maySend } from './kept-sends';
+import {
+  earlierTry,
+  recordAsNew,
+  routeSave,
+  sameWords,
+  shownAfterSave,
+  toldEarlierTries,
+} from './offline-findings';
 import { OFFLINE_QUEUE_STORAGE_KEY, createOfflineQueue } from './offline-queue';
 import { createAppReplayGate } from './pwa/replay-gate';
 import { createPageSends } from './shown-send';
 
 /**
  * FIX-TECH-017 section 10, every step together: two pages of the app and a tab of the earlier build over
- * one device, with the real queue, replayer and update gate. The steps of a run are saving, the app's own
- * round, "Send now", "Forget it", signing out, opening a page again, a new build, and the earlier tab
- * reading and writing its list. At one call of the storage in the run the device fails (that call alone,
- * or everything for a while), or the other page does something in that moment.
+ * one device, with the real stores, replayer and update gate. The steps of a run are saving offline and
+ * online, the app's own round, "Send now", "Check with Fixora", "Record it as a new finding", "Forget it",
+ * signing out, opening a page again, a new build, and the earlier tab reading and writing its list. At one
+ * call of the storage in the run the device fails (that call alone, or everything for a while), or the
+ * other page does something in that moment.
  *
- * The model does not repeat the code: after every step it asks what the person was told, what went out
- * and what the device really holds, and five rules compare them.
+ * The first rule: Fixora holds one record of each finding, whichever page, connection or send id it came
+ * by, unless the person decided otherwise ("Forget it", "Record it as a new finding"). A request without an
+ * answer counts as recorded, because it may be. The other rules compare what the person was told, what
+ * went out and what the device really holds after every step. The model does not repeat the code.
  */
 const A = '44444444-4444-4444-8444-444444444444';
 const REQUEST = '99999999-9999-4999-8999-999999999999';
 const WORK_ORDER = '66666666-6666-4666-8666-666666666666';
 const T0 = Date.parse('2030-01-05T15:00:00.000Z');
 const ENTRY = `fixora-technician-send.v1/${OFFLINE_QUEUE_STORAGE_KEY}/${A}/`;
+const SENT = `fixora-technician-send.v1/${FINDING_INTENTS_STORAGE_KEY}/${A}/`;
 const READY = `fixora-technician-ready.v1/${OFFLINE_QUEUE_STORAGE_KEY}/${A}/`;
 const MARK = `fixora-technician-gone.v1/${OFFLINE_QUEUE_STORAGE_KEY}/${A}/`;
 const ENDED = 'fixora-technician-ended.v1/';
@@ -30,6 +43,12 @@ const ENDED = 'fixora-technician-ended.v1/';
 const STEPS = [
   'save 1',
   'save 2',
+  'online 1',
+  'online 2',
+  'check 1',
+  'check 2',
+  'anew 1',
+  'anew 2',
   'round 1',
   'round 2',
   'send 1',
@@ -115,12 +134,13 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
   const answered = new Set<string>();
   /** What the person had saved when they signed out: it ends there. */
   const signedOut = new Set<string>();
-  /** The page told that it is not there and that it does not know why: the next Save is a new decision. */
-  const toldMissing = new Set<string>();
+  /** The person said of these words that they are another finding; every id they had until then. */
+  const decided = new Set<string>();
   /** Kept by this page's memory alone when it was told. */
   const onPageOnly = new Map<string, Page>();
   const tapped = new Set<string>();
-  const wentOut = new Map<string, Set<string>>();
+  /** What Fixora may hold: the send ids that reached it, by finding. The same id is one record. */
+  const recorded = new Map<string, Set<string>>();
   const answers = [...plan.answers];
 
   let calls = 0;
@@ -152,8 +172,18 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
                 // one that is not confirmed goes with the person's tap there
                 if (stands !== 'stored' && stands !== 'provisional') continue;
                 request(op.operation_id, op.payload.description, other, stands === 'provisional');
+                record(op.operation_id, op.payload.description);
                 answered.add(op.operation_id);
                 other.queue.remove(op.operation_id, A);
+              }
+              // and the person checked what had been sent online
+              const other = pages[mine === 0 ? 1 : 0];
+              for (const intent of other.sent.list(A)) {
+                const text = (intent.body as FindingBody).description;
+                request(intent.idempotencyKey, text, other, true, true);
+                record(intent.idempotencyKey, text);
+                answered.add(intent.idempotencyKey);
+                other.sent.resolve(REQUEST, intent.idempotencyKey, A);
               }
             } else signOut();
           } finally {
@@ -193,6 +223,12 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
     readonly storage: TestDevice;
     readonly kept: ReturnType<typeof createPageSends>;
     readonly queue: ReturnType<typeof createOfflineQueue>;
+    /** What was sent online and has no answer. */
+    readonly sent: ReturnType<typeof createFindingIntentStore>;
+    /** The words the page offers "Record it as a new finding" for. */
+    tried: string | undefined;
+    /** Whether its last Save was online: the next "Record it as a new finding" is too. */
+    online: boolean;
     readonly replayer: ReturnType<typeof createAppReplayGate>['replayer'];
     readonly build: { stale: boolean };
     readonly tap: { on: boolean };
@@ -203,28 +239,37 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
     open: boolean;
   }
 
-  const request = (key: string, text: string, from: Page, byTap: boolean): void => {
+  const record = (key: string, text: string): void => {
+    const its = recorded.get(text) ?? new Set<string>();
+    recorded.set(text, its.add(key));
+    const undecided = [...its].filter((each) => !askedToForget.has(each) && !decided.has(each));
+    if (undecided.length > 1) say('two records of one finding, and the person did not decide that');
+  };
+  const request = (
+    key: string,
+    text: string,
+    from: Page,
+    byTap: boolean,
+    online = false,
+  ): void => {
+    if (words.get(key) !== text) say('a request with other words than were saved');
     if (forgotten.has(key)) say('a request after a confirmed Forget');
     if (toldNotKept.has(key) && !byTap && !tapped.has(key))
       say('sent by the app although the person was told that it was not kept');
-    if (from.build.stale) say('a request from a replaced build');
+    // what the person sends with a tap while online does not go through the update gate
+    if (from.build.stale && !online) say('a request from a replaced build');
     if (from.held.has(key) && !byTap) say('sent by the page that was asked to forget it');
     if (byTap) {
       tapped.add(key);
       from.held.delete(key);
     }
-    const keys = wentOut.get(text) ?? new Set<string>();
-    wentOut.set(text, keys.add(key));
-    // after "Forget it", or after "it is not there, check first", the same words are a new decision
-    const own = [...keys].filter((each) => !askedToForget.has(each) && !toldMissing.has(each));
-    if (own.length > 1)
-      say('two keys for one finding');
   };
 
   const open = (n: 0 | 1): Page => {
     const storage = watched(truth.tab(), n);
     const kept = createPageSends();
     const queue = createOfflineQueue(storage, { now: () => T0, generateId, kept });
+    const sent = createFindingIntentStore(storage, { now: () => T0, generateId, kept });
     const build = { stale: false };
     const tap = { on: false };
     const withRenewal = async <T>(run: () => Promise<T>, expired: (a: T) => boolean) => {
@@ -243,6 +288,7 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
               return Promise.resolve({ ok: true, status: 200, data: { user_id: A } });
             request(input.idempotencyKey, input.body.description, page, tap.on);
             const answer = answers.shift() ?? 'none';
+            if (answer !== 'expired') record(input.idempotencyKey, input.body.description);
             if (answer === 'saved') {
               answered.add(input.idempotencyKey);
               // as the screen does (`shownAfterReplay`)
@@ -282,6 +328,9 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
       storage,
       kept,
       queue,
+      sent,
+      tried: undefined,
+      online: false,
       replayer,
       build,
       tap,
@@ -296,12 +345,57 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
     truth.getItem(OFFLINE_QUEUE_STORAGE_KEY)?.includes(key) === true;
   const holds = (key: string): boolean =>
     truth.has(ENTRY + key) ||
+    truth.has(SENT + key) ||
     (inEarlierList(key) && !truth.has(MARK + key) && !truth.has(ENDED + key));
 
-  const save = (page: Page): void => {
+  /** One send online, as `run` of the screen does it: its standing is asked before every try. */
+  const sendOnline = (page: Page, intent: FindingIntent): void => {
+    const key = intent.idempotencyKey;
+    const text = (intent.body as FindingBody).description;
+    for (let tries = 0; tries < 2; tries += 1) {
+      if (!page.open || !maySend(page.sent.standing(A, key)) || !page.open) return;
+      request(key, text, page, true, true);
+      const answer = answers.shift() ?? 'none';
+      if (answer !== 'expired') record(key, text);
+      if (answer === 'new build') page.build.stale = true;
+      if (answer !== 'saved') continue;
+      answered.add(key);
+      page.sent.resolve(REQUEST, key, A);
+      if (page.draft === text) page.draft = undefined;
+      return;
+    }
+  };
+  const named = (firstId: number, text: string): void => {
+    for (let n = firstId + 1; n <= nextId; n += 1)
+      words.set(`aaaaaaaa-aaaa-4aaa-8aaa-${String(n).padStart(12, '0')}`, text);
+  };
+
+  const save = (page: Page, online = false): void => {
     // the same words again as long as the page said that they were not taken
     const text = page.draft ?? `Finding ${String(nextId + 1)} of page ${String(page.n)}`;
+    page.online = online;
     const firstId = nextId;
+    const stores = { sent: page.sent, queue: page.queue };
+    const routed = routeSave({ online, earlier: earlierTry(stores, REQUEST, A, text) });
+    if (!page.open) return;
+    if (routed.kind !== 'queue') {
+      page.draft = text;
+      if (routed.kind === 'ask') {
+        page.tried = routed.sameWords ? text : undefined;
+        toldEarlierTries(stores, REQUEST, A);
+      }
+      if (routed.kind !== 'send') return;
+      const begun = page.sent.begin(
+        REQUEST,
+        A,
+        WORK_ORDER,
+        'record',
+        operation('', text).payload,
+      );
+      named(firstId, text);
+      if (begun.kind === 'intent') sendOnline(page, begun.intent);
+      return;
+    }
     const made = page.queue.enqueue({
       type: 'service.record_finding',
       subjectId: REQUEST,
@@ -309,8 +403,7 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
       entityId: WORK_ORDER,
       payload: { ...operation('', text).payload },
     });
-    for (let n = firstId + 1; n <= nextId; n += 1)
-      words.set(`aaaaaaaa-aaaa-4aaa-8aaa-${String(n).padStart(12, '0')}`, text);
+    named(firstId, text);
     if (made.kind === 'refused') throw new Error('a well-formed finding was refused');
     // what the screen does with it is the screen's own function; whether that is right is judged here
     const shown = shownAfterSave(made, (op) => page.queue.standing(A, op.operation_id));
@@ -333,19 +426,34 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
         say('said to be kept, and the app would not send it');
       return;
     }
-    if (shown.kind === 'words_stay' && shown.say === 'missing')
-      for (const [key, its] of words) if (its === text) toldMissing.add(key);
+    if (shown.kind === 'words_stay' && shown.say === 'missing') {
+      page.tried = text;
+      toldEarlierTries(stores, REQUEST, A);
+    }
     // the ids of these words that were never told as kept
     for (const [key, its] of words) if (its === text && !toldKept.has(key)) toldNotKept.add(key);
+  };
+
+  /** "Record it as a new finding", where the page offers it. */
+  const saveAsNew = (page: Page): void => {
+    const text = page.draft;
+    if (text === undefined || page.tried === undefined || !sameWords(page.tried, text)) return;
+    for (const [key, its] of words) if (its === text) decided.add(key);
+    recordAsNew({ sent: page.sent, queue: page.queue }, REQUEST, A, text);
+    page.tried = undefined;
+    save(page, page.online);
   };
 
   function forget(n: 0 | 1): void {
     const page = pages[n];
     const [shown] = page.queue.list(A);
-    if (shown === undefined) return;
-    const key = shown.operation_id;
+    const online = shown === undefined ? page.sent.peek(REQUEST, A) : undefined;
+    const key = shown?.operation_id ?? online?.idempotencyKey;
+    if (key === undefined) return;
     askedToForget.add(key);
-    if (!page.queue.forget(key, A)) {
+    const done =
+      shown === undefined ? page.sent.forget(REQUEST, key, A) : page.queue.forget(key, A);
+    if (!done) {
       page.held.add(key);
       return;
     }
@@ -353,6 +461,8 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
     if (earlierKeys.has(key) && !truth.has(MARK + key) && !truth.has(ENDED + key))
       say('said to be forgotten, and the earlier build can bring it back');
     forgotten.add(key);
+    // the words go back into an empty form
+    page.draft ??= words.get(key);
   }
 
   function signOut(): void {
@@ -360,6 +470,7 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
     for (const key of toldKept) signedOut.add(key);
     for (const page of pages) {
       page.open = false;
+      clearKeptSends(FINDING_INTENTS_STORAGE_KEY, page.storage, page.kept, T0);
       clearKeptSends(OFFLINE_QUEUE_STORAGE_KEY, page.storage, page.kept, T0);
       page.replayer.clear();
     }
@@ -424,7 +535,12 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
     }
     if (!page.open) continue;
     if (step.startsWith('save')) save(page);
-    else if (step.startsWith('forget')) forget(n);
+    else if (step.startsWith('online')) save(page, true);
+    else if (step.startsWith('anew')) saveAsNew(page);
+    else if (step.startsWith('check')) {
+      const waits = page.sent.peek(REQUEST, A);
+      if (waits !== undefined) sendOnline(page, waits);
+    } else if (step.startsWith('forget')) forget(n);
     else if (step.startsWith('round')) await page.replayer.replay();
     else {
       const [shown] = page.queue.list(A);
@@ -526,7 +642,33 @@ describe('every step, with the storage failing at every call', () => {
             );
     expect(runs).toBeGreaterThan(1000);
     expect(Object.fromEntries(found)).toEqual({});
-  }, 120_000);
+  }, 240_000);
+
+  it('saved offline and then online, or the other way round, with the other tab in between: one record', async () => {
+    const found = new Map<string, string>();
+    let runs = 0;
+    const between: readonly (readonly Step[])[] = [
+      [],
+      ['send 2'],
+      ['check 2'],
+      ['round 2'],
+      ['forget 2'],
+      ['open 2', 'send 2'],
+      ['open 2', 'check 2'],
+    ];
+    for (const first of ['save 1', 'online 1'] as const)
+      for (const other of between)
+        for (const again of ['save 1', 'online 1'] as const)
+          for (const last of ['online 1', 'save 1', 'anew 1'] as const)
+            for (const answers of [[], ['saved'], ['none', 'none', 'saved']] as const)
+              runs += await everywhere(
+                { steps: [first, ...other, again, last, 'round 1'], earlier: false, answers },
+                EVERY,
+                found,
+              );
+    expect(runs).toBeGreaterThan(1000);
+    expect(Object.fromEntries(found)).toEqual({});
+  }, 240_000);
 
   it('longer runs, picked by the same numbers every time: no rule is broken', async () => {
     const found = new Map<string, string>();
@@ -544,5 +686,5 @@ describe('every step, with the storage failing at every call', () => {
       );
     expect(runs).toBeGreaterThan(1000);
     expect(Object.fromEntries(found)).toEqual({});
-  }, 120_000);
+  }, 240_000);
 });

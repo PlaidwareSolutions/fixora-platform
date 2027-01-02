@@ -1,7 +1,7 @@
-import type { FindingIntent } from './finding-intents';
+import type { FindingBody, FindingIntent, FindingIntentStore } from './finding-intents';
 import type { FindingSettled } from './findings';
 import type { Standing } from './kept-sends';
-import type { Enqueued, OfflineOperation } from './offline-queue';
+import type { Enqueued, OfflineOperation, OfflineQueue } from './offline-queue';
 import type { ReplayResult } from './offline-replay';
 
 /** Of a finding whose keeping this device never confirmed (a provisional one, FIX-TECH-017 section 10). */
@@ -24,7 +24,93 @@ export interface WordsDraft {
   readonly correcting: string | null;
 }
 
+/** The two places a finding of this device waits in: sent online, and queued while offline. */
+export interface FindingStores {
+  readonly sent: Pick<
+    FindingIntentStore,
+    'held' | 'unaccounted' | 'toldMissing' | 'leaveBehind'
+  >;
+  readonly queue: Pick<OfflineQueue, 'held' | 'unaccounted' | 'toldMissing' | 'leaveBehind'>;
+}
+
+/** What this page knows of an earlier try to record a finding on a job, in either place. */
+export type EarlierTry =
+  | { readonly kind: 'none' }
+  /** Sent online, without an answer, and still on this device. */
+  | { readonly kind: 'pending'; readonly intent: FindingIntent }
+  /** Queued, and still on this device. */
+  | { readonly kind: 'waiting'; readonly operation: OfflineOperation }
+  /** The device cannot say. */
+  | { readonly kind: 'unknown' }
+  /**
+   * There was one, it is not on this device now, and this page does not know how it ended: Fixora may
+   * have it. `sameWords`: it had these words, so only the person can say that this is another finding.
+   */
+  | { readonly kind: 'not_here'; readonly sameWords: boolean };
+
+/** Spaces and line ends alone do not make another finding. */
+const plainWords = (text: string): string => text.trim().replace(/\s+/g, ' ');
+export const sameWords = (one: string, other: string): boolean =>
+  plainWords(one) === plainWords(other);
+
+const notHere = (stores: FindingStores, subjectId: string, ownerId: string) => [
+  ...stores.sent
+    .unaccounted(subjectId, ownerId)
+    .filter(({ send }) => send.action === 'record')
+    .map((left) => ({
+      ...left,
+      store: stores.sent,
+      words: (left.send.body as FindingBody).description,
+    })),
+  ...stores.queue
+    .unaccounted(subjectId, ownerId)
+    .map((left) => ({ ...left, store: stores.queue, words: left.send.payload.description })),
+];
+
+/**
+ * Whether an earlier try of this job is not settled, in whichever place it was kept. Every Save, online
+ * and offline, asks this before a new send id is made. With other words, only a try whose keeping was
+ * never confirmed and that the person was not told of stops it: their words may be a corrected version.
+ */
+export function earlierTry(
+  stores: FindingStores,
+  subjectId: string,
+  ownerId: string,
+  words: string,
+): EarlierTry {
+  const sent = stores.sent.held(subjectId, ownerId);
+  const queued = stores.queue.held(subjectId, ownerId);
+  if (sent.kind === 'held') return { kind: 'pending', intent: sent.send };
+  if (queued.kind === 'held') return { kind: 'waiting', operation: queued.send };
+  if (sent.kind === 'unreadable' || queued.kind === 'unreadable') return { kind: 'unknown' };
+  const left = notHere(stores, subjectId, ownerId);
+  if (left.some((each) => sameWords(each.words, words))) return { kind: 'not_here', sameWords: true };
+  return left.some((each) => each.untold)
+    ? { kind: 'not_here', sameWords: false }
+    : { kind: 'none' };
+}
+
+/** The page said that what was tried on this job is not on this device now. */
+export function toldEarlierTries(stores: FindingStores, subjectId: string, ownerId: string): void {
+  for (const { store, key } of notHere(stores, subjectId, ownerId)) store.toldMissing(ownerId, key);
+}
+
+/** "Record it as a new finding": the person's own decision about these words, and nothing else makes it. */
+export function recordAsNew(
+  stores: FindingStores,
+  subjectId: string,
+  ownerId: string,
+  words: string,
+): void {
+  for (const each of notHere(stores, subjectId, ownerId))
+    if (sameWords(each.words, words)) each.store.leaveBehind(ownerId, each.key);
+}
+
 export type SaveRoute =
+  /** The device cannot say whether one waits: nothing is made, and the words stay. */
+  | { readonly kind: 'unchecked' }
+  /** An earlier try is not here and not settled: nothing is made before the person was told or decides. */
+  | { readonly kind: 'ask'; readonly sameWords: boolean }
   /** A send of this job made online is still unresolved on this device: show it, keep nothing new. */
   | { readonly kind: 'pending'; readonly intent: FindingIntent }
   /** A finding of this job is already queued (this tab or another): nothing new is kept. */
@@ -36,12 +122,21 @@ export type SaveRoute =
 
 export function routeSave(input: {
   readonly online: boolean;
-  readonly held: FindingIntent | undefined;
-  readonly queued: OfflineOperation | undefined;
+  readonly earlier: EarlierTry;
 }): SaveRoute {
-  if (input.held !== undefined) return { kind: 'pending', intent: input.held };
-  if (input.queued !== undefined) return { kind: 'blocked', operation: input.queued };
-  return input.online ? { kind: 'send' } : { kind: 'queue' };
+  const { earlier } = input;
+  switch (earlier.kind) {
+    case 'pending':
+      return { kind: 'pending', intent: earlier.intent };
+    case 'waiting':
+      return { kind: 'blocked', operation: earlier.operation };
+    case 'unknown':
+      return { kind: 'unchecked' };
+    case 'not_here':
+      return { kind: 'ask', sameWords: earlier.sameWords };
+    case 'none':
+      return input.online ? { kind: 'send' } : { kind: 'queue' };
+  }
 }
 
 export type SaveShown =

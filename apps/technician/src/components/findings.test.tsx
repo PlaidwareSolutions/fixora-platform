@@ -24,6 +24,7 @@ const F2 = '22222222-2222-4222-8222-222222222222';
 const handlers = {
   edit: () => undefined,
   save: () => undefined,
+  saveAsNew: () => undefined,
   accept: () => undefined,
   check: () => undefined,
   forget: () => undefined,
@@ -54,7 +55,13 @@ const view = (over: Partial<FindingsView> = {}): FindingsView => ({
   ...over,
 });
 const EMPTY: Draft = { text: '', correcting: null };
-const render = (screen: Screen, draft: Draft = EMPTY, outcome?: Outcome, problem?: TextProblem) =>
+const render = (
+  screen: Screen,
+  draft: Draft = EMPTY,
+  outcome?: Outcome,
+  problem?: TextProblem,
+  triedBefore = false,
+) =>
   renderToStaticMarkup(
     <FindingsBody
       screen={screen}
@@ -62,6 +69,7 @@ const render = (screen: Screen, draft: Draft = EMPTY, outcome?: Outcome, problem
       outcome={outcome}
       handlers={handlers}
       problem={problem}
+      triedBefore={triedBefore}
     />,
   );
 /** The markup of one `data-testid` element (the first), to assert what a region holds. */
@@ -569,5 +577,17 @@ describe('FIX-TECH-016: a finding kept in the offline queue (D-8, D-9)', () => {
     expect(announcementOf({ kind: 'queued', operation, initial: true })).toBe('');
     expect(takesFocus({ kind: 'queued', operation, initial: true })).toBe(false);
     expect(takesFocus({ kind: 'queued', operation })).toBe(true);
+  });
+});
+
+describe('FIX-TECH-017 section 10: words that were tried before', () => {
+  it('the form offers to record them as a new finding, only then', () => {
+    const ready: Screen = { phase: 'ready', view: view() };
+    const words: Draft = { text: 'A worn valve.', correcting: null };
+    expect(render(ready, words)).not.toContain('finding-save-as-new');
+    const asked = render(ready, words, undefined, undefined, true);
+    expect(asked).toContain('Record it as a new finding');
+    expect(asked).toContain('Fixora may already have recorded them');
+    expect(asked).toContain('A worn valve.');
   });
 });

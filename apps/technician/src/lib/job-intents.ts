@@ -7,6 +7,7 @@ import {
   type KeptSends,
   type Standing,
   type StorageLike,
+  type Unaccounted,
   clearKeptSends,
   createKeptSends,
 } from './kept-sends';
@@ -114,6 +115,15 @@ export interface JobIntentStore<Action extends string, Body> {
    * before every attempt.
    */
   standing(ownerId: string, sendKey: string): Standing;
+  /**
+   * The owner's earlier sends for the job that are not kept any more, and whose end this page does not
+   * know (`KeptSends.unaccounted`): asked before a new send is made.
+   */
+  unaccounted(subjectId: string, ownerId: string): readonly Unaccounted<JobIntent<Action, Body>>[];
+  /** The page said that this one is not there. */
+  toldMissing(ownerId: string, key: string): void;
+  /** The person decided, with that said, to make a new one all the same. */
+  leaveBehind(ownerId: string, key: string): void;
   /** False while the device cannot say what it keeps: an empty answer then means nothing. */
   canRead(): boolean;
   /**
@@ -254,6 +264,9 @@ export function createJobIntentStore<Action extends string, Body>(
     },
     hasAny: kept.hasAny,
     standing: kept.standing,
+    unaccounted: kept.unaccounted,
+    toldMissing: kept.toldMissing,
+    leaveBehind: kept.leaveBehind,
     canRead: kept.canRead,
     holds: kept.holds,
   });

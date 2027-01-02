@@ -2,10 +2,12 @@ import type { ApiResult } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
 import { type TestDevice, testDevice, testIds } from './device.test-support';
-import { shownAfterSave } from './offline-findings';
+import { createFindingIntentStore } from './finding-intents';
+import { earlierTry, recordAsNew, shownAfterSave, toldEarlierTries } from './offline-findings';
 import { OFFLINE_QUEUE_STORAGE_KEY, createOfflineQueue } from './offline-queue';
 import { createAppReplayGate } from './pwa/replay-gate';
 import { connectPendingHold } from './pwa/start';
+import { createPageSends } from './shown-send';
 
 /**
  * FIX-TECH-017 section 10: nothing is sent by the app itself, and nothing is told as done, unless the
@@ -44,7 +46,9 @@ const EXPIRED = {
 
 /** One page of the app over the device: its queue, its replayer behind the gate, and what went out. */
 function page(storage: TestDevice) {
-  const queue = createOfflineQueue(storage, { now: () => T0, generateId: ids });
+  const kept = createPageSends();
+  const queue = createOfflineQueue(storage, { now: () => T0, generateId: ids, kept });
+  const online = createFindingIntentStore(storage, { now: () => T0, generateId: ids, kept });
   const build = { stale: false };
   const sent: unknown[] = [];
   const during: {
@@ -84,7 +88,7 @@ function page(storage: TestDevice) {
     updates: { getSnapshot: () => build },
     report: () => undefined,
   });
-  return { queue, replayer: gate.replayer, gate, sent, build, during };
+  return { queue, online, replayer: gate.replayer, gate, sent, build, during };
 }
 type Page = ReturnType<typeof page>;
 
@@ -254,6 +258,81 @@ describe('words whose keeping could not be checked, saved again', () => {
   });
 });
 
+describe('an earlier try of the same words, asked about by every Save in both places', () => {
+  const WORDS = 'A worn valve.';
+  const asked = (at: Page, words = WORDS) =>
+    earlierTry({ sent: at.online, queue: at.queue }, REQUEST, A, words);
+  const sendOnline = (at: Page, words = WORDS): string => {
+    const begun = at.online.begin(REQUEST, A, WORK_ORDER, 'record', finding(words).payload);
+    if (begun.kind !== 'intent') throw new Error(`expected an intent, got ${begun.kind}`);
+    return begun.intent.idempotencyKey;
+  };
+
+  it('kept offline and not confirmed, then sent in the other tab: neither kind of Save makes a second one', async () => {
+    const storage = testDevice();
+    const one = page(storage);
+    storage.state.afterWrite = () => {
+      storage.state.unreadable = true;
+      storage.state.refusesWrites = true;
+    };
+    expect(one.queue.enqueue(finding()).kind).toBe('unreadable');
+    expect(asked(one)).toEqual({ kind: 'unknown' });
+    storage.state.unreadable = false;
+    storage.state.refusesWrites = false;
+    expect(asked(one)).toMatchObject({ kind: 'waiting' });
+    const other = page(storage.tab());
+    other.during.send = () => ({ ok: true, status: 201, data: {} }) as never;
+    await other.replayer.replay(keys(other));
+    expect(other.sent).toHaveLength(1);
+    expect(asked(one)).toEqual({ kind: 'not_here', sameWords: true });
+    // spaces do not make it another finding; other words are stopped once, until that was told
+    expect(asked(one, ' A  worn valve.\n')).toEqual({ kind: 'not_here', sameWords: true });
+    expect(asked(one, 'A worn valve, left.')).toEqual({ kind: 'not_here', sameWords: false });
+    toldEarlierTries({ sent: one.online, queue: one.queue }, REQUEST, A);
+    expect(asked(one, 'A worn valve, left.')).toEqual({ kind: 'none' });
+    expect(asked(one)).toEqual({ kind: 'not_here', sameWords: true });
+    // only the person's decision ends it
+    recordAsNew({ sent: one.online, queue: one.queue }, REQUEST, A, WORDS);
+    expect(asked(one)).toEqual({ kind: 'none' });
+  });
+
+  it('sent online without an answer, then answered in the other tab: neither kind of Save makes a second one', () => {
+    const storage = testDevice();
+    const one = page(storage);
+    const key = sendOnline(one);
+    expect(asked(one)).toMatchObject({ kind: 'pending' });
+    const other = page(storage.tab());
+    expect(asked(other)).toMatchObject({ kind: 'pending', intent: { idempotencyKey: key } });
+    other.online.resolve(REQUEST, key, A);
+    expect(asked(one)).toEqual({ kind: 'not_here', sameWords: true });
+    // its keeping was confirmed: other words are another finding
+    expect(asked(one, 'The pipe leaks.')).toEqual({ kind: 'none' });
+  });
+
+  it('answered or forgotten on this page: the same words are a new finding', () => {
+    const one = page(testDevice());
+    one.queue.remove(keep(one), A);
+    expect(asked(one)).toEqual({ kind: 'none' });
+    expect(one.queue.forget(keep(one), A)).toBe(true);
+    expect(asked(one)).toEqual({ kind: 'none' });
+    one.online.resolve(REQUEST, sendOnline(one), A);
+    expect(asked(one)).toEqual({ kind: 'none' });
+    expect(one.online.forget(REQUEST, sendOnline(one), A)).toBe(true);
+    expect(asked(one)).toEqual({ kind: 'none' });
+  });
+
+  it('is for that person and that job only', () => {
+    const storage = testDevice();
+    const one = page(storage);
+    const key = keep(one);
+    page(storage.tab()).queue.remove(key, A);
+    const stores = { sent: one.online, queue: one.queue };
+    expect(earlierTry(stores, WORK_ORDER, A, WORDS)).toEqual({ kind: 'none' });
+    expect(earlierTry(stores, REQUEST, 'somebody-else', WORDS)).toEqual({ kind: 'none' });
+    expect(asked(one)).toEqual({ kind: 'not_here', sameWords: true });
+  });
+});
+
 describe('"Forget it" that the device did not confirm', () => {
   const refused = () => {
     const storage = testDevice();
@@ -272,6 +351,22 @@ describe('"Forget it" that the device did not confirm', () => {
     await one.replayer.replay([key]);
     expect(new Set(one.sent)).toEqual(new Set([key]));
     expect(one.queue.standing(A, key)).toBe('stored');
+  });
+
+  it('pressed while "Send now" is under way: no further try goes out', async () => {
+    const storage = testDevice();
+    const one = page(storage);
+    const key = keep(one);
+    one.during.send = () => {
+      storage.state.refusesRemovals = true;
+      expect(one.queue.forget(key, A)).toBe(false);
+      one.during.send = undefined;
+      return undefined;
+    };
+    await one.replayer.replay([key]);
+    expect(one.sent).toEqual([key]);
+    expect(one.queue.standing(A, key)).toBe('suspended');
+    expect(one.replayer.lastTry(key)).toEqual({ kind: 'unconfirmed' });
   });
 
   it('a page opened afterwards does not know of it, and its round sends the finding (the plan, 10.6)', async () => {

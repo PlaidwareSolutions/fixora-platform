@@ -6,6 +6,7 @@ import {
   type Held,
   type Standing,
   type StorageLike,
+  type Unaccounted,
   concernsStore,
   createKeptSends,
   entriesIn,
@@ -129,8 +130,19 @@ export interface OfflineQueue {
   confirm(ownerId: string, operationId: string): void;
   /** What stands of an entry of the owner (`Standing`). */
   standing(ownerId: string, operationId: string): Standing;
+  /**
+   * The owner's earlier sends for the job that are not kept any more, and whose end this page does not
+   * know (`KeptSends.unaccounted`): asked before a new send is made.
+   */
+  unaccounted(subjectId: string, ownerId: string): readonly Unaccounted<OfflineOperation>[];
+  /** The page said that this one is not there. */
+  toldMissing(ownerId: string, key: string): void;
+  /** The person decided, with that said, to make a new one all the same. */
+  leaveBehind(ownerId: string, key: string): void;
   /** False while the device cannot say what it keeps: an empty list then means nothing. */
   canRead(): boolean;
+  /** Whether the device answers a read right now, also on a page that it never let read (the update hold). */
+  readsNow(): boolean;
   /** Whether any entry is stored, whoever's; true too while the device cannot say (the update hold). */
   hasAny(): boolean;
   /**
@@ -313,7 +325,11 @@ export function createOfflineQueue(
     },
     confirm: kept.confirm,
     standing: kept.standing,
+    unaccounted: kept.unaccounted,
+    toldMissing: kept.toldMissing,
+    leaveBehind: kept.leaveBehind,
     canRead: kept.canRead,
+    readsNow: kept.readsNow,
     hasAny() {
       // FIX-TECH-015 lead ruling (session A): kind-agnostic by construction. ANY stored entry counts,
       // also one of an operation type this build does not read (a later part of FIX-TECH-016 written

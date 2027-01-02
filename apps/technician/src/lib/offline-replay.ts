@@ -297,7 +297,9 @@ export function createReplayer(options: ReplayerOptions): Replayer {
       const kept: Caller = {
         call: ((name: string, input: { readonly correlationId?: string }) => {
           const stands = mayContinue() ? queue.standing(ownerId, id) : 'stale';
-          if (stands !== 'stale' && allowed(stands)) {
+          // the tap that began this round took back every earlier wish to forget it: one that is here
+          // now came during the round, and nothing more goes out
+          if (stands !== 'stale' && stands !== 'suspended' && allowed(stands)) {
             if (same()) untold.add(id);
             return (guarded.call as (o: string, i: unknown) => Promise<unknown>)(name, input);
           }
