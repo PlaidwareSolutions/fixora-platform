@@ -755,6 +755,42 @@ test('no answer, then a new price: the new price is said beside the button, and 
   expect(sent[3]?.body).toMatchObject({ scope_version_id: V2 });
 });
 
+test('no answer, then "payment cannot be taken now": the page keeps to what it could not confirm, asks for no other card and reads on', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    payment: created(PAY),
+    authorize: [
+      'abort',
+      'abort',
+      'abort',
+      { status: 409, code: 'COMMERCE_APPROVED_PRICE_UNAVAILABLE' },
+    ],
+  });
+  await page.goto(PAGE);
+  await enterCard(page);
+  const notice = page.getByTestId('payment-notice');
+  await expect(notice).toHaveAttribute('data-notice', 'unsettled');
+  stub.newScope = { id: V2, total: 24000 };
+  await expect(page.getByTestId('payment-price-changed')).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId('payment-start').click();
+  await expect.poll(() => posts(stub, '/authorize/v2').length).toBe(4);
+  await expect(notice).toHaveAttribute('data-notice', 'unsettled');
+  await expect(notice).not.toContainText('Nothing was charged');
+  // the same card is offered, not the entry of another one
+  await expect(page.getByTestId('payment-start')).toHaveText('Send the authorization');
+  await expect(page.getByTestId('payment-entry')).toHaveCount(0);
+  // the first try had arrived: the page finds it without a press
+  stub.payment = { ...created(PAY), state: 'AUTHORIZED', version: 3, holds: [18550] };
+  await expect(page.getByTestId('payment-status-title')).toHaveText('Your card is authorized', {
+    timeout: 15_000,
+  });
+  await expect(notice).toHaveCount(0);
+  expect(posts(stub, '/authorize/v2')).toHaveLength(4);
+});
+
 test('no answer, then a stale sign-in: the page says that it could not confirm, and reads on by itself after the sign-in', async ({
   page,
   signInAs,

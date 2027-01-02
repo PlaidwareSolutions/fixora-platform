@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { Ref } from 'react';
 
-import { COMMAND_WORDS, type Target } from '../../lib/payment/commands';
+import { type Pressed, COMMAND_WORDS, type Target } from '../../lib/payment/commands';
 import { dayText } from '../../lib/calendar/days';
 import { formatAmount, howMuchBack } from '../../lib/payment/money';
 import type {
@@ -621,7 +621,8 @@ export type Notice =
   | { readonly kind: 'raise_offline' }
   | { readonly kind: 'conflict' }
   | { readonly kind: 'refused' }
-  | { readonly kind: 'not_available'; readonly about?: 'company' }
+  /** `pressed`: what it was said of; a later read that shows more takes it down. */
+  | { readonly kind: 'not_available'; readonly about?: 'company'; readonly pressed: Pressed }
   | { readonly kind: 'offline' }
   | {
       readonly kind: 'unsettled';
@@ -631,7 +632,7 @@ export type Notice =
   | { readonly kind: 'cancelled' }
   | { readonly kind: 'returned' }
   /** Part 2 (P2-2): the server has no card entry to open here (no provider, or one this app cannot open). */
-  | { readonly kind: 'entry_unavailable' }
+  | { readonly kind: 'entry_unavailable'; readonly pressed: Pressed }
   /** Part 2 (P2-2): card entry could not be opened just now; nothing was authorized. */
   | { readonly kind: 'entry_try_again'; readonly reference?: string }
   | undefined;

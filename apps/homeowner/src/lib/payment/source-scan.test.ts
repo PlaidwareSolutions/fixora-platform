@@ -199,7 +199,12 @@ describe('FIX-HO-013 source scans', () => {
     // and only while no earlier try without an answer is open
     expect(commands.match(/return \{ kind: 'offline' \}/g)).toHaveLength(1);
     // every send is noted, and one register lives as long as the page
-    expect(commands.match(/deps\.tries\.note\(about, outcome\);/g)).toHaveLength(3);
+    expect(commands.match(/noted\(deps\.tries, about, intent, send/g)).toHaveLength(3);
+    // "nothing was charged" stands only without an open try, and until the read shows more
+    expect(screen.match(/setNotice\(\{ kind: '(not_available|entry_unavailable)'/g)).toBeNull();
+    expect(screen).toContain("live === undefined ? said : { kind: 'unsettled', step: live.step }");
+    expect(screen).toContain('hasMoved(state.data, notice.pressed);');
+    expect(screen).toMatch(/answered \|\|\s+outdated \|\|/);
     expect(commands.match(/return besideOpen\(settleCommand\(outcome\)/g)).toHaveLength(3);
     expect(screen).toContain('const [tries] = useState(createOpenTries);');
     expect(screen).toContain("priceChanged={live?.step === 'authorize' && seen !== live.seen}");

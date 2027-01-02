@@ -17,6 +17,7 @@ import {
   attemptRaise,
   createOpenTries,
   createdTarget,
+  hasMoved,
   stillUnsettled,
 } from '../../lib/payment/commands';
 import {
@@ -152,8 +153,15 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
     (notice?.kind === 'sent' || notice?.kind === 'raise_sent') &&
     state.phase === 'success' &&
     isAnswered(state.data, notice.target);
+  // "nothing was charged" goes once the page shows more than at the press
+  const outdated =
+    (notice?.kind === 'not_available' || notice?.kind === 'entry_unavailable') &&
+    state.phase === 'success' &&
+    hasMoved(state.data, notice.pressed);
   const shownNotice =
-    answered || (notice?.kind === 'unsettled' && live === undefined) ? undefined : notice;
+    answered || outdated || (notice?.kind === 'unsettled' && live === undefined)
+      ? undefined
+      : notice;
   // a kept reference waits only while the read still shows its payment as it was (review MINOR-5):
   // once Fixora shows anything else, there is nothing left to send
   const waiting =
@@ -294,13 +302,23 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
     });
   }
 
+  /** Said of this press only, unless a try without an answer is open: then that is what the page says. */
+  function say(said: Notice): void {
+    setNotice(live === undefined ? said : { kind: 'unsettled', step: live.step });
+  }
+
   /** Every answer but the 202/201 is shown here; none of them is ever a payment result. */
   function settle(result: CommandResult, sent: Unsettled): void {
     setUnsettled(undefined);
     if (result.kind === 'conflict') setNotice({ kind: 'conflict' });
     else if (result.kind === 'refused') setNotice({ kind: 'refused' });
-    else if (result.kind === 'not_available') setNotice(result);
-    else if (result.kind === 'offline') setNotice({ kind: 'offline' });
+    else if (result.kind === 'not_available') {
+      setNotice({
+        ...result,
+        pressed: sent.step === 'create' ? { after: sent.after } : sent.target,
+      });
+      retry(); // what it says holds only as long as Fixora shows the same
+    } else if (result.kind === 'offline') setNotice({ kind: 'offline' });
     else if (result.kind === 'unsettled') {
       keepOpen(sent, result.reference);
       retry(); // read Fixora again now
@@ -327,24 +345,24 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
     if (result.kind === 'answered') {
       const answer = readEntryAnswer(result.data, target.paymentId, Date.now());
       if (answer.kind === 'provider') setEntering({ target, entry: answer, purpose });
-      else if (answer.kind === 'expired') setNotice({ kind: 'entry_try_again' });
-      else setNotice({ kind: 'entry_unavailable' });
+      else if (answer.kind === 'expired') say({ kind: 'entry_try_again' });
+      else say({ kind: 'entry_unavailable', pressed: target });
       return;
     }
     if (result.kind === 'not_configured') {
       if (fallbackKindFor(settings.appEnv) === 'fixture') {
         setEntering({ target, entry: { kind: 'fixture' }, purpose });
-      } else setNotice({ kind: 'entry_unavailable' });
+      } else say({ kind: 'entry_unavailable', pressed: target });
       return;
     }
     if (result.kind === 'try_again') {
-      setNotice({
+      say({
         kind: 'entry_try_again',
         ...(result.reference === undefined ? {} : { reference: result.reference }),
       });
       return;
     }
-    setNotice(result);
+    say(result.kind === 'not_available' ? { ...result, pressed: target } : result);
   }
 
   async function start(): Promise<void> {
@@ -392,7 +410,7 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
     if (seen === undefined) {
       // no approved scope is shown any more, so there is no price to agree to
       setEntering(undefined);
-      setNotice({ kind: 'not_available' });
+      say({ kind: 'not_available', pressed: target });
       return;
     }
     // the same card waiting once more: the price that was seen first still counts
@@ -438,7 +456,7 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
     if (seen === undefined) {
       // as in `send`: without an approved scope on the page there is no price to agree to
       setEntering(undefined);
-      setNotice({ kind: 'not_available' });
+      say({ kind: 'not_available', pressed: target });
       return;
     }
     sending.current = true;

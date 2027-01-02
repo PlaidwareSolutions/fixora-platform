@@ -653,7 +653,9 @@ describe('FIX-HO-013 D-5, D-6, D-8: the offer, the entry and the notices', () =>
   });
 
   it('Part 2, P2-2, P2-6: the entry notices never say a payment happened; the entry step-up asks to open card entry again', () => {
-    const unavailable = renderToStaticMarkup(<NoticeView notice={{ kind: 'entry_unavailable' }} />);
+    const unavailable = renderToStaticMarkup(
+      <NoticeView notice={{ kind: 'entry_unavailable', pressed: { after: null } }} />,
+    );
     expect(unavailable).toContain(COMMAND_WORDS.entryUnavailable);
     expect(unavailable).toContain('data-notice="entry_unavailable"');
     expect(unavailable).toContain('data-testid="payment-support"');
@@ -722,11 +724,13 @@ describe('FIX-HO-013 D-5, D-6, D-8: the offer, the entry and the notices', () =>
     expect(renderToStaticMarkup(<NoticeView notice={{ kind: 'returned' }} />)).toContain(
       RETURN_WORDS,
     );
-    const refused = renderToStaticMarkup(<NoticeView notice={{ kind: 'not_available' }} />);
+    const refused = renderToStaticMarkup(
+      <NoticeView notice={{ kind: 'not_available', pressed: { after: null } }} />,
+    );
     expect(refused).toContain('Nothing was charged');
     expect(refused).toContain('data-testid="payment-support"');
     const company = renderToStaticMarkup(
-      <NoticeView notice={{ kind: 'not_available', about: 'company' }} />,
+      <NoticeView notice={{ kind: 'not_available', about: 'company', pressed: { after: null } }} />,
     );
     expect(company).toContain('A person at Fixora has been told');
     expect(company).not.toContain(COMMAND_WORDS.notAvailable);

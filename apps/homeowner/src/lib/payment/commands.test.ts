@@ -30,6 +30,7 @@ import {
   settleCommand,
   stillUnsettled,
   createOpenTries,
+  hasMoved,
 } from './commands';
 import { PAY, V1, WO, paymentBody } from './fixtures.test-support';
 import type { ServicePayment } from './load';
@@ -362,6 +363,35 @@ describe('FIX-HO-013 review round 2026-12-01 MAJOR-1: a sent but unsettled answe
     }
   });
 
+  it('"cannot be taken now, nothing was charged" is not said while a try is open, and the try stays', async () => {
+    for (const [status, code] of [
+      [503, 'COMMERCE_PROVIDER_NOT_CONFIGURED'],
+      [409, 'COMMERCE_APPROVED_PRICE_UNAVAILABLE'],
+      [409, 'COMMERCE_PAYEE_NOT_READY'],
+    ] as const)
+      for (const attempt of [attemptAuthorize, attemptRaise]) {
+        const refused = failure(status, code);
+        const gone = [lost('network'), lost('network'), lost('network')];
+        const { deps } = await book([...gone, refused, refused, refused]);
+        await attempt(deps, target, V1, REF);
+        const said = await attempt(deps, target, V2, REF);
+        expect(said, code).toMatchObject({ kind: 'unsettled', reference: C });
+        expect(await attempt({ ...deps, online: () => false }, target, V2, REF)).toMatchObject({
+          kind: 'unsettled',
+        });
+      }
+  });
+
+  it('a refusal that no provider is configured opens no try by itself, and ends none', async () => {
+    const off = failure(503, 'COMMERCE_PROVIDER_NOT_CONFIGURED');
+    const plain = await book([off, off, off]);
+    expect((await attemptAuthorize(plain.deps, target, V1, REF)).kind).toBe('not_available');
+    const offline = { ...plain.deps, online: () => false };
+    expect(await attemptAuthorize(offline, target, V1, REF)).toEqual({ kind: 'offline' });
+    const after = await book([lost('network'), off, off]);
+    expect((await attemptAuthorize(after.deps, target, V1, REF)).kind).toBe('unsettled');
+  });
+
   it('only an answer under its own key ends a try without an answer', async () => {
     const gone = [lost('network'), lost('network'), lost('network')];
     const changed = failure(409, 'VERSION_CONFLICT');
@@ -425,6 +455,19 @@ describe('FIX-HO-013 review round 2026-12-01 MAJOR-1: a sent but unsettled answe
     expect(stillUnsettled(data(view({})), create)).toBe(false);
     const again = { step: 'create', after: PAY } as const;
     expect(stillUnsettled(data(view({ state: 'AUTH_FAILED' })), again)).toBe(true);
+  });
+
+  it('"nothing was charged" goes once the read shows more than at the press', () => {
+    const at = target;
+    expect(hasMoved(data(view({})), at)).toBe(false);
+    expect(hasMoved(data(null), at)).toBe(false);
+    expect(hasMoved(data({ ...view({ state: 'AUTHORIZED' }), version: 3 }), at)).toBe(true);
+    // the new payment is not read yet, and the one before it still shows
+    expect(hasMoved(data({ ...view({ state: 'AUTH_FAILED' }), id: WO }), at)).toBe(false);
+    expect(hasMoved(data({ ...view({ state: 'AUTHORIZED' }), id: WO }), at)).toBe(true);
+    expect(hasMoved(data(null), { after: null })).toBe(false);
+    expect(hasMoved(data(view({})), { after: PAY })).toBe(false);
+    expect(hasMoved(data(view({})), { after: null })).toBe(true);
   });
 });
 

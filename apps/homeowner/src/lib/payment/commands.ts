@@ -5,7 +5,6 @@ import {
   type CommandOutcome,
   type Intent,
   isOutcomeUnknown,
-  mayBeCarriedOut,
 } from '@fixora/api-client';
 
 import type { ViewState } from '../../components/state-view';
@@ -140,33 +139,34 @@ export interface OpenTry {
  */
 export interface OpenTries {
   of(about: string): OpenTry | undefined;
-  /** Takes in how a send ended. */
-  note(about: string, outcome: CommandOutcome<unknown>): void;
+  /** Takes in the answer of one call. */
+  note(about: string, intent: Intent, result: ApiResult<unknown>): void;
 }
 
 export function createOpenTries(): OpenTries {
   const open = new Map<string, Map<string, OpenTry>>();
   return Object.freeze<OpenTries>({
     of: (about) => [...(open.get(about)?.values() ?? [])].at(-1),
-    note(about, outcome) {
+    note(about, { idempotencyKey: key }, result) {
       const tries = open.get(about) ?? new Map<string, OpenTry>();
       open.set(about, tries);
-      const key = outcome.intent.idempotencyKey;
-      // an answer given before the server looked at the request says nothing of an earlier try with its key;
-      // any other refusal under that key says that none was carried out
-      const isOpen =
-        !outcome.ok &&
-        (isUnread(outcome.failure) ? mayBeCarriedOut(outcome) : isOutcomeUnknown(outcome.failure));
-      if (isOpen) tries.set(key, { reference: outcome.failure.correlationId });
+      if (!result.ok && saysNothing(result.failure)) return;
+      if (!result.ok && isOutcomeUnknown(result.failure))
+        tries.set(key, { reference: result.failure.correlationId });
+      // answered, or refused for itself: with this key nothing else was carried out
       else tries.delete(key);
     },
   });
 }
 
-/** Answered before the server looked at the request, or never sent: nothing is said of an earlier try. */
-const isUnread = (failure: ApiFailure): boolean =>
+/**
+ * Answered before the server looked at the request, never sent, or "no provider is configured": that call
+ * carried nothing out, and it says nothing of an earlier one.
+ */
+const saysNothing = (failure: ApiFailure): boolean =>
   failure.kind === 'api'
-    ? [401, 403, 429].includes(failure.status)
+    ? [401, 403, 429].includes(failure.status) ||
+      failure.code === 'COMMERCE_PROVIDER_NOT_CONFIGURED'
     : failure.kind === 'aborted' && failure.notSent === true;
 
 /** The server's refusals that mean "payment cannot be taken in this app now" (D-10). */
@@ -197,6 +197,17 @@ export function settleCommand(outcome: CommandOutcome<unknown>): CommandResult {
   }
 }
 
+async function noted(
+  tries: OpenTries,
+  about: string,
+  intent: Intent,
+  sent: Promise<ApiResult<unknown>>,
+): Promise<ApiResult<unknown>> {
+  const result = await sent;
+  tries.note(about, intent, result);
+  return result;
+}
+
 /** What an answer means while a try about the same thing is open: never "nothing was sent". */
 function besideOpen(result: CommandResult, open: OpenTry | undefined): CommandResult {
   if (open === undefined) return result;
@@ -207,6 +218,9 @@ function besideOpen(result: CommandResult, open: OpenTry | undefined): CommandRe
       return { kind: 'unsettled', state: 'conflict', ...open };
     case 'offline':
       return { kind: 'unsettled', state: 'offline', ...open };
+    case 'not_available':
+      // it says that nothing was charged, and that is not known of the open one
+      return { kind: 'unsettled', state: 'unavailable', ...open };
     case 'step_up':
       return { kind: 'step_up', open };
     default:
@@ -243,9 +257,8 @@ export async function attemptCreate(
   const about = `${createStep(workOrderId)}:${createPayload(after)}`;
   if (!deps.online()) return besideOpen({ kind: 'offline' }, deps.tries.of(about));
   const outcome = await deps.run(createStep(workOrderId), createPayload(after), (intent) =>
-    sendCreate(deps.api, workOrderId, intent),
+    noted(deps.tries, about, intent, sendCreate(deps.api, workOrderId, intent)),
   );
-  deps.tries.note(about, outcome);
   return besideOpen(settleCommand(outcome), deps.tries.of(about));
 }
 
@@ -261,9 +274,9 @@ export async function attemptAuthorize(
   const outcome = await deps.run(
     authorizeStep(target),
     authorizePayload(target, seen, reference),
-    (intent) => sendAuthorize(deps.api, target, seen, reference, intent),
+    (intent) =>
+      noted(deps.tries, about, intent, sendAuthorize(deps.api, target, seen, reference, intent)),
   );
-  deps.tries.note(about, outcome);
   return besideOpen(settleCommand(outcome), deps.tries.of(about));
 }
 
@@ -329,9 +342,9 @@ export async function attemptRaise(
   const outcome = await deps.run(
     raiseStep(target),
     raisePayload(target, seen, reference),
-    (intent) => sendRaise(deps.api, target, seen, intent, reference),
+    (intent) =>
+      noted(deps.tries, about, intent, sendRaise(deps.api, target, seen, intent, reference)),
   );
-  deps.tries.note(about, outcome);
   if (!outcome.ok && outcome.failure.kind === 'api') {
     const { code, correlationId } = outcome.failure;
     if (RAISE_CHANGED.has(code)) {
@@ -434,6 +447,22 @@ export function stillUnsettled(data: ServicePayment, unsettled: Unsettled): bool
     payment.version === unsettled.target.version &&
     payment.state === (unsettled.step === 'raise' ? 'AUTHORIZED' : 'CREATED')
   );
+}
+
+/** What was pressed for: a payment at its version, or a new one in place of `after`. */
+export type Pressed = Target | { readonly after: string | null };
+
+/**
+ * Whether the read shows more than the page did at the press. "Nothing was charged" is said of the moment of
+ * the press only, so it goes then: the status alone speaks.
+ */
+export function hasMoved(data: ServicePayment, pressed: Pressed): boolean {
+  if (data.kind !== 'payment' || data.payment === null) return false;
+  const { id, version, state } = data.payment;
+  if ('after' in pressed) return id !== pressed.after;
+  // an older payment is still shown until the new one is read
+  if (id !== pressed.paymentId) return state !== 'CREATED' && state !== 'AUTH_FAILED';
+  return version !== pressed.version;
 }
 
 /** What the page says after a command (presentation; placeholder wording, OD-W6-12). */
