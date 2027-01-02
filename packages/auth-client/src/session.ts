@@ -103,7 +103,7 @@ export interface SessionController {
    * Called by the app when the API answers `session_expired`; the screen keeps its input.
    * `'recent_sign_in'`: only a step needs a newer sign-in (`SessionState.confirmOnly`).
    */
-  markExpired(reason?: 'recent_sign_in' | undefined): void;
+  markExpired(reason?: 'recent_sign_in'): void;
   /**
    * The session was ended somewhere else, for example by a sign-out in another tab. As `markExpired`,
    * and nothing sent before is sent again: the person who signs in next may be another one.
