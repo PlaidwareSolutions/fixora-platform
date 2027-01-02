@@ -84,6 +84,13 @@ export async function anotherTab(
   );
 }
 
+/** The device keeps the queued findings, and the page that made them never finished keeping them. */
+export const neverConfirmed = (page: Page): Promise<void> =>
+  page.evaluate((prefix) => {
+    for (const name of Object.keys(localStorage))
+      if (name.startsWith(prefix)) localStorage.removeItem(name);
+  }, READY);
+
 /** The keys of the sends the device keeps of one store. */
 export async function keptKeys(page: Page, storageKey: string): Promise<string[]> {
   const record = JSON.parse((await keptText(page, storageKey)) ?? '{}') as KeptRecord;

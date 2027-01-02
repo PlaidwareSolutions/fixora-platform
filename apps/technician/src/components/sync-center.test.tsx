@@ -128,6 +128,15 @@ describe('the Sync Center view (FIX-TECH-017)', () => {
     expect(out).not.toContain('Nothing on this device is waiting');
   });
 
+  it('a finding the device never confirmed is said to wait for a tap', () => {
+    const waiting = { operations: [operation], hidden: false, others: false };
+    const snapshot = { ...EMPTY, waiting };
+    const out = render({ snapshot, stands: () => 'provisional' });
+    expect(out).toContain('data-testid="sync-waiting-by-tap"');
+    expect(out).toContain('the app does not send it by itself');
+    expect(render({ snapshot })).not.toContain('sync-waiting-by-tap');
+  });
+
   it('Send now refused offline says nothing was sent', () => {
     const out = render({
       snapshot: { ...EMPTY, waiting: { operations: [operation], hidden: false, others: false } },

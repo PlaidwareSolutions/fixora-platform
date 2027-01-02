@@ -368,7 +368,8 @@ export function createKeptSends<T>(
       // refused: still there
     }
     // a full device may have room for the mark once the send is out of the record
-    return marked || mark(id);
+    if (!marked) mark(id);
+    return true;
   };
 
   /** Says that the app may send this one by itself. Whether the device took that; not yet read back. */

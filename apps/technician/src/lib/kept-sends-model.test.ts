@@ -44,7 +44,15 @@ const STEPS = [
 ] as const;
 type Step = (typeof STEPS)[number];
 /** What happens at one call of the storage. */
-type Fault = 'call' | 'outage' | 'writes' | 'full' | 'other forgets' | 'other sends' | 'sign out';
+type Fault =
+  | 'call'
+  | 'outage'
+  | 'writes'
+  | 'full'
+  | 'other forgets'
+  | 'other sends'
+  | 'sign out'
+  | 'new build';
 const FAULTS: readonly Fault[] = [
   'call',
   'outage',
@@ -53,13 +61,14 @@ const FAULTS: readonly Fault[] = [
   'other forgets',
   'other sends',
   'sign out',
+  'new build',
 ];
 const LASTING: readonly Fault[] = ['outage', 'writes', 'full'];
 interface Plan {
   readonly steps: readonly Step[];
   /** The first step of the run finds a finding in the list of the earlier build. */
   readonly earlier: boolean;
-  readonly answers: readonly ('none' | 'expired' | 'saved')[];
+  readonly answers: readonly ('none' | 'expired' | 'saved' | 'new build')[];
   readonly fault?:
     { readonly at: number; readonly kind: Fault; readonly lasts: 'step' | 'run' } | undefined;
 }
@@ -120,6 +129,7 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
         if (fault.kind === 'call') throw new Error('SecurityError');
         if (fault.kind === 'outage' || fault.kind === 'writes' || fault.kind === 'full')
           outage = fault.kind;
+        else if (fault.kind === 'new build') for (const each of pages) each.build.stale = true;
         else {
           acting = true;
           try {
@@ -222,8 +232,10 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
               if (page.draft === input.body.description) page.draft = undefined;
               return Promise.resolve({ ok: true, status: 201, data: {} });
             }
+            // no answer, and a new build took over while it was waited for
+            if (answer === 'new build') build.stale = true;
             const failure =
-              answer === 'none'
+              answer !== 'expired'
                 ? { kind: 'network', correlationId: 'n' }
                 : {
                     kind: 'api',
@@ -332,7 +344,8 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
     const refused = outage !== undefined || (faultSeen && !faultBefore);
     for (const key of earlierKeys)
       if (!truth.has(ENDED + key)) {
-        if (!refused && !unmarked.has(key))
+        // one that was answered may go out again: the same key gets the same answer
+        if (!refused && !unmarked.has(key) && !answered.has(key))
           say('a sign-out left the earlier build able to bring one back');
         unmarked.add(key);
         forgotten.delete(key);
@@ -440,10 +453,16 @@ const numbers = (seed: number): ((below: number) => number) => {
   };
 };
 
-const ANSWERS: readonly Plan['answers'][] = [[], ['expired'], ['saved'], ['none', 'saved']];
+const ANSWERS: readonly Plan['answers'][] = [
+  [],
+  ['expired'],
+  ['saved'],
+  ['none', 'saved'],
+  ['new build'],
+];
 
-/** MODEL_ALL=1: at every single call; otherwise at every third, which takes a third of the time. */
-const EVERY = process.env.MODEL_ALL === '1' ? 1 : 3;
+/** MODEL_ALL=1: at every single call; otherwise at every fifth, which takes a fifth of the time. */
+const EVERY = process.env.MODEL_ALL === '1' ? 1 : 5;
 let started = 0;
 /** Plays a run without a fault, then with every fault at the calls of the storage in it. */
 async function everywhere(plan: Plan, every: number, found: Map<string, string>): Promise<number> {
@@ -475,10 +494,10 @@ describe('every step, with the storage failing at every call', () => {
     for (const earlier of [false, true])
       for (const first of earlier ? STEPS : (['save 1'] as const))
         for (const second of STEPS)
-          for (const answers of [[], ['expired']] as const)
+          for (const answers of [[], ['expired'], ['saved'], ['new build']] as const)
             runs += await everywhere(
               {
-                steps: [first, second, 'round 1', 'old writes', 'open 2', 'round 2'],
+                steps: [first, second, 'save 1', 'round 1', 'old writes', 'open 2', 'round 2'],
                 earlier,
                 answers,
               },

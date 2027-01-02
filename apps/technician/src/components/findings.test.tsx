@@ -453,6 +453,21 @@ describe('FIX-TECH-016: a finding kept in the offline queue (D-8, D-9)', () => {
     expect(html).not.toMatch(/Finding saved|Fixora confirmed it/);
   });
 
+  it('one the device never confirmed is said to go by a tap only; one on the page alone says so', () => {
+    const shown = (stands: 'stored' | 'provisional' | 'memory') =>
+      render({ phase: 'ready', view: view() }, EMPTY, { kind: 'queued', operation, stands });
+    const byTap = shown('provisional');
+    expect(byTap).toContain('data-testid="finding-queued-by-tap"');
+    expect(byTap).toContain('the app does not send it by itself');
+    expect(byTap).not.toContain('The app sends it when the connection is back');
+    expect(byTap).not.toContain('not sent yet');
+    expect(byTap).toContain('data-testid="finding-send-now"');
+    expect(byTap).toContain('data-testid="finding-forget"');
+    expect(shown('memory')).toContain('Kept on this page only, not sent yet');
+    expect(shown('memory')).toContain('lost if you close this page');
+    expect(shown('stored')).not.toMatch(/finding-queued-(by-tap|page-only)/);
+  });
+
   it('a try with no answer says "may or may not"; not taken claims nothing of an earlier try', () => {
     const lost = render({ phase: 'ready', view: view() }, EMPTY, {
       kind: 'queued',

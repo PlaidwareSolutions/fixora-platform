@@ -21,6 +21,7 @@ import {
   expectSaidUnchecked,
   keptKeys,
   keptText,
+  neverConfirmed,
 } from '../harness/other-tab.js';
 import {
   pageErrors,
@@ -637,6 +638,36 @@ test.describe('two tabs, and a device that cannot be read', () => {
     expect(await keptKeys(page, QUEUE_KEY)).toHaveLength(1);
     expect(await storedQueue(page)).toContain('The other person’s words.');
     await expect(second.getByTestId('finding-queued-text')).toHaveText('The other person’s words.');
+  });
+
+  test('a finding the device never confirmed: a page opened later shows it and does not send it; "Send now" does, under its key', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    await mock(page);
+    await queuedOffline(page);
+    const [key] = await keptKeys(page, QUEUE_KEY);
+    await page.goto('about:blank');
+    await page.context().setOffline(false);
+    // any page of the app's origin that starts no round of its own
+    await page.route('**/quiet', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<title>quiet</title>' }),
+    );
+    await page.goto('/quiet');
+    await neverConfirmed(page);
+    await page.goto(`/jobs/${REQUEST}/findings`);
+    await expect(page.getByTestId('finding-queued-by-tap')).toBeVisible();
+    await expect(page.getByTestId('finding-queued-text')).toHaveText(WORDS);
+    await page.waitForTimeout(2_500); // the app's own round would have gone out by now
+    expect(posts).toEqual([]);
+    await page.goto('/sync');
+    await expect(page.getByTestId('sync-waiting-by-tap')).toBeVisible();
+    await page.goto(`/jobs/${REQUEST}/findings`);
+    await page.getByTestId('finding-send-now').click();
+    await expect.poll(() => posts.length).toBeGreaterThan(0);
+    expect(new Set(posts.map((post) => post.key))).toEqual(new Set([key]));
   });
 
   test('a page that opens while the device cannot be read begins nothing new; once it can, the kept finding is there under its one key', async ({

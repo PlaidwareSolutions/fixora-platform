@@ -211,6 +211,8 @@ This amends S-4, D-5 of the intent stores and the offline queue of FIX-TECH-016.
 3. A send without a definite answer is never lost or written over, this person's or another's, and no second key is given while its state is uncertain.
 4. A device that cannot be read is not an empty one. Nothing is removed, written back or called forgotten after a read that failed.
 5. Every send can be cleared in the end, and a technician can go on working on a device that never allows storage. The screen says when something is kept, or cannot be checked now. It says "nothing was sent" only when no request of that tap went out.
+6. The app sends nothing by itself, and calls nothing kept or forgotten, unless the device confirmed it with a read that worked.
+7. A page whose build was replaced sends no further request, not even a retry.
 
 ### 10.2 The design
 
@@ -218,10 +220,14 @@ This amends S-4, D-5 of the intent stores and the offline queue of FIX-TECH-016.
 - **One entry for each send.** Its name holds the store, the person and the key of the send: `fixora-technician-send.v1/<store>/<person>/<key>`. Keeping a send is one write and removing it is one removal, so a change of one send cannot touch another one. Two people's sends never share a name, even with the same key.
 - **A page remembers what it was told** (`PageSends`): the sends it knows of, whether the device had taken each, and those that were answered. All stores and screens of a page share it.
 - **Every step reads the device again**, and a read either works as a whole or says that it did not.
-- **Beginning a send** is: read, write its entry, read again. When another send for the same thing has appeared, or the second read fails, the new one is taken back. It has not been sent, and the words are still on the page.
+- **Beginning a send** is: read, write its entry, read again. When another send for the same thing has appeared, or the second read fails, the new one is taken back. It has not been sent, and the words are still on the page. If it is not seen to be gone, it stays shown on this page too, so it gets no second key beside it.
+- **An entry is written once.** A refused write means the device never took the send (`memory`). A write that was taken, with the entry gone at the next read, means that another tab ended it: it is `gone`, never `memory`, and is not written again.
+- **A queued finding has a second name**, `fixora-technician-ready.v1/<store>/<person>/<key>` (the time, nothing else), written after the entry was read back. The entry alone is *provisional*: the app's own round leaves it alone. With both names it is *ready*. Without the entry the second name means nothing, so one written late brings nothing back, and the next read clears it. Only the offline queue has it, because nothing else is sent without a tap.
+- **The last word is uncertain** when "ready" was taken and cannot be read back. The page then says that the finding is to be counted on as kept, and that the app may send it.
+- **A tap while online does not need "ready".** An online Save goes out with the tap, from a store that the app never sends from by itself. "Send now" on a provisional finding first makes it ready. If the device refuses that, the tap still sends it, it stays provisional, and a try without an answer is told as "may or may not".
 - **"Forget it"** reports success only when a later read that worked no longer finds the send.
 - **A definite answer** ends the send on this page at once. If the device refuses the removal, every later read asks for it again.
-- **Before every attempt**, retries included, a send asks for its standing (`keptSend`, `Replayer`).
+- **Before every request** of a round (the read of the person, each retry, and the one after a renewed sign-in) the replayer asks whether this build is still the current one. Before every try of a finding it also reads the entry and "ready" again. Every other send asks for its standing before every attempt (`keptSend`).
 - **"Send now"** carries the ids of the findings that the page shows (`Replayer.replay(ids)`), through the update gate too. The app's own round (the connection is back, a sign-in, a screen is opened) still sends everything that waits. The read that follows a stopped tap starts no such round.
 
 ### 10.3 The states of a send
@@ -229,8 +235,9 @@ This amends S-4, D-5 of the intent stores and the offline queue of FIX-TECH-016.
 | State | Meaning | Shown | Sent | Forgotten | New send for the same thing |
 | --- | --- | --- | --- | --- | --- |
 | `memory` | The device never took it; it lives on this page only | yes | yes | yes | no |
-| `stored` | The device took it, and a read just now found it | yes | yes | yes, once a read confirms it | no |
-| `unsure` | The device took it, or may hold it, and cannot be read now | yes, as last known | no | no, the page says so | no |
+| `stored` | The device took it, and a read just now found it (for a queued finding: ready too) | yes | yes | yes, once a read confirms it | no |
+| `provisional` | A queued finding whose entry is there and whose "ready" is not | yes, saying that the app does not send it by itself | only by a tap on it | yes, once a read confirms it | no |
+| `unsure` | The device took it, or may hold it, and cannot be read now; or "Forget it" was asked for and could not be marked (10.4) | yes, as last known | no | no, the page says so | no |
 | `gone` | Answered, forgotten or replaced | no | no | nothing to forget | yes |
 
 "The device never allows storage" means: there is no storage, or this page has never read or written it and a trial write is refused too. The page then works from memory. One accepted read or write rules that out for the rest of the page.
@@ -239,7 +246,23 @@ This amends S-4, D-5 of the intent stores and the offline queue of FIX-TECH-016.
 
 - Earlier builds keep all sends of a store in one record. Its sends are read and sent under their own key, and stay in the record until they are answered or forgotten, so a tab that still runs the earlier build sees them too. Nothing new goes into it.
 - A send removed from that record leaves a mark (`fixora-technician-gone.v1/...`, the ids and the time, no words). A tab of the earlier build that writes back a list it read before cannot revive it. A mark goes after 30 days.
+- The mark is written and read back **before** the send leaves the record. If the device refuses it, the send stays in the record, "Forget it" says that it is still kept, and this page does not send it by itself.
+- At a sign-out each mark, and each send still in the record, becomes `fixora-technician-ended.v1/<random id of the send>` with the time: no person, no store. It goes after 30 days. If the device refuses it twice, nothing is left.
 - The names do not begin with `fixora.technician.`, because the earlier build removes every name of that kind that it does not know when it loads.
+
+What a tab of the build on `main` (before this change) does beside this one:
+
+| Situation | The earlier build's tab | This build's tab |
+| --- | --- | --- |
+| This build keeps a new send | Does not see it, and may begin its own for the same thing | Shows both, the older first; each goes under its own key |
+| The earlier build keeps a new send | Keeps it in its list | Sees it at the next read, as ready |
+| This build forgets or has the answer of a send in the list | Does not see it any more once it reads again. If it writes back an older list, it shows it again and may send it, because it does not know marks | It stays gone |
+| The earlier build forgets or has the answer of a send in the list | Gone | Gone at the next read |
+| The earlier build answers a send while this build's try of it is out | The same key, so Fixora records it once | The same |
+| A sign-out in this build | Its list is gone. One that it writes back is its own to show and send | What was in the list stays gone by its random id |
+| A sign-out in the earlier build | Clears its list only | Its own entries stay until a sign-out on this build (10.6) |
+| The device returns to the earlier build | Sees the list only. The entries, "ready" names and marks stay unread and are not removed | Not running |
+| The device comes back to this build | Not running | Finds its entries again. One older than the time its store allows is dropped |
 
 ### 10.5 The orders of events considered
 
@@ -267,7 +290,7 @@ R: `kept-sends-reported.test.ts`. K: `kept-sends.test.ts`, whose test names begi
 | 14 | A page loads while somebody else begins a send | Theirs stays | K |
 | 15 to 19 | The earlier build's record, a tab of that build, its load, the age of marks | As in 10.4 | K |
 | 20, 21 | A record or an entry that this build cannot read | It alone is removed. The person is told of a record that cannot be read, of an entry that is not readable text, and of an unusable queued finding. An entry of another store that reads well but that its store cannot use, or that is too old, goes without a word | K |
-| 22 | Sign-out | Everything of the store goes | K |
+| 22 | Sign-out | Everything of the store goes; of the earlier builds' record the random ids stay | K |
 | 23 | The device becomes unreadable between two tries of a queued finding | No further try; kept, and told as a try without an answer | K |
 | 24 to 26 | A tap on one finding, a tap during the app's round, and the reverse | Each sends what it means, one round at a time | K |
 | 27 | Answered while nothing can be read or written | Not sent again by this page | K |
@@ -276,6 +299,14 @@ R: `kept-sends-reported.test.ts`. K: `kept-sends.test.ts`, whose test names begi
 | 30 | The device cannot be read: before the first try of a tap, or after a try that got no answer | Before: "nothing was sent" just now. After: no further try, and the page says that Fixora may or may not have received it. Kept in both | K, B |
 | 31 | Answered or forgotten in another tab, or another person signed in, before or after a try | No further try. The page says "answered or forgotten in another tab", or is read for the other person; neither says whether it was sent | K |
 | 32 | The app's round or "Send now" stops after a try of a queued finding went out | The Sync Center and the job say "may or may not", never "nothing was sent" | K, `sync-center-rounds.test.ts` |
+| 33 | Ended in another tab between its write and its check | Not written again, not sent; the page says that it was answered or forgotten in another tab | C, M |
+| 34 | The write is taken, then the device refuses everything for a while | The words stay. A page opened later shows the finding and does not send it; a tap does | C, M, B |
+| 35 | A new build takes over during a try, the wait after it, a renewed sign-in or the read of the person | No further request; the finding stays, and a try without an answer is told | C, M |
+| 36 | A finding of the earlier builds' list is forgotten and the mark is refused | Not called forgotten, and not sent by this page | C, M |
+| 37 | The queue cannot be read on a new page while an update waits | The update is held; the queue is looked at again every 15 seconds until it can be read | C |
+| 38 | A finding told as "not checked" is sent in another tab, then saved again here | The first is told as ended elsewhere before a second key is made | M |
+
+C: `kept-sends-confirmed.test.ts`. M: `kept-sends-model.test.ts`, which plays two pages, a tab of the earlier build, every step of 10.2, and one failure or one act of the other page at the calls of the storage in between. It compares what the person was told, what went out and what the device holds.
 
 ### 10.6 Limits
 
@@ -285,12 +316,16 @@ R: `kept-sends-reported.test.ts`. K: `kept-sends.test.ts`, whose test names begi
 - **A sign-out while the device refuses removals** leaves entries behind. Nothing of them is shown to, or sent for, another person. A load by another person removes what is left in the job, visit and offer stores, and the next sign-out on this build tries again for every store.
 - **G-TECH-017-3 (follow-up, privacy): queued findings left by such a sign-out.** A load by another person does not remove them, so their words stay in the device's storage until a later sign-out removes them or their own person sends or forgets them. Removing them at that load needs care: a queued finding was never sent, and the same state is left when a session merely ended. Its person may come back, and that work must not be lost. Owner: the lead.
 - **A sign-out in a tab of the earlier build** clears only the single record of that build. The entries of this build stay until a sign-out on this build, or as in the two points above.
-- **A send said to be "not taken" can still be stored**, when the device takes the write and then refuses both the read and the removal. This page never sends it and asks for its removal again at every later read. A page opened before that succeeds finds it as a kept send of the same person: it shows it, and a queued finding then goes out with the next round.
-- **`OfflineQueue.remove` and `forget` go by the id alone** and act on every person's queued finding with that id. Ids are made at random for each finding, so two people do not share one in practice; the other stores go by the person and the key.
+- **A send whose keeping could not be checked can still be stored**, when the device takes the write and then refuses both the read and the removal. Every page then shows it. A queued finding goes out only with a tap; the other stores never send without one.
+- **The earlier build does not know marks.** If it writes back an older list, its own tab may show and send a finding that was forgotten here. This ends when that tab is closed or updated.
+- **A sign-out while the device refuses the random id** leaves nothing of a send in the earlier builds' list. If a tab of that build then writes its list back, the finding waits again for the same person. Privacy goes first here. The same holds for an answered one whose mark was refused; it goes out under its own key, and Fixora gives the same answer.
+- **A device that can be read by nobody holds a waiting update** for as long as that lasts. The person sees the update as waiting; closing every tab of the app applies it. Follow-up: G-TECH-017-4, storage that is unavailable on a new page. Owner: the lead.
 
 ### 10.7 Evidence
 
 - The reported orders of events (`kept-sends-reported.test.ts`, 19 tests) all failed on the code before this change and pass with it.
 - Each rule was broken by hand once and a test failed: 25 breaks in the unit tests (the states, a begin, a removal, the marks, the names, the page's memory, the replay and the Sync Center) and two in the browser (the ids through the update gate, and the read after a stopped tap). The code was restored after each.
 - Rows 30 to 32: the tests failed before this change, and the two places that remember a request that went out (`owner.ts`, `offline-replay.ts`) were each broken by hand once.
+- Rows 33 to 37: seven of the nine tests in `kept-sends-confirmed.test.ts` failed on the code before this change. The model test found row 38 and the next point beyond what was reported. Each of nine hand breaks of these rules made the model test fail.
+- Words still in the form after "Send now" recorded the same finding could have been saved once more; they now leave the form.
 - The browser tests found two things that the unit tests had not: the update gate dropped the ids of a tap, and the read after a stopped tap started a round of its own.
