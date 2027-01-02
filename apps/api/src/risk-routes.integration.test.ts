@@ -428,6 +428,78 @@ describe('FIX-RISK-005 authoring routes (AC-13, AC-14)', () => {
     }
   });
 
+  test('a hold names a known person or home: a closed account is accepted; another kind, an unknown id and a failed read are refused with nothing written', async () => {
+    const person = await adminUser(a());
+    admins(a(), [author, approver]); // registering a person replaced the authoriser
+    await a().admin.rows('ALTER TABLE identity.users DISABLE TRIGGER USER');
+    await a().admin.rows("UPDATE identity.users SET status = 'CLOSED' WHERE id = $1", [
+      person.userId,
+    ]);
+    await a().admin.rows('ALTER TABLE identity.users ENABLE TRIGGER USER');
+    const placed = await placeHold(a(), author, {
+      type: 'user',
+      id: person.userId.toUpperCase(),
+    });
+    expect(placed.status).toBe(201);
+    const [stored] = await a().admin.rows<{ subject_id: string }>(
+      'SELECT subject_id FROM risk.retention_holds WHERE id = $1',
+      [placed.data.hold_id as string],
+    );
+    expect(stored?.subject_id).toBe(person.userId);
+
+    const before = await counts(a());
+    const refusal = async (subject_type: string, subject_id: string) => {
+      const response = await a().call({
+        operationId: 'placeRetentionHold',
+        method: 'POST',
+        path: PATHS.holds,
+        principal: author,
+        body: { subject_type, subject_id, kind: 'legal', reason: 'Notice received' },
+      });
+      return [response.status, response.code];
+    };
+    expect(await refusal('users', person.userId)).toEqual([400, 'RISK_REQUEST_INVALID']);
+    expect(await refusal('user', 'nobody')).toEqual([400, 'RISK_REQUEST_INVALID']);
+    // an id of the other kind is as unknown as an invented one
+    for (const [type, id] of [
+      ['user', randomUUID()],
+      ['property', randomUUID()],
+      ['property', person.userId],
+    ] as const) {
+      expect(await refusal(type, id)).toEqual([422, 'RETENTION_HOLD_SUBJECT_UNKNOWN']);
+    }
+    a().holdSubject.fail(new Error('the owning domain is down'));
+    try {
+      expect(await refusal('user', person.userId)).toEqual([503, 'RISK_INPUT_SOURCE_UNAVAILABLE']);
+    } finally {
+      a().holdSubject.fail(undefined);
+    }
+    await expectNothingWritten(a(), before);
+  });
+
+  test('a stored hold on another kind stays readable and can be released', async () => {
+    const id = randomUUID();
+    const [hold] = await a().admin.rows<{ id: string }>(
+      "INSERT INTO risk.retention_holds (subject_type, subject_id, kind, reason, placed_by_actor_type, placed_by_actor_id, placed_at) VALUES ('case', $1, 'legal', 'Placed before', 'user', $2, now()) RETURNING id",
+      [id, randomUUID()],
+    );
+    const listed = await a().call({
+      operationId: 'getRetentionHolds',
+      method: 'GET',
+      path: `${PATHS.holds}?subject_type=case&subject_id=${id}`,
+      principal: author,
+    });
+    expect(listed.data).toMatchObject({ held: true });
+    const released = await a().call({
+      operationId: 'releaseRetentionHold',
+      method: 'POST',
+      path: PATHS.release(hold?.id ?? ''),
+      principal: approver,
+      body: { expected_version: 1, reason: 'Matter closed' },
+    });
+    expect(released.status).toBe(200);
+  });
+
   /** The `trust_risk.policy_version.retired{path=command}` recordings so far. */
   function retiredCount(): number {
     return a().metrics.filter(

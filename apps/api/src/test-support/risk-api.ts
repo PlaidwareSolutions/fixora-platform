@@ -187,6 +187,16 @@ export async function walk(
   return activated.data;
 }
 
+/** Stores a home with this id, so a hold can name it; returns the id. */
+export async function knownHome(api: IdentityApi, id: string = randomUUID()): Promise<string> {
+  await api.admin.rows(
+    "INSERT INTO home.properties (id, status) VALUES ($1, 'DRAFT') ON CONFLICT (id) DO NOTHING",
+    [id],
+  );
+  return id;
+}
+
+/** Places a hold; a home it names is stored first. */
 export async function placeHold(
   api: IdentityApi,
   principal: Principal,
@@ -196,6 +206,7 @@ export async function placeHold(
   },
   reason = 'Litigation notice received for this property',
 ): Promise<CallResult> {
+  if (subject.type === 'property') await knownHome(api, subject.id);
   return api.call({
     operationId: 'placeRetentionHold',
     method: 'POST',

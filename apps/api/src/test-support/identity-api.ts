@@ -96,6 +96,7 @@ import { composeCustomerIdentity } from '../composition/customer-identity.js';
 import { composeGrowthPorts } from '../composition/growth.js';
 import { createIncidentWorkOrderReader } from '../composition/incident-work-order.js';
 import { createBlockSubjectReader } from '../composition/block-subject.js';
+import { createHoldSubjectReader } from '../composition/hold-subject.js';
 import { composeOverrideScope } from '../composition/override-scope.js';
 import {
   createEligibilityBlockAdapter,
@@ -548,6 +549,8 @@ export interface IdentityApi {
     readonly reads: number;
     fail(error: Error | undefined): void;
   };
+  /** FIX-RISK-005: the place-hold route's subject read over the real facades; it can be made to fail. */
+  readonly holdSubject: { fail(error: Error | undefined): void };
   /**
    * FIX-ID-007: the organization confirmation the organization routes call; the real Supply facade
    * on the decision pool unless a test makes it fail. It counts reads.
@@ -1006,6 +1009,13 @@ export async function startIdentityApi(
   };
   // D3: the real geography query on the decision pool, counted and replaceable
   const homeFacade = createHomeIntelligenceFacade({ database: decision });
+  const realHoldSubject = createHoldSubjectReader(identityFacade, homeFacade);
+  let holdSubjectFailure: Error | undefined;
+  const holdSubject = {
+    fail(error: Error | undefined) {
+      holdSubjectFailure = error;
+    },
+  };
   let geographyFailure: Error | undefined;
   let geographyAnswer: { readonly value: unknown } | undefined;
   let geographyReads = 0;
@@ -1619,6 +1629,10 @@ export async function startIdentityApi(
           overrideScope: scopeReader,
           incidentWorkOrder: incidentWorkOrderReader,
           blockSubject: blockSubjectReader,
+          holdSubject: (subject) =>
+            holdSubjectFailure === undefined
+              ? realHoldSubject(subject)
+              : Promise.reject(holdSubjectFailure),
           environment: options.environment ?? 'development',
           telemetry: riskTelemetry,
         },
@@ -1723,6 +1737,7 @@ export async function startIdentityApi(
     },
     incidentWorkOrder,
     blockSubject,
+    holdSubject,
     organizations,
     authorizer,
     provider,

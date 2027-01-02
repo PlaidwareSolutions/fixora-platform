@@ -181,7 +181,7 @@ describe('FIX-ID-002 queries (D4, D16)', () => {
     expect(statements).toEqual([]);
   });
 
-  test('the facade: nine queries, camelCase views, no transaction parameter (AC-11; FIX-ID-005 D9; FIX-ENG-002 D-5; FIX-ID-008 D-5)', async () => {
+  test('the facade: ten queries, camelCase views, no transaction parameter (AC-11; FIX-ID-005 D9; FIX-ENG-002 D-5; FIX-ID-008 D-5)', async () => {
     expect(() => createCustomerIdentityFacade({ database: {} as Database })).toThrow(TypeError);
     const { database } = fakeDatabase(userRows('SUSPENDED'));
     const facade = createCustomerIdentityFacade({ database });
@@ -195,9 +195,11 @@ describe('FIX-ID-002 queries (D4, D16)', () => {
       'listOrganizationAdministrators', // FIX-CON-013 Part 3: user ids only, no role key
       'mayUseVoiceInput', // FIX-ID-010 D-7: asked before every send of a person's speech
       'resolveActor',
+      'userExists', // FIX-RISK-005, 2027-01-02: whether an account has this id, a boolean only
     ]);
     expect(facade.getOrganizationMemberships.length).toBe(1);
     expect(facade.isSoleActivePlatformHolder.length).toBe(2);
+    expect(facade.userExists.length).toBe(1);
     expect(facade.resolveActor.length).toBe(2);
     expect(facade.getPropertyAccess.length).toBe(1);
     expect(facade.getEffectiveConsent.length).toBe(1);

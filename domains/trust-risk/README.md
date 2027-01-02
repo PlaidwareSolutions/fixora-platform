@@ -389,6 +389,8 @@ activated fails closed with `POLICY_UNRESOLVED`.
   `sole-holder`) when a fact the route reads as command input cannot be read. `POLICY_SCOPE_INVALID`
   gains the `details.reason` `unknown-node` (the route found no Market or Service Region of that id
   and level). Trust & Risk declares no port: the route reads both facts (ADR-0011 S4).
+- **Subject of a new hold (amendment of 2027-01-02).** The place route takes a `user` or a `property` by
+  uuid and asks the owning domain if it exists: `RETENTION_HOLD_SUBJECT_UNKNOWN` (VALIDATION 422).
 - **Rows.** The ten permissions land in the Customer & Identity migration `0020_identity-risk-permissions.sql`,
   held by `platform_admin` only; who may place or release a hold beyond that is open (FD-14 F-6).
 
