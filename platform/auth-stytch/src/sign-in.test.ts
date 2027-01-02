@@ -66,6 +66,7 @@ const sessionAnswer = (extra: Record<string, unknown> = {}) => ({
     session_token: SESSION_TOKEN,
     session_jwt: SESSION_JWT,
     session: {
+      session_id: 'session-test-1',
       user_id: USER_ID,
       started_at: STARTED,
       authentication_factors: [{ type: 'otp', delivery_method: 'email' }],
@@ -164,6 +165,7 @@ describe('the Stytch server sign-in adapter (FIX-SEC-005 D10)', () => {
     expect(outcome.kind).toBe('signed_in');
     if (outcome.kind !== 'signed_in') return;
     expect(outcome.session.subject).toBe(USER_ID);
+    expect(outcome.session.id).toBe('session-test-1');
     expect(outcome.session.startedAt).toBe(Date.parse(STARTED));
     expect(outcome.session.bearer.reveal()).toBe(SESSION_JWT);
     expect(outcome.session.sessionToken.reveal()).toBe(SESSION_TOKEN);

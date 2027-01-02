@@ -24,6 +24,7 @@ function fakeKv(clock: { at: number }) {
 const session = (endsAt: number): SessionEntry => ({
   kind: 'session',
   session: {
+    id: 'session-1',
     subject: 'person-1',
     sessionToken: new BearerCredential('session-token-secret'),
     bearer: new BearerCredential('bearer-secret'),
@@ -57,6 +58,7 @@ describe('the Redis staff session store (FIX-SEC-005 Part 3c)', () => {
     const first = await store.get(must(key));
     expect(first).toMatchObject({ kind: 'session', bearerAt: 1000, endsAt: 100_000 });
     if (first?.kind !== 'session') throw new Error('expected a session');
+    expect(first.session.id).toBe('session-1');
     expect(first.session.bearer.reveal()).toBe('bearer-secret');
     expect(first.session.sessionToken.reveal()).toBe('session-token-secret');
     expect((await store.get(must(key)))?.revision).toBe(first.revision);

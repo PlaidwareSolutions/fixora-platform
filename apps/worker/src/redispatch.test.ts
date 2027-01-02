@@ -123,7 +123,13 @@ function script(rows: readonly RowSpec[], markers: string[] = [], openFailures: 
 }
 
 function publisherFake(
-  options: { present?: string[]; available?: boolean; hasJobError?: Error } = {},
+  options: {
+    present?: string[];
+    available?: boolean;
+    hasJobError?: Error;
+    /** `queue|eventId` of the jobs that ended as failed, and how long ago. */
+    failed?: Record<string, { agoMs: number; stalled?: boolean }>;
+  } = {},
 ) {
   const sent: string[] = [];
   const sentTo: string[] = [];
@@ -139,6 +145,16 @@ function publisherFake(
         if (options.hasJobError !== undefined) return Promise.reject(options.hasJobError);
         return Promise.resolve(
           (options.present ?? []).some((p) => p === e.event_id || p === `${queue}|${e.event_id}`),
+        );
+      },
+      findFailedJob: (e: { event_id: string }, queue: string) => {
+        const found = options.failed?.[`${queue}|${e.event_id}`];
+        return Promise.resolve(
+          found && {
+            attempts: 5,
+            stalled: found.stalled ?? true,
+            failedAt: new Date(NOW.getTime() - found.agoMs),
+          },
         );
       },
       publish: (e: { event_id: string }, queue?: string) => {
@@ -272,6 +288,62 @@ describe('the detection rule', () => {
     expect(
       sink.records.filter((r) => r.message === 'event redispatched').map((l) => l.consumer),
     ).toEqual([OTHER_CONSUMER]);
+  });
+});
+
+describe('a job that ended as failed, with no record', () => {
+  const id = idOf(1);
+  const failed = (key: string, agoMs: number, stalled = true) =>
+    publisherFake({ present: [id], failed: { [key]: { agoMs, stalled } } });
+
+  test('is recorded once for each consumer still owed the event, and never sent', async () => {
+    const db = script([{ n: 1 }], [`${OTHER_CONSUMER}|${id}`]);
+    const pub = failed(`core-jobs|${id}`, 60_000);
+    const { job, context, sink } = build(db, pub, {
+      consumers: [consumer(PROPERTY_CONSUMER), consumer(OTHER_CONSUMER), consumer('a.third')],
+    });
+    const result = await job.run(context);
+    expect(result).toMatchObject({
+      outcome: 'succeeded',
+      summary: { set_aside: 1, in_flight: 0, redispatched: 0, settled: 0 },
+    });
+    expect(db.recorded).toEqual([
+      { jobType: `event-consumer:${PROPERTY_CONSUMER}`, jobId: id, code: 'EVENT_JOB_STALLED' },
+      { jobType: 'event-consumer:a.third', jobId: id, code: 'EVENT_JOB_STALLED' },
+    ]);
+    expect(pub.sent).toEqual([]);
+    expect(JSON.stringify(sink.records)).not.toContain('payload-value');
+  });
+
+  test('its own worker has a minute to write the record; a failure of another kind is UNKNOWN', async () => {
+    const db = script([{ n: 1 }]);
+    const early = build(db, failed(`core-jobs|${id}`, 59_999));
+    expect((await early.job.run(early.context)).summary).toMatchObject({
+      set_aside: 0,
+      in_flight: 1,
+    });
+    expect(db.recorded).toEqual([]);
+    const late = build(db, failed(`core-jobs|${id}`, 60_000, false));
+    await late.job.run(late.context);
+    expect(db.recorded.map((r) => r.code)).toEqual(['UNKNOWN']);
+  });
+
+  test('with an open record it is settled, as before', async () => {
+    const db = script([{ n: 1 }], [], [`event-consumer:${PROPERTY_CONSUMER}|${id}`]);
+    const { job, context } = build(db, failed(`core-jobs|${id}`, 60_000));
+    await job.run(context);
+    expect(db.recorded).toEqual([]);
+    expect(db.settled).toEqual([id]);
+  });
+
+  test.each([
+    ['fixora.diagnosis_ai.media_uploaded', 'ai-media:ValidateMedia'],
+    ['fixora.diagnosis_ai.diagnostic_case_submitted', 'ai-media:RunOrchestrator'],
+  ])('of the AI worker: %s is recorded as %s', async (type, jobType) => {
+    const db = script([{ n: 1, type }]);
+    const { job, context } = build(db, failed(`ai-media|${id}`, 60_000));
+    await job.run(context);
+    expect(db.recorded).toEqual([{ jobType, jobId: id, code: 'EVENT_JOB_STALLED' }]);
   });
 });
 

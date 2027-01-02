@@ -7,12 +7,15 @@
  * that arrives before start-up completes exits 1 at once: no work is in flight yet, and a start-up
  * await (a database connect to an unreachable host) could otherwise hold the process. A
  * configuration problem is reported as the standard findings on standard error and exits 1; no
- * value is ever printed. `pnpm --filter @fixora/ai-worker start` runs the built `dist/main.js`.
+ * value is ever printed. Any other failure, and an error nobody caught (`uncaught.ts`), is one log
+ * line without the error's message. `pnpm --filter @fixora/ai-worker start` runs the built `dist/main.js`.
  * FIX-DIAG-009 (plan D-4): with `DIAGNOSIS_PROCESSING=on` the bootstrap calls the composer below,
  * which builds the media jobs and the route-only orchestration from the configuration (the private
  * store, FFmpeg from the image, no AI provider); with the switch unset or `off` it is never called
  * and the process is the placeholder above, unchanged.
  */
+import { uncaught } from './uncaught.js';
+
 import { ConfigError, formatFinding } from '@fixora/platform-config';
 
 import { startAiWorker } from './bootstrap.js';
@@ -37,6 +40,7 @@ startAiWorker({
   onStarted: () => {
     started = true;
   },
+  onTelemetry: uncaught.reportTo,
 }).then(
   () => {
     process.exitCode = 0;
@@ -45,9 +49,7 @@ startAiWorker({
     if (error instanceof ConfigError) {
       for (const finding of error.findings) process.stderr.write(`${formatFinding(finding)}\n`);
     } else {
-      const name = error instanceof Error ? error.name : 'Error';
-      const message = error instanceof Error ? error.message : 'unknown failure';
-      process.stderr.write(`fixora-ai-worker failed to start: ${name}: ${message}\n`);
+      uncaught.writeFailure('failed to start', error);
     }
     process.exitCode = 1;
   },

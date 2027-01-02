@@ -534,8 +534,12 @@ describe('G-COM-006-1: a card hold that ends before it is charged', () => {
           expect(view).not.toHaveProperty('hold_ended');
         }
         expect(await page()).toMatchObject({ hold_replacement: null });
-        for (const again of [askNewHold(fake.scripts.replaceAuthorization, 'pi_no'), askCharge()]) {
-          expect((await appRejection(again)).details).toMatchObject({
+        // one after the other: a request started early can be refused before anybody waits for it
+        for (const again of [
+          () => askNewHold(fake.scripts.replaceAuthorization, 'pi_no'),
+          () => askCharge(),
+        ]) {
+          expect((await appRejection(again())).details).toMatchObject({
             precondition: 'CHARGE_REPORTED',
           });
         }

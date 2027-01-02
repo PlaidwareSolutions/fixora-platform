@@ -283,6 +283,11 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
           return { kind: 'unavailable', entry };
         }
         if (answer.kind === 'ended') {
+          // as below: an answer about a session the authenticator step has replaced ends nothing
+          const held = await store.get(key);
+          if (held?.kind === 'session' && held.revision !== entry.revision) {
+            return { kind: 'live', entry: held };
+          }
           endStreams(key);
           await store.delete(key);
           return { kind: 'ended' };
@@ -472,14 +477,34 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
     const { session } = live.entry;
     const answer = await provider.authenticateTotp(session.subject, session.sessionToken, code);
     if (answer.kind === 'failed') return json(200, failed(answer.reason));
-    // the factor joins the same session: its start and so its end do not move
+    // one sign-in holds one session: when the provider answers the step with another one, the one that
+    // is not kept is ended there. The provider adapter logs a failure; it does not stop the sign-in.
+    const replaced =
+      session.id !== undefined &&
+      answer.session.id !== undefined &&
+      session.id !== answer.session.id;
+    const endAtProvider = async (left: ProviderSession): Promise<void> => {
+      if (replaced) await provider.revoke(left.sessionToken).catch(() => false);
+    };
+    // whatever session holds the factor, the start and so the end of the sign-in do not move
     const next: SessionEntry = {
       kind: 'session',
       session: answer.session,
       bearerAt: now(),
       endsAt: Math.min(live.entry.endsAt, endOf(answer.session)),
     };
-    if (!(await store.update(live.key, next))) return json(200, failed('expired'), cleared());
+    let kept: boolean;
+    try {
+      kept = await store.update(live.key, next);
+    } catch (error) {
+      await endAtProvider(answer.session);
+      throw error;
+    }
+    if (!kept) {
+      await endAtProvider(answer.session);
+      return json(200, failed('expired'), cleared());
+    }
+    await endAtProvider(session);
     return json(200, { outcome: 'verified' });
   }
 

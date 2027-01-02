@@ -119,6 +119,41 @@ describe('createBullmqEventPublisher over a scripted queue', () => {
     await failing.close();
   });
 
+  test('findFailedJob answers only for a job that ended as failed, and says whether it was set aside', async () => {
+    const at = 1_800_000_000_000;
+    const asked = async (state: string, job: object | undefined) => {
+      const publisher = createBullmqEventPublisher({
+        connection,
+        environment: 'development',
+        logger,
+        createQueue: () => ({
+          add: () => Promise.resolve(),
+          getJob: () =>
+            Promise.resolve(
+              job && { ...job, getState: () => Promise.resolve(state), timestamp: 1 },
+            ),
+          close: () => Promise.resolve(),
+        }),
+      });
+      const found = await publisher.findFailedJob(envelope, 'core-jobs');
+      await expect(publisher.findFailedJob(envelope, 'ai-media')).rejects.toThrow(TypeError);
+      await publisher.close();
+      await expect(publisher.findFailedJob(envelope, 'core-jobs')).rejects.toThrow(TypeError);
+      return found;
+    };
+    const job = { attemptsStarted: 5, stalledCounter: 4, finishedOn: at };
+    expect(await asked('failed', job)).toEqual({
+      attempts: 5,
+      stalled: true,
+      failedAt: new Date(at),
+    });
+    expect(await asked('failed', { ...job, stalledCounter: 3 })).toMatchObject({ stalled: false });
+    for (const state of ['waiting', 'active', 'delayed', 'completed', 'unknown']) {
+      expect(await asked(state, job), state).toBeUndefined();
+    }
+    expect(await asked('failed', undefined)).toBeUndefined();
+  });
+
   test('G-OPS-004-7: a Diagnosis event goes to both its queues under the event id; the sweep names one queue, and a queue outside the route is refused', async () => {
     const submitted = {
       ...envelope,

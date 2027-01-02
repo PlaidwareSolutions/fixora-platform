@@ -6,6 +6,8 @@ const { startAiWorker } = vi.hoisted(() => ({
   startAiWorker: vi.fn<(options: AiWorkerBootstrapOptions) => Promise<void>>(),
 }));
 vi.mock('./bootstrap.js', () => ({ startAiWorker }));
+// the real one would end the test process
+vi.mock('./uncaught.js', () => ({ uncaught: { reportTo: vi.fn(), writeFailure: vi.fn() } }));
 
 /**
  * The entry point's signal handling (FIX-DEP-001): a signal before start-up completes exits at once,

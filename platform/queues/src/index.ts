@@ -20,6 +20,7 @@ export { redisSection } from './config.js';
 export type { RedisConfig } from './config.js';
 export {
   EVENT_CONSUMER_TIMEOUT,
+  EVENT_JOB_STALLED,
   EVENT_REDISPATCH_EXPIRED,
   QUEUE_PUBLISH_FAILED,
   REDIS_COMMAND_FAILED,
@@ -38,6 +39,7 @@ export type {
 export type {
   BullmqEventPublisherOptions,
   EventQueuePublisher,
+  FailedQueueJob,
   QueueConstructor,
   QueueFactory,
   QueueLike,

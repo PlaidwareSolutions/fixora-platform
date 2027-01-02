@@ -140,7 +140,8 @@ function factorOf(type: unknown, deliveryMethod: unknown): AuthFactor {
 /**
  * Reads the session and user of a `200` answer into the port's authentication facts, or `undefined`
  * when the time cannot be established (the principal is then "not recent": fail closed). The time is
- * the latest `last_authenticated_at` of the factors; "email verified" is any user email the vendor
+ * the latest `last_authenticated_at` of the factors whose kind is known: `other` is no evidence of a
+ * recent sign-in, as it is none of a second factor (ADR-0014 note of 2027-01-01); "email verified" is any user email the vendor
  * marks verified; `sessionStartedAt` is the session's `started_at` when it parses.
  */
 function factsOf(session: Record<string, unknown>, user: unknown): AuthenticationFacts | undefined {
@@ -150,7 +151,9 @@ function factsOf(session: Record<string, unknown>, user: unknown): Authenticatio
   const factors: AuthFactor[] = [];
   for (const entry of raw as unknown[]) {
     if (!isRecord(entry)) continue;
-    factors.push(factorOf(entry.type, entry.delivery_method));
+    const kind = factorOf(entry.type, entry.delivery_method);
+    factors.push(kind);
+    if (kind === 'other') continue;
     const at =
       typeof entry.last_authenticated_at === 'string'
         ? Date.parse(entry.last_authenticated_at)

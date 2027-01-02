@@ -66,6 +66,8 @@ interface Stub {
   requestState: string;
   /** The server says that Fixora closed the request. */
   closedByStaff?: { reason_code: string | null };
+  /** The server says that the times are over and no visit can be set. */
+  timesPassed?: true;
   /** The id of the question staff asked, while it is open (G-ID-009-4). */
   question?: string | undefined;
   /** What the server does with an answer to it; without one it takes the answer. */
@@ -206,6 +208,7 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
         current_appointment_id: stub.current,
         allowed_actions: { cancel: { reason_codes: stub.requestCancel } },
         ...(stub.closedByStaff === undefined ? {} : { closed_by_staff: stub.closedByStaff }),
+        ...(stub.timesPassed === undefined ? {} : { times_passed: true }),
         ...(stub.question === undefined
           ? {}
           : { question: { question_id: stub.question, asked_at: '2030-01-01T00:00:00.000Z' } }),
@@ -245,6 +248,7 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
     if (!stub.applied.includes(key)) stub.applied.push(key);
     stub.requestState = 'CANCELLED';
     stub.requestCancel = [];
+    delete stub.timesPassed;
     return answer(route, 200, {
       data: {
         request: {
@@ -420,6 +424,63 @@ test('an assigned request says no visit time is set, links to the calendar, and 
   await expect(page.getByTestId('request-outcome')).toHaveAttribute('data-outcome', 'assigned');
   await expect(page.getByTestId('appointment-window')).toContainText('Friday, March 1');
   await expect(none).toHaveCount(0);
+});
+
+for (const visit of ['none', 'cancelled'] as const) {
+  test(`the times of a job with a technician are over, visit ${visit}: the page says so, and the person can cancel and start again`, async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const stub = await install(page, {
+      requestState: visit === 'none' ? 'ASSIGNED' : 'SCHEDULED',
+      current: visit === 'none' ? null : APPT,
+      appointments: { [APPT]: appointment({ state: 'CANCELLED' }) },
+      requestCancel: ['OTHER'],
+      timesPassed: true,
+    });
+    await open(page);
+    const passed = page.getByTestId('request-times-passed');
+    await expect(page.getByTestId('request-title')).toHaveText(
+      visit === 'none' ? 'A technician is assigned' : 'No visit is planned now',
+    );
+    await expect(passed).toContainText(
+      'The times you gave us have passed, and no visit is booked. To give new times, cancel this request and send a new one.',
+    );
+    await expect(passed).toContainText('you are not charged for it');
+    await expect(passed.getByRole('link', { name: 'Open your result' })).toHaveAttribute(
+      'href',
+      '/diagnose/result?case=88888888-8888-4888-8888-888888888888',
+    );
+    // no word that promises a visit time, no list of what usually follows, and it is said once
+    await expect(page.getByTestId('request-no-visit')).toHaveCount(0);
+    await expect(page.getByTestId('request-steps')).toHaveCount(0);
+    const words = await text(page);
+    expect(words).not.toMatch(/Once it is, you will see it here|If a new time is set/);
+    expect(words.match(/ passed\b/g)).toHaveLength(1);
+    await checkAccessibility();
+    // the way out it names is on the page and works
+    await page.getByTestId('cancel-request-open').click();
+    await page.getByLabel('Another reason').check();
+    await page.getByTestId('cancel-send').click();
+    await expect(page.getByTestId('request-title')).toHaveText('This request was cancelled');
+    await expect(passed).toHaveCount(0);
+    expect(stub.posted.map(({ path }) => path)).toEqual(['cancel-request']);
+  });
+}
+
+test('times that are over, for a member who cannot cancel: who can is named, and no charge is spoken of', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await install(page, { requestState: 'ASSIGNED', current: null, timesPassed: true });
+  await open(page);
+  const passed = page.getByTestId('request-times-passed');
+  await expect(passed).toContainText('The person who made the request can cancel it');
+  await expect(passed).not.toContainText('charged');
+  await expect(passed.getByRole('link')).toHaveCount(0);
 });
 
 test('an assigned request whose visit cannot be read never says that no visit time is set', async ({
