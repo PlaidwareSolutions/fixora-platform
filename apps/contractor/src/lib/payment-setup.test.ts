@@ -82,6 +82,7 @@ describe('the payment setup of the company (FIX-CON-013)', () => {
       PAYMENT_SETUP_LEAVING,
       ...Object.values(PAYMENT_SETUP_NOTES),
       wordsOf(setup('BEING_PREPARED', 'START')).text,
+      wordsOf(setup('DETAILS_NEEDED', null)).text,
       ...Object.values(PAYMENT_SETUP_WORDS).flatMap(({ title, text, support }) => [
         title,
         text,
@@ -106,6 +107,14 @@ describe('the payment setup of the company (FIX-CON-013)', () => {
     expect(wordsOf(setup('BEING_PREPARED', 'START')).support).toBeDefined();
     expect(PAYMENT_SETUP_WORDS.NOT_STARTED.support).toBeDefined();
     expect(wordsOf(setup('BEING_PREPARED', null))).toBe(PAYMENT_SETUP_WORDS.BEING_PREPARED);
+  });
+
+  it('an account whose setup is withheld here says so, and does not send the company to a page it cannot open', () => {
+    const { title, text } = wordsOf(setup('DETAILS_NEEDED', null));
+    expect(title).toBe('Not open just now');
+    expect(text).toContain('payment setup is not open just now');
+    expect(text).not.toContain('own page');
+    expect(wordsOf(setup('DETAILS_NEEDED', 'ADDRESS'))).toBe(PAYMENT_SETUP_WORDS.DETAILS_NEEDED);
   });
 
   it('goes only to an https address of an answer for this company', () => {

@@ -6,7 +6,7 @@ import type {
   StaffUserPageResponse,
   StaffUserResponse,
 } from '@fixora/api-client';
-import { StateView, When } from '@fixora/staff-shell';
+import { StateView, When, MoreButton, ReadButton, Told, oncePerPress } from '@fixora/staff-shell';
 import Link from 'next/link';
 import { type SyntheticEvent, useCallback, useEffect, useMemo, useState } from 'react';
 
@@ -212,20 +212,16 @@ function UserList({
           none="No account matches this choice."
         />
       )}
-      {typeof next === 'string' ? (
-        <div className="actions">
-          <button
-            type="button"
-            className="secondary"
-            disabled={busy}
-            onClick={() => {
-              more(next);
-            }}
-          >
-            Show more accounts
-          </button>
-        </div>
-      ) : null}
+      <MoreButton
+        more={typeof next === 'string'}
+        reading={busy}
+        failed={refusal !== undefined}
+        onMore={() => {
+          if (typeof next === 'string') more(next);
+        }}
+      >
+        Show more accounts
+      </MoreButton>
     </div>
   );
 }
@@ -292,7 +288,7 @@ function FindByEmail() {
   return (
     <section className="card" aria-labelledby="find-heading">
       <h2 id="find-heading">Find an account by email</h2>
-      <form onSubmit={onSubmit}>
+      <form onKeyDown={oncePerPress} onSubmit={onSubmit}>
         <label htmlFor="find-email">Email address</label>
         <input
           id="find-email"
@@ -305,9 +301,15 @@ function FindByEmail() {
           }}
         />
         <div className="actions">
-          <button type="submit" disabled={!valid || busy}>
+          {/* the field is empty again once it was answered: the button is then off, and keeps its place */}
+          <ReadButton
+            submit
+            className=""
+            reading={busy || (answer !== undefined && !valid)}
+            off={answer === undefined && !valid}
+          >
             {busy ? 'Finding' : 'Find'}
-          </button>
+          </ReadButton>
         </div>
       </form>
       <details className="more" data-testid="add-colleague">
@@ -341,6 +343,13 @@ function FindByEmail() {
       </details>
       {answer === undefined ? null : answer.ok ? (
         <>
+          <Told answer={answer}>
+            {answer.users.length === 0
+              ? 'No account found with this email.'
+              : answer.users.length === 1
+                ? '1 account found.'
+                : `${String(answer.users.length)} accounts found.`}
+          </Told>
           <UserRows
             users={answer.users}
             caption="Accounts with this exact address"
@@ -497,7 +506,11 @@ export function AccessScreen() {
         guard="Every lookup by email and every reveal of contact addresses is recorded."
         again={
           canReadRoles
-            ? { what: 'the role changes', onClick: refresh, disabled: reading }
+            ? {
+                what: 'the role changes',
+                onClick: refresh,
+                reading,
+              }
             : undefined
         }
         aboutTitle="What is shown of a person"

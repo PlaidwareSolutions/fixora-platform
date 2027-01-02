@@ -1,5 +1,6 @@
 'use client';
 
+import { ReadButton, oncePerPress } from '@fixora/staff-shell';
 import Link from 'next/link';
 import { type SyntheticEvent, useEffect, useState } from 'react';
 
@@ -94,6 +95,7 @@ export function OperationalSearch() {
         lead="Find one record by its reference, or a customer by an exact email address."
       />
       <form
+        onKeyDown={oncePerPress}
         className="card search-card"
         role="search"
         aria-label="Operational search"
@@ -122,12 +124,14 @@ export function OperationalSearch() {
               setAnswer(undefined);
             }}
           />
-          <button
-            type="submit"
-            disabled={busy || offline || deps === undefined || text.trim().length === 0}
+          <ReadButton
+            submit
+            className=""
+            reading={busy}
+            off={offline || deps === undefined || text.trim().length === 0}
           >
             {busy ? 'Searching' : 'Search'}
-          </button>
+          </ReadButton>
         </div>
         <p id="ops-search-hint" className="help">
           Searching by email needs the email search permission. It finds only an address that the

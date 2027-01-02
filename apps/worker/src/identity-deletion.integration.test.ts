@@ -78,7 +78,7 @@ const IDENTITY = {
 };
 const HOUR = 3_600_000;
 const WINDOW_HOURS = 24;
-const T0 = new Date('2027-01-01T12:00:00.000Z');
+const T0 = new Date('2099-01-01T12:00:00.000Z');
 const at = (hours: number): Date => new Date(T0.getTime() + hours * HOUR);
 const SWEEP_ACTOR = {
   type: 'system' as const,

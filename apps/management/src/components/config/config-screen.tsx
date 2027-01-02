@@ -246,7 +246,11 @@ export function ConfigScreen() {
         title="Support contact"
         lead="The phone number, email address and hours that customers and companies see on their Support page."
         guard={`Only example contacts can be entered here ${PLACEHOLDER_MARK}. The owners have not chosen a real one yet, and the live service does not accept an example.`}
-        again={{ what: 'the support contact', onClick: refresh, disabled: reading }}
+        again={{
+          what: 'the support contact',
+          onClick: refresh,
+          reading,
+        }}
         aboutTitle="How the contact changes"
         about={
           <p>

@@ -2933,14 +2933,14 @@ describe('G-HO-013-H5-1: a new hold in place of the earlier one', () => {
       });
     });
 
-    test('a new hold of the same total: no word about two holds, and the new one is charged', async () => {
+    test('a new hold of the same total: the bank may show both, and the new one is charged', async () => {
       lapse();
       expect(await status()).toMatchObject({
         hold_raise: null,
         hold_replacement: {
           reason: 'HOLD_RAN_OUT',
           standing: 'NEEDED',
-          both_holds_may_show: false,
+          both_holds_may_show: true,
         },
       });
       await askAndSend(made(NEW, job.price));

@@ -76,17 +76,19 @@ Offline behaviour, realtime behaviour, accessibility, analytics (`payment_ui_ope
 ## Acceptance Criteria
 
 - [ ] An authorization round-trips in provider test mode and shows the server-confirmed state.
-- [ ] A double submission authorizes once.
-- [ ] A provider decline and a provider timeout each show the right recovery path; a timeout never shows success.
-- [ ] A non-payer is refused with the non-participant answer; a stale sign-in is asked to re-authenticate.
+- [x] A double submission authorizes once.
+- [x] A provider decline and a provider timeout each show the right recovery path; a timeout never shows success.
+- [x] A non-payer is refused with the non-participant answer; a stale sign-in is asked to re-authenticate.
 - [ ] No card data appears in Fixora requests, logs or storage (a test inspects the traffic of the test run).
 
 ## Hand-off from FIX-SVC-006 (2026-11-25)
 
 Acceptance items added by the FIX-SVC-006 review (`docs/implementation/FIX-SVC-006-plan.md`, section 6). They add to the criteria above; nothing above is changed.
 
-- [ ] The amount the homeowner authorizes is the `price.total` of the current approved scope version (Commerce reads it through `GetApprovedScopeVersion`); the screen shows `price`, `base_price`, `proposed_price` and `price_change` formatted by the client (ADR-0018 M-16) and never computes an amount itself.
+- [x] The amount the homeowner authorizes is the `price.total` of the current approved scope version (Commerce reads it through `GetApprovedScopeVersion`); the screen shows `price`, `base_price`, `proposed_price` and `price_change` formatted by the client (ADR-0018 M-16) and never computes an amount itself.
 - [ ] Payment and price wording is marked not for release until counsel answers (OD-W6-12).
+
+What proves each ticked box, and what the open ones wait for: `docs/implementation/FIX-HO-013-plan.md`, "The acceptance boxes on 2026-12-31".
 
 ## Tests
 

@@ -431,6 +431,17 @@ describe('an item', () => {
     expect(before).not.toContain('a rule of the owners is missing');
   });
 
+  it('G-COM-006-1: a hold that ends or ended: says what Fixora does not do by itself, and never asks for a card', () => {
+    const soon = itemKind('HOLD_ENDS_SOON');
+    const over = itemKind('HOLD_LAPSED');
+    expect(soon.label).toContain('ends soon');
+    expect(over.label).toContain('nothing was charged');
+    expect(soon.before).toContain('Fixora does not hold the amount again by itself');
+    expect(over.before).toContain('Fixora does not charge the customer again by itself');
+    for (const { before } of [soon, over])
+      expect(before.toLowerCase()).toContain('never ask for a card number');
+  });
+
   it('the five kinds of the dispute runbook are treated as about a dispute', () => {
     expect(
       Object.entries(ITEM_KIND)

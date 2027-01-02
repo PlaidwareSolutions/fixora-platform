@@ -14,7 +14,11 @@ import {
 } from '../../lib/credentials/availability';
 import { overrideAvailability } from '../../lib/credentials/credential-api';
 import { AVAILABILITY_OVERRIDE_PERMISSION } from '../../lib/credentials/permissions';
-import { type AvailabilityData, useAvailability } from '../../lib/credentials/use-credential-data';
+import {
+  type AvailabilityData,
+  type WorkbenchData,
+  useAvailability,
+} from '../../lib/credentials/use-credential-data';
 import { TECHNICIAN_AVAILABILITY_REASONS } from '../../lib/reason-codes';
 import { useDraft } from '../../lib/review/use-draft';
 import { ShellContext, useShell } from '../../lib/shell-context';
@@ -220,13 +224,13 @@ function ChangeAvailability({
 function Availability({
   context,
   technicianId,
-  version,
+  record,
 }: {
   readonly context: DecisionContext;
   readonly technicianId: string;
-  readonly version: number;
+  readonly record: WorkbenchData;
 }) {
-  const { state, refresh, busy } = useAvailability(technicianId, version);
+  const { state, refresh, busy } = useAvailability(technicianId, record);
   const shell = useShell();
   const mayChange = (shell.permissions ?? []).includes(AVAILABILITY_OVERRIDE_PERMISSION);
   if (state.phase === 'loading') return <Loading>Reading the times.</Loading>;
@@ -234,7 +238,8 @@ function Availability({
   const { windows } = state.data;
   // a list older than the technician just read is on its way out: no change may start from it
   // (after a failed read none is on its way: the panel is switched off, and nobody waits for it)
-  const behind = busy || (state.stale === undefined && state.data.version < version);
+  const behind =
+    busy || (state.stale === undefined && state.data.version < record.technician.version);
   return (
     <ShellContext.Provider
       value={{
@@ -277,7 +282,7 @@ function Availability({
 export function AvailabilityPanel(props: {
   readonly context: DecisionContext;
   readonly technicianId: string;
-  readonly version: number;
+  readonly record: WorkbenchData;
 }) {
   return (
     <section

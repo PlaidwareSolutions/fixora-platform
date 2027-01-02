@@ -82,6 +82,9 @@ const REFUSED = 'PROVIDER_REFUSED';
 /** The payouts of a company were not compared with the provider's list for days (FIX-COM-005 box 4). */
 const NOT_COMPARED = 'PAYOUTS_NOT_COMPARED';
 
+/** A card hold that stands was not seen at the provider for days (G-COM-006-1). */
+const NOT_SHOWN = 'CARD_HOLDS_NOT_SHOWN';
+
 /** Failures of a run that gave nobody an item, by the count keys of the sweeps. */
 function untold(check: AlertedCheck, of: (key: string) => number): number {
   if (check === 'PROVIDER_REPORTS') return of('fact_handoff_failed') + of('handoff_failed');
@@ -127,6 +130,10 @@ export function verdictOf(check: AlertedCheck, run: CheckRun): Verdict {
   }
   if (check === 'PAYOUT_LISTS') {
     if (of('payouts_not_compared') > 0) return { kind: 'FAILED', code: NOT_COMPARED };
+    return { kind: run.ended === 'COMPLETE' ? 'WORKED' : 'UNDECIDED' };
+  }
+  if (check === 'CARD_HOLDS') {
+    if (of('holds_not_shown') > 0) return { kind: 'FAILED', code: NOT_SHOWN };
     return { kind: run.ended === 'COMPLETE' ? 'WORKED' : 'UNDECIDED' };
   }
   if (untold(check, of) > 0) return { kind: 'FAILED', code: STEP_FAILED };

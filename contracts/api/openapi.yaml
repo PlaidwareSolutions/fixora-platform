@@ -28797,6 +28797,47 @@ paths:
         - IDEMPOTENCY_KEY_REUSED
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
+  /api/v1/auth/sign-in-failures:
+    post:
+      operationId: reportSignInFailure
+      summary: 'Report that a sign-in step failed in the browser'
+      description: 'ReportSignInFailure (G-PROD-006-4): an app says that a step between the browser and the identity provider failed. Three words from closed lists; anything else is AUTH_SIGN_IN_REPORT_INVALID and is neither stored nor logged. No address, code, credential or identifier belongs in it. Anonymous, so it is a hint for staff and proves nothing. A wrong or expired code, a wrong password and a cancelled passkey are not reported. The answer says only that the report arrived.'
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignInFailureReportRequest'
+      responses:
+        '202':
+          description: 'Received; not verified.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/SignInFailureReportResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_SIGN_IN_REPORT_INVALID
+        - INTERNAL_UNEXPECTED
   /api/v1/support-contact:
     get:
       operationId: getSupportContact
@@ -35779,6 +35820,29 @@ components:
           maxLength: 80
         placeholder:
           type: boolean
+    SignInFailureReportRequest:
+      description: 'What an app says about a failed sign-in step (G-PROD-006-4). send_refused goes only with code_send.'
+      type: object
+      required: [app, step, kind]
+      additionalProperties: false
+      properties:
+        app:
+          type: string
+          enum: [homeowner, contractor, technician]
+        step:
+          type: string
+          enum: [code_send, code_confirm, password, passkey, resume]
+        kind:
+          type: string
+          enum: [unavailable, not_supported, rate_limited, send_refused]
+    SignInFailureReportResponse:
+      type: object
+      required: [received]
+      additionalProperties: false
+      properties:
+        received:
+          type: boolean
+          const: true
     SupportContactResponse:
       type: object
       required: [support_contact]
@@ -45426,6 +45490,10 @@ components:
         charge_in_doubt:
           description: 'True while the card is held and something said that this hold was charged (FIX-COM-005): Fixora has recorded no charge and asks for none until two staff members checked it at the provider.'
           type: boolean
+        hold_ended:
+          description: 'G-COM-006-1: the card provider keeps the hold no longer, by its own record or by the end that it named, and nothing says that it was charged. Present only then; never because the hold is old while the provider named no end. `state` still reads AUTHORIZED, because no state is added; a client that shows it says that nothing is held. Whether a new hold can be asked for says `hold_replacement` of the payment status.'
+          type: boolean
+          const: true
         dispute_return:
           $ref: '#/components/schemas/DisputeReturn'
     PaymentCommandResponse:
@@ -45686,7 +45754,7 @@ components:
               type: [string, 'null']
               enum: [NEEDED, WAITING, NOT_RAISED, CHECKING, null]
             hold_replacement:
-              description: 'G-HO-013-H5-1 (ADR-0023 RH-11): set when adjustAuthorization makes a new hold in place of the earlier one, and not a raise. NEW_TOTAL: more was approved; hold_raise then has the same standing. HOLD_RAN_OUT: the card provider no longer keeps the earlier hold, at the same approved price; hold_raise is null then. both_holds_may_show: the bank may show both holds for a short time; tell the payer BEFORE they ask. method_not_accepted: the last request for this total was declined, on the card of the earlier hold (EARLIER_CARD) or on one that the payer entered (ENTERED_CARD), or one after the other (BOTH_CARDS): with EARLIER_CARD and BOTH_CARDS do not offer the card of the earlier hold again; left out otherwise, also when the request never arrived or was refused for a reason that says nothing about the card. Null: no new hold is needed, or it cannot be asked now.'
+              description: 'G-HO-013-H5-1 (ADR-0023 RH-11): set when adjustAuthorization makes a new hold in place of the earlier one, and not a raise. NEW_TOTAL: more was approved; hold_raise then has the same standing. HOLD_RAN_OUT: the card provider no longer keeps the earlier hold, or may not keep it any more, at the same approved price; hold_raise is null then. both_holds_may_show: the provider did not say that the earlier hold ended, so it may still stand and the bank may show both holds for a short time; tell the payer BEFORE they ask, and do not say that the earlier hold is gone. method_not_accepted: the last request for this total was declined, on the card of the earlier hold (EARLIER_CARD) or on one that the payer entered (ENTERED_CARD), or one after the other (BOTH_CARDS): with EARLIER_CARD and BOTH_CARDS do not offer the card of the earlier hold again; left out otherwise, also when the request never arrived or was refused for a reason that says nothing about the card. Null: no new hold is needed, or it cannot be asked now.'
               type: [object, 'null']
               required: [reason, standing, both_holds_may_show]
               additionalProperties: false
@@ -46001,6 +46069,10 @@ components:
         charge_in_doubt:
           description: 'True while the card is held and something said that this hold was charged (FIX-COM-005): Fixora has recorded no charge and asks for none until two staff members checked it at the provider.'
           type: boolean
+        hold_ended:
+          description: 'G-COM-006-1: the card provider keeps the hold no longer, by its own record or by the end that it named, and nothing says that it was charged. Present only then; never because the hold is old while the provider named no end. `state` still reads AUTHORIZED, because no state is added; a client that shows it says that nothing is held. Whether a new hold can be asked for says `hold_replacement` of the payment status.'
+          type: boolean
+          const: true
         dispute_return:
           $ref: '#/components/schemas/DisputeReturn'
         dispute_left_aside:

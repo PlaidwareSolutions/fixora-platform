@@ -286,6 +286,11 @@ export type StatusAnswer =
        */
       readonly raisedBy?: string;
       /**
+       * G-COM-006-1: with `holdStands`, until when the provider keeps that hold, as its own record says.
+       * Absent when it does not say so.
+       */
+      readonly holdEndsAt?: Date;
+      /**
        * G-COM-002-16: on a read by operation id, `true` when the provider's own records since the claim were
        * read to their end and none carries that id. A search that may lag behind never says so. It says
        * nothing about a request that is still on its way.
