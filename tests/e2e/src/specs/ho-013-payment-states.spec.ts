@@ -820,7 +820,7 @@ test('the server takes no payment: the page of the request and the payment page 
 }) => {
   await signInAs('homeowner');
   const OFF =
-    'Payment cannot be taken in this app now. Nothing was charged. Fixora support can help';
+    'Payment cannot be taken in this app now. You do not need to enter a card. Fixora support can help';
   const stub = await install(page, { available: false });
   await page.goto(`/diagnose/request?request=${REQUEST}`);
   const ask = page.getByTestId('payment-ask');
@@ -844,6 +844,13 @@ test('the server takes no payment: the page of the request and the payment page 
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(page.getByTestId('payment-start')).toBeVisible();
   await expect(off).toHaveCount(0);
+
+  // a new total while a card is held: no button, and the reason beside it
+  await install(page, { available: false, payment: toRaise() });
+  await page.reload();
+  await expect(page.getByTestId('payment-raise')).toBeVisible();
+  await expect(page.getByTestId('payment-raise-ask')).toHaveCount(0);
+  await expect(off).toContainText(OFF);
 });
 
 /** The work before the price is confirmed, while it runs, and after it ended. */

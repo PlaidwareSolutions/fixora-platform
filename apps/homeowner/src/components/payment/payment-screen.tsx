@@ -39,6 +39,7 @@ import {
   noCardWhy,
   offerOf,
   paymentWordingShown,
+  raiseCopyOf,
   refreshDelay,
 } from '../../lib/payment/status';
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
@@ -140,6 +141,12 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
   // the server takes no payment: said before anything is pressed, and nothing is asked for or sent
   const isOff =
     state.phase === 'success' && state.data.kind === 'payment' && state.data.paymentOff === true;
+  // a new total would be asked for: with payment off its section has no button, so the reason stands below
+  const isRaiseOff =
+    isOff &&
+    state.data.raise !== null &&
+    state.data.payment?.chargeInDoubt !== true &&
+    raiseCopyOf(state.data.raise).ask !== undefined;
   const entryOffer = isOff ? 'unavailable' : entryOfferFor(settings.appEnv);
 
   // MAJOR-1: an unsettled send is live while the read still shows what it showed before the send;
@@ -557,7 +564,9 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
           {why === null ? null : (
             <NoCardSection why={why} requestId={requestId} text={noCardText} />
           )}
-          {entering === undefined && entryOffer === 'unavailable' && offerOf(data) !== 'none' ? (
+          {entering === undefined &&
+          entryOffer === 'unavailable' &&
+          (offerOf(data) !== 'none' || isRaiseOff) ? (
             // MINOR-4: no card entry here, so nothing is offered and nothing is sent
             isOff ? (
               <PaymentOff />

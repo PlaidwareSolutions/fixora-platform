@@ -36,8 +36,13 @@ export function fallbackKindFor(appEnv: ClientSettings['appEnv']): 'fixture' | '
   return appEnv === 'development' ? 'fixture' : 'unavailable';
 }
 
-/** The server takes no payment (`payment_available`): said before anything is pressed, in the words of the refusal (`COMMAND_WORDS.notAvailable`). */
-export const PAYMENT_OFF_TEXT = 'Payment cannot be taken in this app now. Nothing was charged.';
+/**
+ * The server takes no payment (`payment_available`): said before anything is pressed. It begins as the
+ * refusal does (`COMMAND_WORDS.notAvailable`), but not "nothing was charged": an earlier payment of the
+ * same request can stand beside it.
+ */
+export const PAYMENT_OFF_TEXT =
+  'Payment cannot be taken in this app now. You do not need to enter a card.';
 
 /** What the entry hands back. Only `method` carries anything, and that is an opaque reference. */
 export type EntryResult =
