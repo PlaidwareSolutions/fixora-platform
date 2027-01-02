@@ -116,6 +116,12 @@ describe('a film without what the phone wrote beside picture and sound', () => {
       'a sample outside the media data': changed(MP4, number('stco', 8, 10)),
       'a sample past the end': changed(MP4, number('stco', 8, 0x7fffffff)),
       'more samples than sizes': changed(MP4, number('stsz', 8, 0x7fffffff)),
+      'four thousand million samples of one size': changed(MP4, (bytes) => {
+        const view = new DataView(bytes.buffer);
+        view.setUint32(inside(bytes, 'stsz') + 4, 2);
+        view.setUint32(inside(bytes, 'stsz') + 8, 0xffffffff);
+        view.setUint32(inside(bytes, 'stsc') + 12, 0xffffffff);
+      }),
       'more chunks than places': changed(MP4, number('stco', 4, 0x7fffffff)),
       'samples kept elsewhere': changed(MP4, number('url ', 0, 0)),
       'a box longer than its parent': changed(MP4, number('tkhd', -8, 0x00ffffff)),

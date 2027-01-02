@@ -165,7 +165,7 @@ class Index {
     const [same, total] = [counts(0), counts(1)];
     // plain sound in QuickTime counts in another unit
     check(total > 0 && !(kind === 'soun' && same === 1));
-    const sizeOf = same === 0 ? this.words(sizes, 12, total) : () => same;
+    const sizeOf = same === 0 ? this.words(sizes, 12, total) : undefined;
 
     const wide = table.some((b) => b.name === 'co64');
     const places = one(table, wide ? 'co64' : 'stco');
@@ -189,7 +189,9 @@ class Index {
         const last = sample + run(n * 3 + 1);
         check(last <= total);
         let to = from;
-        for (; sample < last; sample += 1) to += sizeOf(sample);
+        if (sizeOf === undefined) to += (last - sample) * same;
+        else for (let each = sample; each < last; each += 1) to += sizeOf(each);
+        sample = last;
         found.push([from, to]);
       }
     }
@@ -268,7 +270,7 @@ async function topLevel(file: Blob): Promise<readonly Box[]> {
 async function partsOf(file: Blob): Promise<readonly BlobPart[]> {
   const boxes = await topLevel(file);
   const film = one(boxes, 'moov');
-  check(boxes[0]?.name === 'ftyp' && !boxes.some((b) => b.name === 'moof'));
+  check(one(boxes, 'ftyp') === boxes[0] && !boxes.some((b) => b.name === 'moof'));
   check(film.end - film.at <= LARGEST_INDEX);
   const index = await read(file, film.at, film.end);
   const samples = joined(new Index(index).clean());
@@ -277,7 +279,7 @@ async function partsOf(file: Blob): Promise<readonly BlobPart[]> {
   let next = 0;
   for (const box of boxes) {
     if (box === film) made.push(index);
-    else if (box.name === 'ftyp') made.push(file.slice(box.at, box.end));
+    else if (box === boxes[0]) made.push(file.slice(box.at, box.end));
     else if (box.name === 'mdat') {
       made.push(file.slice(box.at, box.body));
       let at = box.body;
