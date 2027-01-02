@@ -59,6 +59,11 @@ const LISTED = {
   'domains/commerce/src/application/commands/payout-sweep.ts': [0, 5, NEXT_RUN],
   'domains/commerce/src/application/commands/provider-sweep.ts': [0, 12, NEXT_RUN],
   'domains/commerce/src/application/commands/record-recovery.ts': [4, 0, CALL_AGAIN],
+  'domains/commerce/src/application/commands/refused-second-person.ts': [
+    0,
+    1,
+    'The audit row about a refusal that already stands: it is not written, that is logged, and the refusal is answered the same.',
+  ],
   'domains/commerce/src/application/commands/saved-answers.ts': [0, 3, NEXT_RUN],
   'domains/commerce/src/application/commands/sweep.ts': [0, 4, NEXT_RUN],
   'domains/commerce/src/application/commands/undecided-pay.ts': [0, 2, NEXT_RUN],

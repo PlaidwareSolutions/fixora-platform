@@ -178,7 +178,7 @@ export function requireProviders(runtime: CommerceRuntime): RegisteredPaymentPro
   return runtime.providers;
 }
 
-export function requireDatabase(runtime: CommerceRuntime): Database {
+export function requireDatabase(runtime: Pick<CommerceRuntime, 'database'>): Database {
   if (runtime.database === undefined) {
     throw new TypeError('commerce: the composition has no database for its own transactions');
   }
