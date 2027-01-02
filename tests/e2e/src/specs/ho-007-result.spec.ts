@@ -67,6 +67,8 @@ test('AC-01, AC-03, AC-07: a ready result, reached by clicking from the progress
   const reviewer = await mintPlatformAdmin();
   const caseId = await readyCase(principal, reviewer);
 
+  await page.goto('/diagnose');
+  await expect(page.getByTestId('resume-link').first()).toContainText('Result ready');
   await openStatusFromStartScreen(page);
   await step(page, 'READY');
   await checkAccessibility();
