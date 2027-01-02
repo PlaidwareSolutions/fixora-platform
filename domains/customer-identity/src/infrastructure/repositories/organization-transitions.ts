@@ -10,6 +10,7 @@ import {
   IDENTITY_ORGANIZATION_ALREADY_MEMBER,
   IDENTITY_ORGANIZATION_INVITATION_NOT_FOUND,
   IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND,
+  IDENTITY_ORGANIZATION_MEMBER_ROLES_CHANGED,
   IDENTITY_ROLE_NOT_FOUND,
   IDENTITY_ROLE_SCOPE_NOT_ALLOWED,
 } from '../../domain/errors/identity-errors.js';
@@ -291,6 +292,8 @@ export interface ChangeMemberRolesInput {
   readonly organizationId: string;
   readonly membershipId: string;
   readonly roleKeys: readonly string[];
+  /** The roles the change was based on; absent: nothing is compared. */
+  readonly expectedRoleKeys?: readonly string[];
 }
 
 export interface ChangedOrganizationMemberRoles {
@@ -338,6 +341,19 @@ export async function runChangeOrganizationMemberRoles(
     organizationId,
     probe.userId,
   );
+  const held = new Set(current.map((role) => role.roleKey));
+  const isHeld = (keys: Iterable<string>): boolean => {
+    const set = new Set(keys);
+    return set.size === held.size && [...set].every((key) => held.has(key));
+  };
+  // compared under the membership row's lock; a member who already holds what is asked for is no conflict
+  if (
+    input.expectedRoleKeys !== undefined &&
+    !isHeld(input.expectedRoleKeys) &&
+    !isHeld(wanted.keys())
+  ) {
+    return refusal(IDENTITY_ORGANIZATION_MEMBER_ROLES_CHANGED);
+  }
   const dropped = current.filter((role) => !wanted.has(role.roleKey));
   if (
     dropped.some((role) => role.roleKey === ORGANIZATION_ADMIN_ROLE_KEY) &&
@@ -345,7 +361,6 @@ export async function runChangeOrganizationMemberRoles(
   ) {
     return refusal(IDENTITY_ORGANIZATION_ADMIN_REQUIRED);
   }
-  const held = new Set(current.map((role) => role.roleKey));
   const granted: RoleGrantFacts[] = [];
   // grant first, so a member is never left with no role between the two steps
   for (const [key, roleId] of wanted) {

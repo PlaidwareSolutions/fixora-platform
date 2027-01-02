@@ -98,6 +98,15 @@ export interface PaymentAuthorization {
   readonly providerReference: string | null;
   readonly authorizedAt: Date;
   readonly createdAt: Date;
+  /**
+   * G-COM-006-1: until when the provider keeps this hold, as its own record last said; `null` while Fixora has not
+   * read it, or when it does not say so. The rows of a hold that was raised all carry it: it is the same hold.
+   */
+  readonly holdEndsAt: Date | null;
+  /** Whether the provider's record showed that this hold ended without a charge. */
+  readonly holdEnded: boolean;
+  /** The newest look that showed this hold as charged, by its order; `null` when none did. */
+  readonly holdChargedOrder: EventOrder | null;
 }
 
 export interface NewPaymentAuthorization {
@@ -1018,8 +1027,9 @@ export interface ReconciliationRepository {
   hasUnmatchedDispute(tx: Transaction): Promise<boolean>;
   /**
    * G-COM-005-7: a dispute that no payment has leaves nothing to lock, so its report (`REPORT`) and the claim of
-   * a payout (`SEND`) queue here until they commit: the claim sees the report, or was made before it. Reports do
-   * not wait for each other; claims, which are short, do. Taken before every other lock, by both.
+   * a payout or a refund (`SEND`, G-COM-002-26) queue here until they commit: the claim sees the report, or was
+   * made before it. Reports do not wait for each other; claims, which are short, do. Taken before every other
+   * lock, by both; only the claim's own record of the call is locked earlier, which no report locks.
    */
   lockDisputeReports(tx: Transaction, by: 'REPORT' | 'SEND'): Promise<void>;
   /**
@@ -1433,6 +1443,55 @@ export interface PayoutComparisonRepository {
     tx: Transaction,
     found: FoundPayout & { readonly reconciliationItemId: string },
   ): Promise<void>;
+}
+
+/** What a look at a card hold found (G-COM-006-1); `NOT_SHOWN` when the provider's record did not say. */
+export const HOLD_LOOKS_SHOWN = Object.freeze(['HELD', 'ENDED', 'CHARGED', 'NOT_SHOWN'] as const);
+export type HoldLookShown = (typeof HOLD_LOOKS_SHOWN)[number];
+/** What staff are told of a hold, each once. */
+export const HOLD_NOTICES = Object.freeze(['ENDS_SOON', 'LAPSED'] as const);
+export type HoldNotice = (typeof HOLD_NOTICES)[number];
+
+export interface HoldLook {
+  readonly paymentAuthorizationId: string;
+  readonly shown: HoldLookShown;
+  /** Until when the provider keeps it; only of a hold that stands, `null` when it does not say so. */
+  readonly endsAt: Date | null;
+  readonly lookedAt: Date;
+  readonly told: { readonly notice: HoldNotice; readonly reconciliationItemId: string } | null;
+}
+
+/** The regular look at each card hold that stands and is not charged yet. */
+export interface HoldLookRepository {
+  /**
+   * The holds that are due, the longest waiting first: not seen since `shownBefore`, or since its known end, or since
+   * the moment `noticeMs` before its end. Where the provider names no end, `shortestMs` after the hold was made stands
+   * for it. A look that found nothing is not repeated before `failedBefore`. A hold that staff were told of as
+   * lapsed is never due again; any other one is, for as long as its payment waits.
+   */
+  listHoldsToLookAt(
+    tx: Transaction,
+    input: {
+      readonly provider: string;
+      readonly now: Date;
+      readonly shownBefore: Date;
+      readonly failedBefore: Date;
+      readonly shortestMs: number;
+      readonly noticeMs: number;
+      readonly limit: number;
+    },
+  ): Promise<readonly { readonly paymentId: string; readonly providerReference: string }[]>;
+  /** How many were made before `shownBefore` and were not seen since. */
+  countNotShown(
+    tx: Transaction,
+    input: { readonly provider: string; readonly shownBefore: Date },
+  ): Promise<number>;
+  /** What staff were told of this hold, oldest first. */
+  listHoldNotices(
+    tx: Transaction,
+    input: { readonly paymentId: string; readonly providerReference: string },
+  ): Promise<readonly HoldNotice[]>;
+  recordHoldLook(tx: Transaction, look: HoldLook): Promise<void>;
 }
 
 /** G-COM-002-20 part 3: one report about a company's payout that names no request of Fixora. */
@@ -1861,6 +1920,8 @@ export const COUNTED_CHECKS = Object.freeze([
   'PROVIDER_ANSWERS',
   /** `ComparePayouts`: a company's payouts have not been compared with the provider's list for days. */
   'PAYOUT_LISTS',
+  /** `WatchCardHolds`: a card hold that stands has not been seen at the provider for days. */
+  'CARD_HOLDS',
   /** `EvaluatePayouts`, for one payout. */
   'PAYOUT_ELIGIBILITY',
 ] as const);

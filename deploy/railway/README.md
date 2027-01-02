@@ -914,8 +914,9 @@ it changes:
   M13) carries a dated FIX-DEP-008 note.
 - A separate migration credential on Development and Staging: deferred by OD-DEP-002-02 (one login);
   `db:migrate` uses `DATABASE_MIGRATION_URL` there too whenever it is set (FIX-DEP-008 D-2).
-- The Redis key convention `fixora:<environment>:<queue>` of the IDS: implemented in no environment
-  (finding DEP2-1, owner unassigned). Staging isolates Redis by instance.
+- One Redis prefix per queue, as the IDS writes it (`fixora:<environment>:<queue>`, finding DEP2-1). The
+  code names every key `fixora:{environment}:{purpose}` and the queues share `fixora:{environment}:queue`
+  (`platform/queues/src/keys.ts`); Staging also isolates Redis by instance.
 - A usage limit of any kind on the shared workspace (D1). A live spend tile or alert on the progress
   site needs a read-only Railway token stored as a Worker secret (OD-DEP-001-02).
 

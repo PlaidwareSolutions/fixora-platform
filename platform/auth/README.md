@@ -163,15 +163,16 @@ nothing. `requireAuthenticated(principal)` returns the authenticated principal o
 
 ## Errors
 
-| Code                           | Category   | Status | Retryable | Message                                                                    |
-| ------------------------------ | ---------- | ------ | --------- | -------------------------------------------------------------------------- |
-| `AUTH_REQUIRED`                | `AUTH`     | 401    | no        | Authentication is required.                                                |
-| `AUTH_CREDENTIAL_INVALID`      | `AUTH`     | 401    | no        | The credential is not valid.                                               |
-| `AUTH_CREDENTIAL_EXPIRED`      | `AUTH`     | 401    | no        | The credential has expired.                                                |
-| `AUTH_PROVIDER_UNAVAILABLE`    | `PROVIDER` | 503    | yes       | The identity provider is temporarily unavailable.                          |
-| `AUTH_RECENT_SIGN_IN_REQUIRED` | `AUTH`     | 401    | no        | A recent sign-in is required for this action. (ADR-0014)                   |
-| `AUTH_MULTI_FACTOR_REQUIRED`   | `AUTH`     | 401    | no        | A second sign-in factor is required for this action. (ADR-0014)            |
-| `AUTH_SESSION_TOO_OLD`         | `AUTH`     | 401    | no        | The session is older than this action allows; sign in again. (FIX-SEC-004) |
+| Code                           | Category     | Status | Retryable | Message                                                                    |
+| ------------------------------ | ------------ | ------ | --------- | -------------------------------------------------------------------------- |
+| `AUTH_REQUIRED`                | `AUTH`       | 401    | no        | Authentication is required.                                                |
+| `AUTH_CREDENTIAL_INVALID`      | `AUTH`       | 401    | no        | The credential is not valid.                                               |
+| `AUTH_CREDENTIAL_EXPIRED`      | `AUTH`       | 401    | no        | The credential has expired.                                                |
+| `AUTH_PROVIDER_UNAVAILABLE`    | `PROVIDER`   | 503    | yes       | The identity provider is temporarily unavailable.                          |
+| `AUTH_RECENT_SIGN_IN_REQUIRED` | `AUTH`       | 401    | no        | A recent sign-in is required for this action. (ADR-0014)                   |
+| `AUTH_MULTI_FACTOR_REQUIRED`   | `AUTH`       | 401    | no        | A second sign-in factor is required for this action. (ADR-0014)            |
+| `AUTH_SESSION_TOO_OLD`         | `AUTH`       | 401    | no        | The session is older than this action allows; sign in again. (FIX-SEC-004) |
+| `AUTH_SIGN_IN_REPORT_INVALID`  | `VALIDATION` | 400    | no        | The report is not one of the listed values. (G-PROD-006-4)                 |
 
 All four are declared with `defineError` (owner FIX-PLAT-004) and exported individually and as
 `AUTH_ERRORS` for a bootstrap's `createErrorCatalog`. The `AUTH_` spelling follows the
@@ -315,6 +316,13 @@ resolved from the owning domain's facade; this package never interprets it. An i
 grants an organization-scoped role only while the principal has an active membership in exactly
 that organization, and a request without one holds nothing. It is a claim of the route, never of
 the client.
+
+## Reports of failed browser sign-ins (G-PROD-006-4)
+
+`src/browser-sign-in.ts` holds the closed lists of what an app may say about a sign-in step that failed between the
+browser and the provider: `app`, `step` and `kind`. `readBrowserSignInReport` gives the three words, or `undefined` for
+anything else, one field more included. `BROWSER_SIGN_IN_ALERTS` names the one record per app on the list of failed jobs;
+`fixora-api` opens it and `fixora-worker` closes it. A report is unverified and nothing is decided by it.
 
 ## Bounds
 
