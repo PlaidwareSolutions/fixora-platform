@@ -1,0 +1,36 @@
+# G-COM-005-49, G-COM-005-50: what is still owed follows the counted order (plan)
+
+Part of `docs/implementation/FIX-COM-005-plan.md`, in its own file because of the size limit of that one. 2026-12-30, its own pull request.
+
+Tier HIGH, test money only. Recommended option taken under the part-owner's standing instruction. **The rule now:** `refund-replay.ts` goes once through everything that happened to the refunds of one payment, in the order of `platform.event_order_seq`, and keeps for each refund what is owed, what a person gave up, and what covers it. Each step is judged by what was known then, never by what came out later. RS-14 to RS-18, RF-7, FR-13 and RO-17 to RO-21 hold as before, but for what the table names. No state, command, event or permission is new.
+
+| # | Rule | Why |
+| --- | --- | --- |
+| OE-1 | A refund takes a number when it is asked for or recorded and one when it ends; a record that money was given back another way takes one when it is confirmed. A trigger numbers the end, so also when the version before this one writes it. A row without a number stands by its time behind the last number that was given out before it; one that is older than the counter stands before all numbers | The amount that is owed must not depend on the clock, nor on when a row was written |
+| OE-2 | For refunds, the records that take them back, their requests, and items of every kind, the database no longer refuses an end whose time is before its beginning. It still asks for an end exactly when the state says so, for a real time, and that the end of a refund has the higher number. A request about anything else is checked as before | After a clock was set back, such a step failed as a whole until the clock had caught up |
+| OE-3 | Every step that changes what is owed takes the payment's lock first and writes under it: a new refund, one that is sent again, an answer, a report, a confirmation, a closing. Always the request, then the payment, then the item | Two at once have one order, and it is the order of the numbers |
+| OE-4 | The place that a later refund takes is fixed when it is asked for. One that is paid after all counts for the refunds that were owed when it was asked for, the oldest first, and never for more than was asked. This one choice stands in one place (`#pay`) and is a question for the owner (register G-COM-005-38) | What was decided then stays what it was |
+| OE-5 | A person closes a refund while something of it is owed: that is given up. What it stood for is owed again, less what was given back for it meanwhile. Closed while nothing of it was owed: nothing is given up, and it is owed again once what covered it falls away. One that a person had closed as not owed before does not come back with it | A closing says what the person saw, and nothing about what others covered |
+| OE-6 | After every step, each refund of which something is owed has an open item; when one is missing, it is opened (`openOwedItems`) | Otherwise money would be owed and shown nowhere |
+| OE-7 | A refund is paid after all. What Fixora had paid in its place, or somebody had given back by hand, is free for the other refunds that were asked for BEFORE that money. What two people confirmed as given back another way stays with the refund they named, and covers no other one | Money goes only against what was owed when it went out (RS-14, RO-18), and two people said what the other money was for |
+| OE-8 | Staff read what the customer has beyond all that was owed (`overpaid_amount`) beside every refund that is still owed, at its item and before a new refund. The payer does not read it | Whether it may be set off is a question for the owner (register G-COM-005-49) |
+| OE-9 | Money that arrives, and an item that is closed, never add to what is owed. A refund made by hand that is taken back adds at most its amount, and a new request at most its own | It bounds every mix of events |
+
+**What reads otherwise than before.** Only where a refund is paid after all, where a person closes one as not owed, or where two refunds made by hand covered the same one and one of them fails. In the last case the total is the same in all but very rare mixes, and it can stand at another one of the refunds.
+
+**Migration** `_commerce-refund-order.sql`: three nullable columns, one trigger, and the checks of OE-2. It locks the requests first, then the items, then the refunds, as an answer or a report does. Recorded 2026-12-31 on PostgreSQL 16, the file beside such a step at every point where the two can meet, either one first: no deadlock in 280 runs. A new refund reads the refunds before it writes its request, so there one of the two can still be ended; nothing of it is written, and it is run again. No row is changed. An instance of the version before writes on as it did; it reads by time until it is replaced.
+
+Tests: `refund-mixes.test.ts` (64 mixes of events, drawn with a fixed seed, against a lower and an upper bound that do not use the replay, against OE-6 and OE-9, with clocks that are set back, without numbers and numbered later; `MIX_HISTORIES` makes a long run), its named examples, `refund-cover.test.ts`; in the database `refund-outside.integration.test.ts` "G-COM-005-49 ...", `refund-shown.integration.test.ts` "G-COM-005-50 ...", `payment-repository.integration.test.ts` and `schema.integration.test.ts`; the pages `refund-offer.test.ts` and `refunds.test.tsx`.
+
+**Tests that expect something else than before, on purpose.**
+
+| Test | Before | Now | Rule |
+| --- | --- | --- | --- |
+| `refund-cover.test.ts`: 20.00 are paid in the place of the first refund, 20.00 are asked for anew, then the first one is paid after all | 0 is owed | 20.00 are owed: they were asked for after that money went out. Whether it may be set off is the open question of OE-8 | OE-7, OE-8 |
+| `refund-cover.test.ts`: two made by hand cover one of three, and one of them fails | 30.00 are left on the later one | 40.00 are left on the older one, and nothing on the later one | OE-4 |
+| `refund-cover.test.ts`: 500 drawn mixes in which some are paid after all | compared with the rules before | replaced by `refund-mixes.test.ts` | OE-1 to OE-9 |
+| `refund-retry.integration.test.ts`, `refund-always-sent.integration.test.ts`: an earlier refund is sent again while a later one has its place | refused for another reason (`EARLIER_REQUEST_UNDECIDED`, `DECLINE_NOT_PROVEN`) | refused with `REFUND_COVERED`, also when both have the same time | OE-1 |
+| `refund-duplicates.integration.test.ts`: a second refund is asked for while the alert is being closed | refused at once | waits, then refused or allowed by what was written | OE-3 |
+| `refund-checks.integration.test.ts`: two refunds are asked for at once | the one that writes first is kept | the one that takes the lock first is kept; the other one waits and is refused | OE-3 |
+| `refund-shown.integration.test.ts`: the one that took its place is closed, and a person had closed the earlier one before | the earlier one is owed again | it stays closed | OE-5 |
+| `payment-repository.integration.test.ts`, `records-repository.integration.test.ts`, `provider-path.test.ts`: an end with an earlier time than its beginning | refused | kept, and the numbers say what came first | OE-2 |

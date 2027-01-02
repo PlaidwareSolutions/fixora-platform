@@ -20,7 +20,7 @@ import {
 import { requireNoEarlierRequest } from './earlier-requests.js';
 import { requireEarlierRefundsChecked } from './refund-checks.js';
 import { amountsStillOwed, refundsNotPaidOf } from './refund-cover.js';
-import { closeDeclinedItems } from './refund-owed-again.js';
+import { closeDeclinedItems, openOwedItems } from './refund-owed-again.js';
 import { reasonText } from './reason-text.js';
 import { dealtWithRefusedDispute, returnedOf } from './given-back.js';
 import {
@@ -131,20 +131,6 @@ export async function retryDeclinedRefundCommand(
     // refund sent twice would pass it. The rule above, "sent exactly once", already refuses that case
     await requireNoEarlierRequest(runtime, tx, 'refund', payment);
     await requireEarlierRefundsChecked(runtime, tx, payment, actor.userId);
-    const item =
-      declined.reconciliationItemId === null
-        ? undefined
-        : await runtime.reconciliation.loadReconciliationItem(tx, declined.reconciliationItemId);
-    const closed = item?.status === 'OPEN' ? item.id : null;
-    if (closed !== null) await closeItem(runtime, tx, closed, actor.userId);
-    await closeDeclinedItems(runtime, tx, declined.operationId, actor.userId);
-    const owed = await closeOwedRefundItems(
-      runtime,
-      tx,
-      paymentId,
-      (refund) => refund.id === refundId,
-      actor.userId,
-    );
     const saved = await runtime.payments.savePayment(tx, asked.change);
     const failed = await runtime.payments.failRefund(tx, paymentId, saved.version, asked.failure);
     const { refund } = await runtime.payments.requestRefund(tx, paymentId, failed.rootVersion, {
@@ -158,6 +144,22 @@ export async function retryDeclinedRefundCommand(
       refundId: refund.id,
       askedByUserId: actor.userId,
     });
+    // after the new request: these items are closed because of it, and not as not owed
+    const item =
+      declined.reconciliationItemId === null
+        ? undefined
+        : await runtime.reconciliation.loadReconciliationItem(tx, declined.reconciliationItemId);
+    const closed = item?.status === 'OPEN' ? item.id : null;
+    if (closed !== null) await closeItem(runtime, tx, closed, actor.userId);
+    await closeDeclinedItems(runtime, tx, declined.operationId, actor.userId);
+    const owed = await closeOwedRefundItems(
+      runtime,
+      tx,
+      paymentId,
+      (earlier) => earlier.id === refundId,
+      actor.userId,
+    );
+    await openOwedItems(runtime, tx, paymentId, personActor(actor));
     await handOver(runtime, tx, name, [], personActor(actor), [
       { kind: 'REFUND_REQUESTED', paymentId, refundId: refund.id },
     ]);

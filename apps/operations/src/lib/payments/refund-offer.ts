@@ -222,6 +222,12 @@ export function isDayGivenBack(typed: string, refund: Refund, now: Date): boolea
 const outsideInWords = ({ given_back_outside: given = [] }: Refund): string =>
   given.map((g) => `${amountText(g.amount)} on ${g.given_back_on}`).join(' and ');
 
+/** G-COM-005-49: the customer has more than was owed for other refunds. Fixora takes nothing off for it by itself. */
+const overpaidInWords = ({ overpaid_amount: amount }: Refund): string | undefined =>
+  amount === undefined
+    ? undefined
+    : `The customer already got ${amountText(amount)} on this payment beyond what was owed for other refunds. Check that before you give more money back`;
+
 /**
  * The refunds already on the payment, so that the customer is not refunded twice by mistake. `again`:
  * the one that is about to be sent again, which is left out, as is one that was given up. One that ended while
@@ -244,9 +250,13 @@ export function alreadyListed(payment: StaffPaymentResponse, again?: Refund): st
       ? ''
       : ` This payment already lists a refund of ${others.map((r) => amountText(r.amount)).join(', and one of ')}: confirm only if you mean another one.`;
   const outside = refunds.map(outsideInWords).filter((words) => words !== '');
-  return outside.length === 0
-    ? listed
-    : `${listed} Fixora already gave the customer ${outside.join(' and ')} another way than to the card: confirm only if you mean more money than that.`;
+  const told =
+    outside.length === 0
+      ? listed
+      : `${listed} Fixora already gave the customer ${outside.join(' and ')} another way than to the card: confirm only if you mean more money than that.`;
+  // the same amount stands at every refund that is owed
+  const [overpaid] = refunds.flatMap((refund) => overpaidInWords(refund) ?? []);
+  return overpaid === undefined ? told : `${told} ${overpaid}.`;
 }
 
 /** The bank gave money of this charge back, or may have: then nobody says that a refund is still owed whole. */
@@ -285,7 +295,11 @@ export function refundItemText(
     return REFUND_IN_QUESTION_ITEM;
   }
   if (isItemOf(payment, item, (refund) => refund.not_paid === 'OWED')) {
-    return isWithBank(payment) ? undefined : OWED_REFUND_ITEM;
+    if (isWithBank(payment)) return undefined;
+    const [overpaid] = payment.refunds.flatMap((refund) => overpaidInWords(refund) ?? []);
+    return overpaid === undefined
+      ? OWED_REFUND_ITEM
+      : { ...OWED_REFUND_ITEM, before: `${overpaid}. ${OWED_REFUND_ITEM.before}` };
   }
   if (isItemOf(payment, item, (refund) => refund.given_back === true)) return COVERED_REFUND_ITEM;
   return isItemOf(payment, item, (refund) => refund.covered === true)
@@ -363,9 +377,12 @@ function cardRefundInWords(
   if (refund.not_paid !== undefined) {
     if (refund.not_paid === 'CLOSED') return 'did not go through, and a staff member closed it';
     if (withBank) return 'did not go through';
-    return refund.still_owed_amount === undefined
-      ? 'did not go through, and the customer still has to get it'
-      : `did not go through. ${outside ? 'A part was given back since' : 'Another refund gave back a part'}, and the customer still has to get ${amountText(refund.still_owed_amount)}: ask for a new refund of that amount`;
+    const owed =
+      refund.still_owed_amount === undefined
+        ? 'did not go through, and the customer still has to get it'
+        : `did not go through. ${outside ? 'A part was given back since' : 'Another refund gave back a part'}, and the customer still has to get ${amountText(refund.still_owed_amount)}: ask for a new refund of that amount`;
+    const overpaid = overpaidInWords(refund);
+    return overpaid === undefined ? owed : `${owed}. ${overpaid}`;
   }
   return 'asked for, not known to be refunded';
 }

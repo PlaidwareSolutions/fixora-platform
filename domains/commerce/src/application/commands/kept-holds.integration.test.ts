@@ -285,7 +285,11 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       of: Kept,
       actor = OTHER_STAFF,
       onePersonAllowed = false,
-      known: { readonly decisionId?: string; readonly version?: number } = {},
+      known: {
+        readonly decisionId?: string;
+        readonly version?: number;
+        readonly amount?: unknown;
+      } = {},
     ) => {
       const version = known.version ?? (await view(of.paymentId)).version;
       const decisionId = known.decisionId ?? (await proposalOf(of.paymentId));
@@ -297,6 +301,7 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
           reason: 'looked at the photo',
           decisionId,
           onePersonAllowed,
+          ...('amount' in known ? { amount: known.amount } : {}),
         }),
       );
     };
@@ -1163,6 +1168,68 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       ).toBe('DECISION_ENDED');
       await propose(of, 2_000n);
       expect(await statuses(of.paymentId)).toEqual(['CHARGE:WITHDRAWN', 'CHARGE:PROPOSED']);
+    });
+
+    const dollars = (minor: number) => ({ amount_minor: minor, currency: 'USD' });
+
+    test('the second person names the amount on the screen: another one is refused, asks nobody, and the proposal still waits', async () => {
+      const of = await kept();
+      await propose(of, 1_000n);
+      const seen = (amount: unknown, actor = OTHER_STAFF) =>
+        refused(of.paymentId, () => confirm(of, actor, false, { amount }));
+      const charges = () =>
+        rows(
+          `SELECT amount_minor::int AS minor FROM commerce.provider_call_intents
+            WHERE payment_id = $1 AND command = 'CapturePayment'`,
+          [of.paymentId],
+        );
+      for (const other of [dollars(999), dollars(1_001)]) {
+        expect((await seen(other)).precondition).toBe('AMOUNT_NOT_AS_SEEN');
+      }
+      for (const unreadable of [
+        { amount_minor: 1_000, currency: 'EUR' },
+        null,
+        1_000,
+        '10.00',
+        { amount_minor: 1_000 },
+        { amount_minor: 10.5, currency: 'USD' },
+      ]) {
+        expect((await seen(unreadable)).code).toBe('COMMERCE_REQUEST_INVALID');
+      }
+      // who may not confirm it at all is told that first
+      expect((await seen(dollars(999), STAFF)).precondition).toBe('SECOND_PERSON_NEEDED');
+      expect(await charges()).toEqual([]);
+      expect(fake.scripts.capture.callCount).toBe(0);
+      expect(await statuses(of.paymentId)).toEqual(['CHARGE:PROPOSED']);
+      const decisionId = await proposalOf(of.paymentId);
+      await confirm(of, OTHER_STAFF, false, { amount: dollars(1_000) });
+      expect(await charges()).toEqual([{ minor: 1_000 }]);
+      // the same step once more: the proposal has ended, whatever amount is named
+      for (const amount of [dollars(1_000), dollars(999)]) {
+        expect(
+          (
+            await refused(of.paymentId, () =>
+              confirm(of, OTHER_STAFF, false, { decisionId, amount }),
+            )
+          ).precondition,
+        ).toBe('DECISION_ENDED');
+      }
+    });
+
+    test('a proposal is taken back and another amount proposed: the old page names both wrongly, and the id is judged first', async () => {
+      const of = await kept();
+      await propose(of, 1_000n);
+      const decisionId = await proposalOf(of.paymentId);
+      await withdraw(of);
+      await propose(of, 2_000n);
+      const old = { amount: dollars(1_000) };
+      expect(
+        (await refused(of.paymentId, () => confirm(of, OTHER_STAFF, false, { ...old, decisionId })))
+          .precondition,
+      ).toBe('DECISION_ENDED');
+      expect(
+        (await refused(of.paymentId, () => confirm(of, OTHER_STAFF, false, old))).precondition,
+      ).toBe('AMOUNT_NOT_AS_SEEN');
     });
 
     test('two proposals, two confirmations, and a confirmation against its withdrawal at the same moment: one each', async () => {

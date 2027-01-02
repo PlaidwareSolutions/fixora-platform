@@ -3276,9 +3276,10 @@ export type ProposeRefundOutsideRequest = {
   readonly reason: string;
 };
 
-/** The second person of a record of money given back another way (G-COM-005-40): the version read and a reason recorded in the audit. */
+/** The second person of a record of money given back another way (G-COM-005-40): the version read, the amount on the screen and a reason recorded in the audit. */
 export type ConfirmRefundOutsideRequest = {
   readonly expected_version: number;
+  readonly amount?: PositiveMoney;
   readonly reason: string;
 };
 
@@ -3307,6 +3308,14 @@ export type ProposeKeptHoldChargeRequest = {
 export type KeptHoldDecisionRequest = {
   readonly expected_version: number;
   readonly decision_id: string;
+  readonly reason: string;
+};
+
+/** The second person of a proposed charge of a kept hold (FIX-COM-005): the version read, the proposal, the amount on the screen and a reason recorded in the audit. */
+export type ConfirmKeptHoldChargeRequest = {
+  readonly expected_version: number;
+  readonly decision_id: string;
+  readonly amount?: PositiveMoney;
   readonly reason: string;
 };
 
@@ -3497,7 +3506,7 @@ export type ResolveUnmatchedReconciliationItemResponse = {
 /** What staff found and settled at the provider: the extra money came back to Fixora; the report was wrong; it belongs to another job or payment, where it is recorded; the hold ended at the provider and nothing was charged; it was settled with the person or company it concerns; it was made for something else and nobody's money is missing. A loss that somebody accepts is not among them. */
 export type ReconciliationItemFinding = "EXTRA_MONEY_CAME_BACK" | "REPORT_WAS_WRONG" | "BELONGS_TO_OTHER_RECORD" | "HOLD_ENDED_AT_PROVIDER" | "SETTLED_WITH_THE_PERSON" | "FOR_ANOTHER_PURPOSE";
 
-/** finding goes with STATE only, statement_id with CONFIRM and WITHDRAW only. */
+/** finding goes with STATE, and with CONFIRM as the one on the screen: it is optional there and compared when it is sent. statement_id goes with CONFIRM and WITHDRAW only. */
 export type SettleReconciliationItemOutsideRequest = {
   readonly expected_version: number;
   readonly action: "STATE" | "CONFIRM" | "WITHDRAW";
@@ -3572,6 +3581,7 @@ export type RefundResponse = {
   }>;
   readonly outside_limit_amount?: PositiveMoney;
   readonly covered_by_hand_amount?: PositiveMoney;
+  readonly overpaid_amount?: PositiveMoney;
   readonly outside_records?: ReadonlyArray<{
     readonly id: string;
     readonly standing: "WAITING" | "CONFIRMED" | "WITHDRAWN" | "REPLACED";
@@ -6830,7 +6840,7 @@ export interface OperationTypes {
   readonly confirmKeptHoldCharge: {
     readonly params: { readonly paymentId: string; };
     readonly query: undefined;
-    readonly body: KeptHoldDecisionRequest;
+    readonly body: ConfirmKeptHoldChargeRequest;
     readonly data: PaymentCommandResponse;
   };
   readonly withdrawKeptHoldCharge: {

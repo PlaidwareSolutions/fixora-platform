@@ -38,8 +38,10 @@ import { stillTellsOfOtherRequest } from './provider-record.js';
 import {
   type PaymentCommandData,
   type PaymentCommandInput,
+  amountSeen,
   feePolicyOf,
   recordIntent,
+  requireAmountAsSeen,
   respond,
   wireAmount,
 } from './payment-commands.js';
@@ -300,6 +302,8 @@ export interface KeptHoldDecisionInput extends DecisionInput {
 }
 
 export interface ConfirmKeptHoldChargeInput extends KeptHoldDecisionInput {
+  /** What this person had on the screen, as a wire amount. Compared when it is sent; the stored one is charged. */
+  readonly amount?: unknown;
   /** Founder round 25 item 3: outside Production one person may do both steps. The composition says so. */
   readonly onePersonAllowed: boolean;
 }
@@ -521,6 +525,7 @@ export async function confirmKeptHoldChargeCommand(
   return observed(runtime, name, paymentId, async () => {
     const reason = reasonText(input.reason);
     const decisionId = readId(input.decisionId, 'decision_id');
+    const seen = amountSeen(input.amount);
     requireProviders(runtime);
     const read = await loadPayment(runtime, tx, paymentId);
     requireExpectedVersion(read.version, input.expectedVersion);
@@ -528,6 +533,7 @@ export async function confirmKeptHoldChargeCommand(
     const proposed = await proposalOf(runtime, tx, read, decisionId);
     const samePerson = proposed.proposedByUserId === actor.userId;
     if (samePerson && !input.onePersonAllowed) throw precondition('SECOND_PERSON_NEEDED');
+    requireAmountAsSeen(seen, proposed.charge.amount);
     const job = await chargeableJobOf(runtime, read);
     requireEvidence(await workRecordsOf(runtime, job.scope), proposed.charge.evidence);
     const fee = await feePolicyOf(runtime, read, actor);
@@ -539,6 +545,7 @@ export async function confirmKeptHoldChargeCommand(
     );
     // again under the lock: a colleague may have confirmed it or taken it back meanwhile
     const { charge } = await proposalOf(runtime, tx, payment, decisionId);
+    requireAmountAsSeen(seen, charge.amount);
     if ((await keptHoldItems(runtime, tx, paymentId)).length === 0) {
       throw precondition('HOLD_NOT_KEPT');
     }

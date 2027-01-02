@@ -45,6 +45,7 @@ import {
   confirmAlertAs,
 } from './application.test-support.js';
 import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
+import { openUnlinkedItem } from './advance.js';
 import { certainlyBack } from './given-back.js';
 import { refundsThatMayTakeMoney } from './refund-unpaid.js';
 
@@ -357,7 +358,12 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
     );
   };
   const recordsOf = async (of: Asked) => (await refundOf(of))?.outside_records ?? [];
-  const confirmOutside = async (of: Asked, actor = OTHER_STAFF, recordId?: string) => {
+  const confirmOutside = async (
+    of: Asked,
+    actor = OTHER_STAFF,
+    recordId?: string,
+    more: { readonly amount?: unknown } = {},
+  ) => {
     later();
     const { version } = await paymentOf(of.paymentId);
     const id = recordId ?? (await recordsOf(of)).at(-1)?.id;
@@ -369,6 +375,7 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
         recordId: id,
         expectedVersion: version,
         reason: 'seen in the bank account',
+        ...more,
       }),
     );
   };
@@ -583,6 +590,44 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
     expect(await refused(confirmOutside(of))).toEqual({ precondition: 'OUTSIDE_RECORD_REPLACED' });
     expect((await recordsOf(of)).map((r) => r.standing)).toEqual(['REPLACED', 'CONFIRMED']);
     expect(await refundOf(of)).toMatchObject({ still_owed_amount: wire(1_000) });
+  });
+
+  test('the second person names the amount on the screen: another one is refused and the record still waits', async () => {
+    const of = await declined();
+    await propose(of, 4_000);
+    const seen = (amount: unknown, actor = OTHER_STAFF) =>
+      confirmOutside(of, actor, undefined, { amount });
+    for (const other of [wire(3_999), wire(5_000)]) {
+      expect(await refused(seen(other))).toEqual({ precondition: 'AMOUNT_NOT_AS_SEEN' });
+    }
+    for (const unreadable of [
+      null,
+      4_000,
+      '40.00',
+      { currency: 'USD' },
+      { ...wire(4_000), currency: 'EUR' },
+    ]) {
+      expect(await appRejection(seen(unreadable))).toMatchObject({
+        code: 'COMMERCE_REQUEST_INVALID',
+        details: { fields: ['amount'] },
+      });
+    }
+    expect(await refused(seen(wire(3_999), STAFF))).toEqual({
+      precondition: 'SECOND_PERSON_NEEDED',
+    });
+    const [waiting] = await recordsOf(of);
+    expect(waiting).toMatchObject({ standing: 'WAITING', amount: wire(4_000) });
+    expect(await refundOf(of)).toMatchObject({ not_paid: 'OWED' });
+    // written down again with another amount: the id is judged first
+    await propose(of, 3_000);
+    expect(
+      await refused(confirmOutside(of, OTHER_STAFF, waiting?.id, { amount: wire(4_000) })),
+    ).toEqual({ precondition: 'OUTSIDE_RECORD_REPLACED' });
+    expect(await refused(seen(wire(4_000)))).toEqual({ precondition: 'AMOUNT_NOT_AS_SEEN' });
+    await seen(wire(3_000));
+    expect((await recordsOf(of)).map((r) => r.standing)).toEqual(['REPLACED', 'CONFIRMED']);
+    expect(await refundOf(of)).toMatchObject({ still_owed_amount: wire(2_000) });
+    expect(await refused(seen(wire(3_000)))).toEqual({ precondition: 'OUTSIDE_RECORD_REPLACED' });
   });
 
   const WAITS = { precondition: 'OUTSIDE_RECORD_WAITING' };
@@ -1777,5 +1822,388 @@ describe('G-COM-005-40: a refund given back another way than by the provider', (
       },
     ]);
     expect(JSON.stringify(audited)).not.toContain('TEST-REF');
+  });
+
+  describe('G-COM-005-49: what came first is counted, whatever the clock says', () => {
+    const HOUR = 60 * 60_000;
+    const setBack = (): void => {
+      world.now = new Date(world.now.getTime() - HOUR);
+    };
+    const ALERT = ['PROVIDER_ANSWER_CONFLICT'];
+    /** Asked for on the same payment and declined, and a person looked at it. */
+    const declinedToo = (paymentId: string, minor: number): Promise<Asked> => {
+      later();
+      return declined(minor, paymentId);
+    };
+    const found = (minor: number): Shown =>
+      shown(`re_${randomUUID().slice(0, 12)}`, 'SUCCEEDED', usd(BigInt(minor)));
+    const failed = (one: Shown): Shown => ({ ...one, status: 'DECLINED' });
+    const see = async (of: Asked, minor: number, ...others: readonly Shown[]) => {
+      later();
+      await look(of, 'DECLINED', { amount: usd(BigInt(minor)), others });
+    };
+    const settle = async (of: Asked, action: 'RECORD_FOUND_REFUND' | 'TAKE_BACK_FOUND_REFUND') => {
+      later();
+      const payment = await paymentOf(of.paymentId);
+      const list =
+        action === 'RECORD_FOUND_REFUND' ? payment.found_refunds : payment.failed_found_refunds;
+      const one = list?.[0];
+      return inTx((tx) =>
+        app.commands.reconcilePayment(tx, {
+          actor: person(action === 'RECORD_FOUND_REFUND' ? OTHER_STAFF : THIRD_STAFF),
+          paymentId: of.paymentId,
+          operationId: one?.operation_id,
+          action,
+          reason: 'the provider shows it',
+          expectedVersion: payment.version,
+          providerReadId: one?.id,
+        }),
+      );
+    };
+    /** Closes the open items about this refund only. */
+    const closeItemOf = async (of: Asked, count = Infinity) => {
+      const items = (await paymentOf(of.paymentId)).reconciliation_items.filter(
+        (i) => i.status === 'OPEN' && i.refund_id === of.refundId && !ALERT.includes(i.kind),
+      );
+      for (const item of items.slice(0, count)) {
+        await inTx((tx) =>
+          app.commands.resolveReconciliationItem(tx, {
+            actor: person(THIRD_STAFF),
+            paymentId: of.paymentId,
+            reconciliationItemId: item.id,
+            reason: 'not owed',
+            expectedVersion: item.version,
+          }),
+        );
+      }
+    };
+    /** What staff read as owed, in cents; the refunds of which nothing is owed are left out. */
+    const owedOf = async (...all: readonly Asked[]): Promise<readonly (number | null)[]> =>
+      Promise.all(
+        all.map(async (of) => {
+          const one = await refundOf(of);
+          return one?.not_paid === 'OWED'
+            ? (one.still_owed_amount ?? one.amount).amount_minor
+            : null;
+        }),
+      );
+    const itemsOf = async (of: Asked) =>
+      (await paymentOf(of.paymentId)).reconciliation_items.filter(
+        (i) => i.status === 'OPEN' && i.refund_id === of.refundId && !ALERT.includes(i.kind),
+      ).length;
+    /** The provider paid it after all, and two people recorded that. */
+    const paidAfterAll = async (of: Asked, minor: number) => {
+      const amount = usd(BigInt(minor));
+      later();
+      await reported(of, 'CONFIRMED', amount);
+      await look(of, 'SUCCEEDED', { amount });
+      await confirm(of);
+      expect(await refundOf(of)).toMatchObject({ status: 'COMPLETED' });
+    };
+
+    describe('the clock is set back by an hour, and every step goes on', () => {
+      test('a refund is paid', async () => {
+        const of = await askRefund(await captured());
+        setBack();
+        await pay(of, FIFTY);
+        const refund = await refundOf(of);
+        expect(refund).toMatchObject({ status: 'COMPLETED' });
+        expect(Date.parse(String(refund?.completed_at))).toBeLessThan(
+          Date.parse(String(refund?.requested_at)),
+        );
+      });
+
+      test('a request about a hold or a charge still ends no earlier than it was asked for', async () => {
+        const { paymentId } = await askRefund(await captured());
+        const endedBefore = (operation: string) =>
+          inTx((tx) =>
+            tx.query(
+              `INSERT INTO commerce.provider_call_intents
+               SELECT (jsonb_populate_record(i, jsonb_build_object('operation_id', gen_random_uuid(),
+                 'resolution', 'APPLIED', 'resolved_at', i.asked_at - interval '1 hour'))).*
+                 FROM commerce.provider_call_intents i
+                WHERE i.payment_id = $1 AND i.provider_operation = $2`,
+              [paymentId, operation],
+            ),
+          );
+        for (const operation of ['authorize', 'capture']) {
+          await expect(endedBefore(operation)).rejects.toMatchObject({
+            cause: { constraint: 'provider_call_intents_resolution_shape_check' },
+          });
+        }
+        await expect(endedBefore('refund')).resolves.toBeDefined();
+      });
+
+      test('a declined one is sent again', async () => {
+        const of = await declined();
+        setBack();
+        const { version } = await paymentOf(of.paymentId);
+        await inTx((tx) =>
+          app.commands.retryDeclinedRefund(tx, {
+            actor: person(OTHER_STAFF),
+            paymentId: of.paymentId,
+            refundId: of.refundId,
+            expectedVersion: version,
+            reason: 'the account works again',
+          }),
+        );
+        const failedAt = (await refundOf(of))?.failed_at;
+        expect(failedAt).toBe(world.now.toISOString());
+        expect(await openKinds(of.paymentId)).toEqual([]);
+      });
+
+      test('the record of a paid one is taken back: it is owed since then, beside one paid before', async () => {
+        const of = await paid();
+        const before = await paid(2_000, of.paymentId);
+        await reported(of, 'DECLINED', FIFTY);
+        await look(of, 'DECLINED', {
+          others: [shown(before.reference, 'SUCCEEDED', usd(2_000n))],
+        });
+        setBack();
+        await confirm(of);
+        expect(await owedOf(of)).toEqual([5_000]);
+        expect(await itemsOf(of)).toBe(1);
+      });
+
+      test('two made by hand fail one after the other, the clock set back before each: only what they covered is owed', async () => {
+        const of = await declined();
+        const [first, second] = [found(3_000), found(1_000)];
+        await see(of, 5_000, first);
+        await settle(of, 'RECORD_FOUND_REFUND');
+        await see(of, 5_000, first, second);
+        await settle(of, 'RECORD_FOUND_REFUND');
+        await closeItems(of.paymentId, THIRD_STAFF);
+        expect(await owedOf(of)).toEqual([null]);
+        for (const [others, owed] of [
+          [[failed(first), second], 3_000],
+          [[failed(first), failed(second)], 4_000],
+        ] as const) {
+          await see(of, 5_000, ...others);
+          setBack();
+          await settle(of, 'TAKE_BACK_FOUND_REFUND');
+          await closeItems(of.paymentId, THIRD_STAFF, ALERT);
+          await see(of, 5_000, ...others);
+          await closeItems(of.paymentId, THIRD_STAFF, ALERT);
+          expect(await owedOf(of)).toEqual([owed]);
+          expect(await itemsOf(of)).toBe(1);
+        }
+      });
+    });
+
+    test('its item was closed once a new one had given the money back: that fails later, and one of the two is owed', async () => {
+      const first = await declined();
+      const second = await paid(5_000, first.paymentId, OTHER_STAFF);
+      await closeItemOf(first);
+      expect(await openKinds(first.paymentId)).toEqual([]);
+      await failedLater(second);
+      expect(await owedOf(first, second)).toEqual([null, 5_000]);
+      expect(await refundOf(first)).toMatchObject({ covered: true });
+      // that one is closed as not owed: nobody ever said that of the first one
+      await closeItemOf(second);
+      expect(await owedOf(first, second)).toEqual([5_000, null]);
+      expect(await itemsOf(first)).toBe(1);
+    });
+
+    test('G-COM-005-50: covered and closed, then the one in its place is paid after all for the older one: owed, with an item', async () => {
+      const a = await declined(4_000);
+      const b = await declinedToo(a.paymentId, 3_000);
+      const c = await declinedToo(a.paymentId, 3_000);
+      // asked for in the place of the second one, so nothing is left of that when its item is closed
+      expect(await owedOf(a, b, c)).toEqual([4_000, null, 3_000]);
+      await closeItemOf(b);
+      expect(await itemsOf(b)).toBe(0);
+      await paidAfterAll(c, 3_000);
+      expect(await owedOf(a, b)).toEqual([1_000, 3_000]);
+      expect(await itemsOf(b)).toBe(1);
+      expect(await itemsOf(a)).toBe(1);
+    });
+
+    test('RS-17: two items say that the later one is owed: the earlier one comes back with the last of them, once', async () => {
+      const earlier = await declined();
+      const instead = await declinedToo(earlier.paymentId, 5_000);
+      await closeItemOf(earlier);
+      await inTx(async (tx) => {
+        const runtime = runtimeFor(db(), world, fake.providers);
+        const intents = await runtime.intents.listIntentsForPayment(tx, earlier.paymentId);
+        const intent = intents.find((i) => i.operationId === instead.ask.operationId);
+        if (intent === undefined) throw new Error('no request');
+        await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_NOT_APPLIED', {
+          actor: { type: 'user', id: STAFF },
+        });
+      });
+      expect(await itemsOf(instead)).toBe(2);
+      await closeItemOf(instead, 1);
+      expect(await owedOf(earlier, instead)).toEqual([null, 5_000]);
+      expect(await itemsOf(earlier)).toBe(0);
+      await closeItemOf(instead);
+      expect(await owedOf(earlier, instead)).toEqual([5_000, null]);
+      expect(await itemsOf(earlier)).toBe(1);
+    });
+
+    test('given back another way and paid after all: staff read at the other one how much is too much, and the payer does not', async () => {
+      const a = await declined(4_000);
+      const b = await declinedToo(a.paymentId, 3_000);
+      await see(a, 4_000);
+      await propose(a, 4_000);
+      await confirmOutside(a, THIRD_STAFF);
+      expect(await refundOf(b)).not.toHaveProperty('overpaid_amount');
+      await paidAfterAll(a, 4_000);
+      expect(await owedOf(b)).toEqual([3_000]);
+      expect(await refundOf(b)).toMatchObject({ overpaid_amount: wire(4_000) });
+      expect(await refundOf(a)).not.toHaveProperty('overpaid_amount');
+      expect(await payerSees(b)).toMatchObject({ not_paid: 'OWED' });
+      expect(await payerSees(b)).not.toHaveProperty('overpaid_amount');
+    });
+
+    describe('rows from before the numbers', () => {
+      /** As they would be had they been written before the counter began, or after it and before the refunds had one. */
+      const withoutNumbers = (paymentId: string, since: 'the counter' | 'this migration') =>
+        inTx(async (tx) => {
+          // no trigger and no check of a changed row: a row that is older was never numbered
+          await tx.query('SET LOCAL session_replication_role = replica');
+          const ofPayment = 'refund_id IN (SELECT id FROM commerce.refunds WHERE payment_id = $1)';
+          await tx.query(
+            'UPDATE commerce.refunds SET requested_no = NULL, ended_no = NULL WHERE payment_id = $1',
+            [paymentId],
+          );
+          await tx.query(
+            `UPDATE commerce.refund_outside_decisions SET decided_no = NULL WHERE ${ofPayment}`,
+            [paymentId],
+          );
+          if (since === 'this migration') return;
+          for (const change of [
+            'provider_call_intents SET asked_no = NULL, changed_no = NULL',
+            'reconciliation_items SET opened_no = NULL, closed_no = NULL',
+            'found_refund_records SET recorded_no = NULL',
+            'refund_take_backs SET read_no = NULL, confirmed_no = NULL',
+          ]) {
+            await tx.query(`UPDATE commerce.${change} WHERE payment_id = $1`, [paymentId]);
+          }
+        });
+
+      test.each(['the counter', 'this migration'] as const)(
+        'older than %s: the same is owed, and what happens next is counted behind them',
+        async (since) => {
+          const a = await declined(4_000);
+          const b = await declinedToo(a.paymentId, 3_000);
+          await see(a, 4_000);
+          await propose(a, 1_000);
+          await confirmOutside(a, THIRD_STAFF);
+          const hand = found(3_500);
+          await see(a, 4_000, hand);
+          await settle(a, 'RECORD_FOUND_REFUND');
+          await closeItems(a.paymentId, THIRD_STAFF, ALERT);
+          // 30.00 of the first one and 5.00 of the second one are covered by hand; a person closes the rest of that
+          expect(await owedOf(a, b)).toEqual([null, 2_500]);
+          later();
+          await closeItemOf(b);
+          const read = async () => Promise.all([a, b].map(refundOf));
+          const before = await read();
+          await withoutNumbers(a.paymentId, since);
+          expect(await read()).toEqual(before);
+
+          await see(a, 4_000, failed(hand));
+          await settle(a, 'TAKE_BACK_FOUND_REFUND');
+          await closeItems(a.paymentId, THIRD_STAFF, ALERT);
+          await see(a, 4_000, failed(hand));
+          await closeItems(a.paymentId, THIRD_STAFF, ALERT);
+          expect(await owedOf(a, b)).toEqual([3_000, 500]);
+          expect([await itemsOf(a), await itemsOf(b)]).toEqual([1, 1]);
+          // one that is asked for now stands behind all of them
+          const c = await askRefund(a.paymentId, OTHER_STAFF, 3_000);
+          fake.scripts.refund.script(answer('DECLINED', c.reference, null));
+          await app.providerCalls.advance(c.ask);
+          await see(c, 3_000, failed(hand));
+          await closeItems(a.paymentId, THIRD_STAFF, ALERT);
+          expect(await owedOf(a, b, c)).toEqual([null, 500, 3_000]);
+        },
+      );
+    });
+
+    describe('two at once: whichever is first, what is owed has an item, and nothing else has one', () => {
+      const both = async (...steps: readonly (() => Promise<unknown>)[]) => {
+        const done = await Promise.allSettled(steps.map((step) => step()));
+        const refusedWith = done.flatMap((one) =>
+          one.status === 'rejected' ? [(one.reason as { readonly code?: unknown }).code] : [],
+        );
+        // refused because the other one came first, and never because the database gave up on it
+        for (const code of refusedWith) {
+          expect([
+            'VERSION_CONFLICT',
+            'COMMERCE_PRECONDITION_NOT_MET',
+            'COMMERCE_RECONCILIATION_NOT_APPLICABLE',
+          ]).toContain(code);
+        }
+        expect(refusedWith.length).toBeLessThan(steps.length);
+      };
+      const agrees = async (...all: readonly Asked[]) => {
+        for (const of of all) {
+          const [owed] = await owedOf(of);
+          expect(await itemsOf(of)).toBe(owed === null ? 0 : 1);
+        }
+      };
+
+      test.each([1, 2, 3])(
+        'a new refund is asked for, and a person closes the item (%i)',
+        async () => {
+          const of = await declined();
+          const { version } = await paymentOf(of.paymentId);
+          await both(
+            () =>
+              inTx((tx) =>
+                app.commands.refundPayment(tx, {
+                  actor: person(OTHER_STAFF),
+                  paymentId: of.paymentId,
+                  expectedVersion: version,
+                  amount: wire(5_000),
+                  reason: 'the card works again',
+                }),
+              ),
+            () => closeItemOf(of),
+          );
+          await agrees(of);
+        },
+      );
+
+      test.each([1, 2, 3])(
+        'one made by hand is taken back, and a person closes the rest (%i)',
+        async () => {
+          const of = await declined();
+          const hand = found(3_000);
+          await see(of, 5_000, hand);
+          await settle(of, 'RECORD_FOUND_REFUND');
+          await closeItems(of.paymentId, THIRD_STAFF, ALERT);
+          await see(of, 5_000, failed(hand));
+          await both(
+            () => settle(of, 'TAKE_BACK_FOUND_REFUND'),
+            () => closeItemOf(of),
+          );
+          await closeItems(of.paymentId, THIRD_STAFF, ALERT);
+          const [owed] = await owedOf(of);
+          // closed first: only what was covered. Taken back first: all of it was owed, and was closed
+          expect([3_000, 5_000, null]).toContain(owed);
+          await agrees(of);
+        },
+      );
+
+      test.each([1, 2, 3])(
+        'two people confirm what was given back another way, and one is closed as not owed (%i)',
+        async () => {
+          const of = await declined();
+          const instead = await declinedToo(of.paymentId, 5_000);
+          await propose(instead, 2_000);
+          await both(
+            () => confirmOutside(instead, THIRD_STAFF),
+            () => closeItemOf(instead),
+          );
+          await agrees(of, instead);
+          const owed = (await owedOf(of, instead)).reduce<number>(
+            (all, one) => all + (one ?? 0),
+            0,
+          );
+          expect([3_000, 5_000]).toContain(owed);
+        },
+      );
+    });
   });
 });

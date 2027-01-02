@@ -918,7 +918,7 @@ describe('FIX-COM-001: the record repositories', () => {
       ).toBe('COMMERCE_RECONCILIATION_ITEM_NOT_FOUND');
     });
 
-    test('a status-only mismatch has a zero difference; a resolution before detection or without a person is refused', async () => {
+    test('a status-only mismatch has a zero difference; a resolution at no real time or without a person is refused, and one with an earlier time than the detection is kept', async () => {
       const item = await inTx((tx) =>
         items.createReconciliationItem(tx, {
           kind: 'STATE_MISMATCH',
@@ -930,9 +930,9 @@ describe('FIX-COM-001: the record repositories', () => {
       expect(
         await refusal(
           raw(
-            `UPDATE commerce.reconciliation_items SET status = 'RESOLVED', resolved_at = $2,
-               resolved_by_user_id = $3 WHERE id = $1`,
-            [item.id, later(-1), newId()],
+            `UPDATE commerce.reconciliation_items SET status = 'RESOLVED', resolved_at = '-infinity',
+               resolved_by_user_id = $2 WHERE id = $1`,
+            [item.id, newId()],
           ),
         ),
       ).toMatchObject({ constraint: 'reconciliation_items_resolution_check' });
@@ -944,6 +944,17 @@ describe('FIX-COM-001: the record repositories', () => {
           ),
         ),
       ).toMatchObject({ constraint: 'reconciliation_items_resolution_check' });
+      // after a clock was set back; the numbers say what came first (G-COM-005-49)
+      const closed = await inTx((tx) =>
+        items.resolveReconciliationItem(tx, {
+          id: item.id,
+          version: item.version,
+          resolvedByUserId: newId(),
+          resolvedAt: later(-1),
+        }),
+      );
+      expect(closed.resolvedAt).toEqual(later(-1));
+      expect(closed.closedOrder).toBeGreaterThan(closed.openedOrder);
     });
 
     test('M-5: an item names its payment in the payment currency', async () => {

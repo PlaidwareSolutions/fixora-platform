@@ -6,10 +6,10 @@ import { closeItem, openUnlinkedItem } from './advance.js';
 import { tookNothing } from './capture-attempts.js';
 import {
   type RefundsNow,
+  SAYS_ONLY_OWED,
   isRefundCovered,
-  owedAgainWithout,
+  owedWithoutItem,
   refundsNotPaidOf,
-  saysOwed,
 } from './refund-cover.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -40,27 +40,34 @@ async function coveredRequests(
   );
 }
 
-/** The items that say only that a refund was not paid. */
-const SAYS_OWED: ReadonlySet<string> = new Set(['PROVIDER_DECLINED', 'PROVIDER_NOT_APPLIED']);
-
-/** Says that this refund is owed again. */
-const openOwedItem = async (
+/**
+ * Opens an item for every refund of the payment of which something is owed while no item says so (G-COM-005-50): what
+ * had covered it counts no more, or it came out later what another one was for. What a person closed as not owed stays
+ * closed. Every step that records something about a refund ends with this. The caller holds the payment's lock.
+ */
+export async function openOwedItems(
   runtime: CommerceRuntime,
   tx: Transaction,
-  intent: ProviderCallIntent,
+  paymentId: string,
   actor: CommerceEventActor,
-): Promise<string> =>
-  openUnlinkedItem(
-    runtime,
-    tx,
-    intent,
-    (await tookNothing(tx, intent)) === 'DECLINED' ? 'PROVIDER_DECLINED' : 'PROVIDER_NOT_APPLIED',
-    { actor },
-  );
+  options: { readonly despiteConflict?: boolean } = {},
+): Promise<readonly string[]> {
+  const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
+  const opened: string[] = [];
+  for (;;) {
+    // one that is owed again can stand for another one, so each is looked at after the one before
+    const missing = owedWithoutItem(await refundsNow(runtime, tx, paymentId, options));
+    const intent = intents.find(({ refundId }) => refundId !== null && missing.has(refundId));
+    if (intent === undefined) return Object.freeze(opened);
+    const kind =
+      (await tookNothing(tx, intent)) === 'DECLINED' ? 'PROVIDER_DECLINED' : 'PROVIDER_NOT_APPLIED';
+    opened.push(await openUnlinkedItem(runtime, tx, intent, kind, { actor }));
+  }
+}
 
 /**
- * Runs `close`, which closes the item of a refund as not owed, or withdraws one that was never sent (RS-17). An earlier refund whose place that one
- * had taken is owed again then. When its own item was closed meanwhile, a new one says so: nothing else would.
+ * Runs `close`, which closes the item of a refund as not owed, or withdraws one that was never sent (RS-17). An earlier
+ * refund whose place that one had taken is owed again then, and gets an item when its own was closed meanwhile.
  * The caller holds the intent's lock; the payment is locked here, so no other refund is asked for in between.
  */
 export async function closeRefundItem<T>(
@@ -71,53 +78,29 @@ export async function closeRefundItem<T>(
   close: () => Promise<T>,
 ): Promise<{ readonly closed: T; readonly openedItemIds: readonly string[] }> {
   await runtime.payments.lockPayment(tx, paymentId);
-  const before = await coveredRequests(runtime, tx, paymentId);
   const closed = await close();
-  const after = await coveredRequests(runtime, tx, paymentId);
-  // one that was withdrawn is given up: nothing is owed for it
-  const requested = new Set(
-    (await runtime.payments.listRefunds(tx, paymentId))
-      .filter((r) => r.status === 'REQUESTED')
-      .map((r) => r.id),
-  );
-  const openedItemIds: string[] = [];
-  for (const intent of await runtime.intents.listIntentsForPayment(tx, paymentId)) {
-    const { operationId, refundId } = intent;
-    if (!before.has(operationId) || after.has(operationId)) continue;
-    if (refundId === null || !requested.has(refundId)) continue;
-    const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
-    if (items.some((item) => item.status === 'OPEN')) continue;
-    openedItemIds.push(await openOwedItem(runtime, tx, intent, actor));
-  }
-  return Object.freeze({ closed, openedItemIds: Object.freeze(openedItemIds) });
+  const openedItemIds = await openOwedItems(runtime, tx, paymentId, actor);
+  return Object.freeze({ closed, openedItemIds });
 }
 
 /**
  * Runs `takeBack`, which takes a refund out that Fixora never asked for (G-COM-005-42). What it covered is owed again:
- * each such refund gets an item that says so, also when only a part of it was covered, unless it still has one, or a
- * person had closed it as not owed before that refund covered it. An alert that two answers disagree is no such item:
- * it often stands under the same request, because the list was asked for there. The caller holds the payment's lock.
+ * each such refund gets an item that says so, also when only a part of it was covered. An alert that two answers
+ * disagree is no such item: it often stands under the same request, because the list was asked for there. The caller
+ * holds the payment's lock.
  */
 export async function takeOutRefund<T>(
   runtime: CommerceRuntime,
   tx: Transaction,
-  { paymentId, refundId }: { readonly paymentId: string; readonly refundId: string },
+  { paymentId }: { readonly paymentId: string },
   actor: CommerceEventActor,
   takeBack: () => Promise<T>,
 ): Promise<{ readonly done: T; readonly openedItemIds: readonly string[] }> {
-  const options = { despiteConflict: true };
-  const before = await refundsNow(runtime, tx, paymentId, options);
   const done = await takeBack();
-  const after = await refundsNow(runtime, tx, paymentId, options);
-  const owedAgain = owedAgainWithout(refundId, before, after);
-  const openedItemIds: string[] = [];
-  for (const intent of await runtime.intents.listIntentsForPayment(tx, paymentId)) {
-    if (intent.refundId === null || !owedAgain.has(intent.refundId)) continue;
-    const items = await runtime.reconciliation.listItemsOfOperation(tx, intent.operationId);
-    if (items.some((item) => saysOwed(item) && item.status === 'OPEN')) continue;
-    openedItemIds.push(await openOwedItem(runtime, tx, intent, actor));
-  }
-  return Object.freeze({ done, openedItemIds: Object.freeze(openedItemIds) });
+  const openedItemIds = await openOwedItems(runtime, tx, paymentId, actor, {
+    despiteConflict: true,
+  });
+  return Object.freeze({ done, openedItemIds });
 }
 
 /**
@@ -139,11 +122,12 @@ export async function coverOwedRefunds(
   for (const operationId of await coveredRequests(runtime, tx, paymentId, options)) {
     if (before.has(operationId)) continue;
     for (const item of await runtime.reconciliation.listItemsOfOperation(tx, operationId)) {
-      if (item.status !== 'OPEN' || !SAYS_OWED.has(item.kind)) continue;
+      if (item.status !== 'OPEN' || !SAYS_ONLY_OWED.has(item.kind)) continue;
       await closeItem(runtime, tx, item.id, userId);
       closed.push(item.id);
     }
   }
+  await openOwedItems(runtime, tx, paymentId, { type: 'user', id: userId }, options);
   return Object.freeze(closed);
 }
 

@@ -1527,10 +1527,7 @@ export function completeRefund(
     const refunded = byTwo
       ? requireAmount(reportedAmount(fact), payment.currency, operation, 'amount')
       : requireFactAmount(fact, refund.amount);
-    // D-26: both times are Fixora's clock, so an earlier application is the caller's bug
-    if (appliedAt.getTime() < refund.requestedAt.getTime()) {
-      throw new TypeError(`${operation}: appliedAt must not be before the refund's requestedAt`);
-    }
+    // D-26: both times are Fixora's clock, which may have been set back since: their order is in their numbers, not here
     // one refund at the provider is one refund here: another one of the payment already holds this one
     if (
       fact.providerReference !== null &&

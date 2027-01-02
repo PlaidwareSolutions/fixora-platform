@@ -616,6 +616,23 @@ describe('an alert about money needs two people', () => {
       await confirm(item, second);
     });
 
+    test('the second person names the finding on the screen: another one is refused, nothing new is stated, and the statement still waits', async () => {
+      const of = await paidOtherwise();
+      const item = await openItem(of.paymentId);
+      const statementId = await state(item);
+      const seen = (finding: string, actor = FOURTH) =>
+        settle(item, actor, { action: 'CONFIRM', statementId, finding });
+      expect(await why(seen('REPORT_WAS_WRONG'))).toBe('FINDING_NOT_AS_SEEN');
+      expect(await why(seen('REPORT_WAS_WRONG', THIRD))).toBe('SECOND_PERSON_NEEDED');
+      expect(await statusesOf(item)).toEqual(['STATED']);
+      expect((await openItem(of.paymentId)).outside).toMatchObject({
+        statement: { id: statementId, finding: FOUND, stands: true },
+      });
+      const done = await seen(FOUND);
+      expect(done.data.reconciliation_item).toMatchObject({ status: 'RESOLVED', statement: null });
+      expect(await statusesOf(item)).toEqual(['CONFIRMED']);
+    });
+
     test('two people state it at once, and two confirm it at once: one of each', async () => {
       const of = await paidOtherwise();
       const item = await openItem(of.paymentId);
@@ -644,7 +661,10 @@ describe('an alert about money needs two people', () => {
         { finding: 'LOSS_ACCEPTED' },
         { finding: undefined },
         { finding: FOUND, statementId: randomUUID() },
-        { action: 'CONFIRM', finding: FOUND, statementId: randomUUID() },
+        { action: 'CONFIRM', finding: 'LOSS_ACCEPTED', statementId: randomUUID() },
+        { action: 'CONFIRM', finding: null, statementId: randomUUID() },
+        { action: 'CONFIRM', finding: FOUND },
+        { action: 'WITHDRAW', finding: FOUND, statementId: randomUUID() },
         { action: 'CLOSE' },
         { action: 'CONFIRM' },
       ]) {

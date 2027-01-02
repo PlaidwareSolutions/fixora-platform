@@ -587,7 +587,30 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
 
     const second = await ask(staff, state);
     expect(reasonOf(await confirm(staff, statementOf(second)))).toBe('SECOND_PERSON_NEEDED');
-    const done = await confirm(await world.staffUser(), statementOf(second));
+    const colleague = await world.staffUser();
+    const seen = (finding: string) =>
+      ask(colleague, { action: 'CONFIRM', statement_id: statementOf(second), finding });
+    expect(reasonOf(await seen('REPORT_WAS_WRONG'))).toBe('FINDING_NOT_AS_SEEN');
+    const key = randomUUID();
+    const send = (finding: string) =>
+      call(
+        'settleReconciliationItemOutside',
+        'POST',
+        `${base}/settle-outside`,
+        colleague.principal,
+        {
+          expected_version: 1,
+          reason: 'looked at the provider',
+          action: 'CONFIRM',
+          statement_id: statementOf(second),
+          finding,
+        },
+        key,
+      );
+    const done = await send('FOR_ANOTHER_PURPOSE');
+    // sent twice: the stored answer; the key does not fit another body
+    expect((await send('FOR_ANOTHER_PURPOSE')).body).toMatchObject({ data: done.data });
+    expect((await send('REPORT_WAS_WRONG')).code).toBe('IDEMPOTENCY_KEY_REUSED');
     expect(done.data).toMatchObject({
       reconciliation_item: { id: itemId, status: 'RESOLVED', statement: null },
     });

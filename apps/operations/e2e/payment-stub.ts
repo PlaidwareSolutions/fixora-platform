@@ -227,6 +227,15 @@ const ok = (data: unknown, status = 200): ApiAnswer => ({
   body: { data, meta: { request_id: NIL, correlation_id: NIL } },
 });
 
+interface Amount {
+  readonly amount_minor: number;
+  readonly currency: string;
+}
+const isOtherAmount = (seen: unknown, stored: Amount | undefined): boolean => {
+  if (seen === undefined) return false;
+  const { amount_minor: minor, currency } = seen as Amount;
+  return minor !== stored?.amount_minor || currency !== stored.currency;
+};
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const FIELDS: Readonly<Record<string, readonly string[]>> = {
   capture: ['expected_version', 'reason'],
@@ -255,6 +264,11 @@ const FIELDS: Readonly<Record<string, readonly string[]>> = {
   repeat: ['expected_version', 'reason'],
   'start-again': ['expected_version', 'reason'],
   'payout-reconcile': ['action', 'expected_version', 'operation_id', 'reason'],
+};
+/** What the person who confirms had on the screen: the server compares it when it is sent. */
+const SEEN: Readonly<Record<string, string>> = {
+  'refund-given-back-confirm': 'amount',
+  'kept-confirm': 'amount',
 };
 const ROUTES: readonly (readonly [string, RegExp])[] = [
   [
@@ -598,10 +612,11 @@ export class PaymentStub {
           : fields.action === 'STATE'
             ? 'finding'
             : 'statement_id';
+      const seen = fields.action === 'CONFIRM' && ends !== undefined ? 'finding' : SEEN[name];
       if (
         (ends !== undefined && !sent.includes(ends)) ||
         allowed.some((f) => !sent.includes(f)) ||
-        extra.some((f) => !(confirmsRead && f === 'provider_read_id') && f !== ends)
+        extra.some((f) => !(confirmsRead && f === 'provider_read_id') && f !== ends && f !== seen)
       ) {
         this.violations.push(`${path}: body fields ${JSON.stringify(sent)}`);
         return err(400, 'COMMERCE_REQUEST_INVALID', { fields: sent });
@@ -938,7 +953,7 @@ export class PaymentStub {
       return this.moveRefund(name, payment, inner);
     }
     if (name === 'refund-given-back') return this.writeGivenBack(payment, inner, fields);
-    if (name === 'refund-given-back-confirm') return this.confirmGivenBack(payment, inner);
+    if (name === 'refund-given-back-confirm') return this.confirmGivenBack(payment, inner, fields);
     if (name === 'refund-given-back-withdraw') return this.withdrawGivenBack(payment, inner);
     const release = payment.hold_release_request;
     if (release && release.operation_id === fields.operation_id && release.resolution !== null) {
@@ -1172,6 +1187,7 @@ export class PaymentStub {
     if (waits.proposed_by_user_id === ME_ID && !this.onePersonMayDecide) {
       return refused('SECOND_PERSON_NEEDED');
     }
+    if (isOtherAmount(fields.amount, waits.charge?.amount)) return refused('AMOUNT_NOT_AS_SEEN');
     replace({ status: 'DECIDED', decided_by_user_id: ME_ID, decided_at: AT });
     payment.state = 'CAPTURE_PENDING';
     payment.version += 1;
@@ -1230,6 +1246,9 @@ export class PaymentStub {
       } else {
         if (!waits.stands) return refused('STATEMENT_VOID');
         if (this.statedBy === ME_ID) return refused('SECOND_PERSON_NEEDED');
+        if (fields.finding !== undefined && fields.finding !== waits.finding) {
+          return refused('FINDING_NOT_AS_SEEN');
+        }
         if (this.askedByMe) return refused('OWN_ACT');
         const closed = { status: 'RESOLVED', resolved_by_user_id: ME_ID, resolved_at: AT } as const;
         const rest: Omit<StubItem, 'outside'> & { outside?: unknown } = { ...item };
@@ -1369,7 +1388,11 @@ export class PaymentStub {
     return ok({ payment, refund_id: id });
   }
 
-  private confirmGivenBack(payment: StubPayment, recordId: string): ApiAnswer {
+  private confirmGivenBack(
+    payment: StubPayment,
+    recordId: string,
+    fields: Record<string, unknown>,
+  ): ApiAnswer {
     const refund = payment.refunds.find((r) => r.outside_records?.some((o) => o.id === recordId));
     const record = refund?.outside_records?.find((o) => o.id === recordId);
     const refused = (precondition: string) =>
@@ -1378,6 +1401,7 @@ export class PaymentStub {
       return refused('OUTSIDE_RECORD_REPLACED');
     }
     if (record.proposed_by_user_id === ME_ID) return refused('SECOND_PERSON_NEEDED');
+    if (isOtherAmount(fields.amount, record.amount)) return refused('AMOUNT_NOT_AS_SEEN');
     const { still_owed_amount: owed = refund.amount, ...rest } = refund;
     const left = owed.amount_minor - record.amount.amount_minor;
     const next: StubPayment['refunds'][number] = {

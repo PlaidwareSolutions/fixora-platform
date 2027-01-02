@@ -656,6 +656,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'replaces_refund_id',
         'created_at',
         'updated_at',
+        'requested_no',
+        'ended_no',
       ],
       processing_fees: [
         'id',
@@ -1189,6 +1191,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'decided_by_user_id',
         'decided_at',
         'created_at',
+        'decided_no',
       ],
       refund_take_backs: [
         'provider_read_id',

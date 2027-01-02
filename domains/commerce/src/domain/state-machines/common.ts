@@ -253,6 +253,8 @@ export const PRECONDITIONS = Object.freeze([
   'EVIDENCE_NOT_FOUND',
   'DECISION_OPEN',
   'DECISION_ENDED',
+  // the person who confirms a stored amount had another one on the screen
+  'AMOUNT_NOT_AS_SEEN',
 ] as const);
 export type Precondition = (typeof PRECONDITIONS)[number];
 

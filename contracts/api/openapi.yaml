@@ -883,7 +883,7 @@ paths:
     post:
       operationId: confirmKeptHoldCharge
       summary: 'Confirm the charge of a kept hold for unfinished work (staff)'
-      description: 'ConfirmKeptHoldCharge (FIX-COM-005, test money only): another staff member confirms a proposed charge, so the provider is asked for it once, after the commit. Everything the proposal was checked for is checked again, and once more before the call: when the work was completed meanwhile, the ordinary charge wins and this one is refused. In Production the person who proposed it may not confirm it (SECOND_PERSON_NEEDED; the configured environment decides, never the request). A proposal that was confirmed or taken back is refused (DECISION_ENDED). A lost answer of the provider is read and confirmed as for every other charge and never sent twice. A reason is required and audited. The payer and a member of the company the payment pays are refused. Staff, two factors, a sign-in within 15 minutes. Permission payment.capture.'
+      description: 'ConfirmKeptHoldCharge (FIX-COM-005, test money only): another staff member confirms a proposed charge, so the provider is asked for it once, after the commit. Everything the proposal was checked for is checked again, and once more before the call: when the work was completed meanwhile, the ordinary charge wins and this one is refused. In Production the person who proposed it may not confirm it (SECOND_PERSON_NEEDED; the configured environment decides, never the request). A proposal that was confirmed or taken back is refused (DECISION_ENDED). With `amount`, the one on the screen, another amount than the proposal has is refused (AMOUNT_NOT_AS_SEEN) and the proposal still waits. A lost answer of the provider is read and confirmed as for every other charge and never sent twice. A reason is required and audited. The payer and a member of the company the payment pays are refused. Staff, two factors, a sign-in within 15 minutes. Permission payment.capture.'
       security:
         - bearerAuth: []
       parameters:
@@ -905,7 +905,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/KeptHoldDecisionRequest'
+              $ref: '#/components/schemas/ConfirmKeptHoldChargeRequest'
       responses:
         '202':
           description: 'The charge is asked for; the provider is called after the commit.'
@@ -1748,7 +1748,7 @@ paths:
     post:
       operationId: settleReconciliationItemOutside
       summary: 'Settle an alert about money outside Fixora, by two people (staff)'
-      description: 'SettleReconciliationItemOutside (FIX-COM-005 box 4): ends an open item that says that money may be in the wrong place and that nothing in Fixora settles: a payout, a refund, a hold or a charge reported otherwise than recorded, a request whose number had carried another one, or a charge, refund or payout that no payment has. One person cannot close such an item (the resolve operations answer COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason OUTSIDE_NEEDS_TWO). STATE: one person says what was found and done at the provider, in one of the fixed findings and with a reason kept in the audit. CONFIRM: another person confirms that statement and the item is resolved. WITHDRAW: the person who stated it takes it back. Refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE) with reason ONE_PERSON_CLOSES for an item that one person closes, ALREADY_STATED while a statement stands, STATEMENT_REPLACED when the named one does not wait any more, SECOND_PERSON_NEEDED for a CONFIRM by the person who stated it, STATEMENT_VOID when anything about the case changed since or that person is no longer staff (another STATE takes its place), OWN_ACT for a CONFIRM by a person who asked for the money the item is about or recorded what became of it, NOT_YOUR_STATEMENT for a WITHDRAW by another person, and with every reason of the ordinary close, which come first. It changes no amount, no payment, no payout and no provider report, and lifts nothing that a rule holds back. Both people count as having judged the doubt, so a third one may be needed where another person must act next. Never the payer, never a member of the company being paid (COMMERCE_ACTOR_NOT_PERMITTED). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes. Permission payment.reconcile.'
+      description: 'SettleReconciliationItemOutside (FIX-COM-005 box 4): ends an open item that says that money may be in the wrong place and that nothing in Fixora settles: a payout, a refund, a hold or a charge reported otherwise than recorded, a request whose number had carried another one, or a charge, refund or payout that no payment has. One person cannot close such an item (the resolve operations answer COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason OUTSIDE_NEEDS_TWO). STATE: one person says what was found and done at the provider, in one of the fixed findings and with a reason kept in the audit. CONFIRM: another person confirms that statement and the item is resolved. WITHDRAW: the person who stated it takes it back. Refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE) with reason ONE_PERSON_CLOSES for an item that one person closes, ALREADY_STATED while a statement stands, STATEMENT_REPLACED when the named one does not wait any more, FINDING_NOT_AS_SEEN for a CONFIRM that names another finding than was stated, SECOND_PERSON_NEEDED for a CONFIRM by the person who stated it, STATEMENT_VOID when anything about the case changed since or that person is no longer staff (another STATE takes its place), OWN_ACT for a CONFIRM by a person who asked for the money the item is about or recorded what became of it, NOT_YOUR_STATEMENT for a WITHDRAW by another person, and with every reason of the ordinary close, which come first. It changes no amount, no payment, no payout and no provider report, and lifts nothing that a rule holds back. Both people count as having judged the doubt, so a third one may be needed where another person must act next. Never the payer, never a member of the company being paid (COMMERCE_ACTOR_NOT_PERMITTED). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes. Permission payment.reconcile.'
       security:
         - bearerAuth: []
       parameters:
@@ -2249,7 +2249,7 @@ paths:
     post:
       operationId: confirmRefundOutside
       summary: 'Confirm that money of a refund was given back another way (staff)'
-      description: 'ConfirmRefundOutside (G-COM-005-40, test money only): another staff member than the one who wrote it down (SECOND_PERSON_NEEDED) confirms exactly this record. From then on so much less is owed for the refund and so much less can still be refunded, its open item is closed once nothing is left, and the payer reads the amount and the day. Fixora sends no money. Refused when the record was confirmed, withdrawn or replaced (OUTSIDE_RECORD_REPLACED). Everything is checked again: refused when nothing is owed for the refund any more, or a staff member closed it as not owed (REFUND_NOT_OWED); when the amount is more than what is left (MORE_THAN_OWED); when the refund was never sent to the provider (REFUND_NEVER_SENT: it is sent instead); while a dispute of the payment waits (DISPUTE_REPORTED); while an earlier refund is undecided or was not checked at the provider (EARLIER_REQUEST_UNDECIDED, EARLIER_REFUND_NOT_CHECKED); and for whoever may not ask for a refund of this payment (SECOND_PERSON_NEEDED). Never more than was charged. Never the payer, and never a member of the payee company. Staff, two factors, a sign-in within 15 minutes; a reason is audited. Permission payment.refund.'
+      description: 'ConfirmRefundOutside (G-COM-005-40, test money only): another staff member than the one who wrote it down (SECOND_PERSON_NEEDED) confirms exactly this record. From then on so much less is owed for the refund and so much less can still be refunded, its open item is closed once nothing is left, and the payer reads the amount and the day. Fixora sends no money. Refused when the record was confirmed, withdrawn or replaced (OUTSIDE_RECORD_REPLACED). With `amount`, the one on the screen, another amount than the record has is refused (AMOUNT_NOT_AS_SEEN) and the record still waits. Everything is checked again: refused when nothing is owed for the refund any more, or a staff member closed it as not owed (REFUND_NOT_OWED); when the amount is more than what is left (MORE_THAN_OWED); when the refund was never sent to the provider (REFUND_NEVER_SENT: it is sent instead); while a dispute of the payment waits (DISPUTE_REPORTED); while an earlier refund is undecided or was not checked at the provider (EARLIER_REQUEST_UNDECIDED, EARLIER_REFUND_NOT_CHECKED); and for whoever may not ask for a refund of this payment (SECOND_PERSON_NEEDED). Never more than was charged. Never the payer, and never a member of the payee company. Staff, two factors, a sign-in within 15 minutes; a reason is audited. Permission payment.refund.'
       security:
         - bearerAuth: []
       parameters:
@@ -44844,12 +44844,15 @@ components:
           maxLength: 100
         reason: { type: string, minLength: 1, maxLength: 500 }
     ConfirmRefundOutsideRequest:
-      description: 'The second person of a record of money given back another way (G-COM-005-40): the version read and a reason recorded in the audit.'
+      description: 'The second person of a record of money given back another way (G-COM-005-40): the version read, the amount on the screen and a reason recorded in the audit.'
       type: object
       required: [expected_version, reason]
       additionalProperties: false
       properties:
         expected_version: { type: integer, minimum: 1 }
+        amount:
+          description: 'Optional: the amount on the screen of the person who confirms. Compared with the stored one when it is sent; it never changes that one.'
+          $ref: '#/components/schemas/PositiveMoney'
         reason: { type: string, minLength: 1, maxLength: 500 }
     WithdrawRefundOutsideRequest:
       description: 'A record of money given back another way that waits no more (G-COM-005-40): the version read and a reason recorded in the audit.'
@@ -44889,6 +44892,18 @@ components:
       properties:
         expected_version: { type: integer, minimum: 1 }
         decision_id: { type: string, format: uuid }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    ConfirmKeptHoldChargeRequest:
+      description: 'The second person of a proposed charge of a kept hold (FIX-COM-005): the version read, the proposal, the amount on the screen and a reason recorded in the audit.'
+      type: object
+      required: [expected_version, decision_id, reason]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+        decision_id: { type: string, format: uuid }
+        amount:
+          description: 'Optional: the amount on the screen of the person who confirms. Compared with the stored one when it is sent; it never changes that one.'
+          $ref: '#/components/schemas/PositiveMoney'
         reason: { type: string, minLength: 1, maxLength: 500 }
     UnfinishedWorkChargedFor:
       description: 'What a charge for unfinished work is for.'
@@ -45244,7 +45259,7 @@ components:
           FOR_ANOTHER_PURPOSE,
         ]
     SettleReconciliationItemOutsideRequest:
-      description: 'finding goes with STATE only, statement_id with CONFIRM and WITHDRAW only.'
+      description: 'finding goes with STATE, and with CONFIRM as the one on the screen: it is optional there and compared when it is sent. statement_id goes with CONFIRM and WITHDRAW only.'
       type: object
       required: [expected_version, action, reason]
       additionalProperties: false
@@ -45383,6 +45398,9 @@ components:
           $ref: '#/components/schemas/PositiveMoney'
         covered_by_hand_amount:
           description: 'G-COM-005-47. Staff only, always beside outside_limit_amount: how much of this refund only refunds that Fixora never asked for cover. The rest of outside_limit_amount is still owed.'
+          $ref: '#/components/schemas/PositiveMoney'
+        overpaid_amount:
+          description: 'G-COM-005-49. Staff only, and present only beside not_paid OWED: what the customer already got on this payment beyond what was owed for its other refunds, for example because one of them was paid after all when it had been given back another way. The same amount stands at every refund that is still owed. An older server leaves it out.'
           $ref: '#/components/schemas/PositiveMoney'
         outside_records:
           description: 'Staff only: every record of money of this refund given back another way, oldest first. WAITING until another staff member confirms it, and while it waits no refund of the payment is asked for or sent (OUTSIDE_RECORD_WAITING); WITHDRAWN when somebody took it back; REPLACED when a newer one was written before anybody decided it.'

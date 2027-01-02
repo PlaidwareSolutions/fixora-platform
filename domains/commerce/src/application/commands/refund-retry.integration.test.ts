@@ -849,13 +849,14 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
   });
 
   describe('while another refund of the payment is unclear (G-COM-002-14)', () => {
-    test('one the provider still works on, with no alert: the retry is refused', async () => {
+    test('one the provider still works on for the same money, with no alert: the retry is refused', async () => {
       const first = await declined();
       const other = await askRefund(first);
       fake.scripts.refund.script(answer('PENDING', 're_other', null));
       expect(await app.providerCalls.advance(other.ask)).toMatchObject({ kind: 'WAITING' });
       expect(await kindsOf(first.paymentId)).toEqual(['PROVIDER_DECLINED:OPEN']);
-      expect(await refused(first)).toEqual(precondition('EARLIER_REQUEST_UNDECIDED'));
+      // asked for after it, although both have the same time (G-COM-005-49)
+      expect(await refused(first)).toEqual(precondition('REFUND_COVERED'));
     });
 
     test('one that becomes unclear between the press and the send: nothing is sent', async () => {

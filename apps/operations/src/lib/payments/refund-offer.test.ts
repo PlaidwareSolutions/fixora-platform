@@ -243,6 +243,11 @@ it('names the refunds the payment already lists; the one sent again and one give
     ` This payment already lists a refund of ${text}: confirm only if you mean another one.`;
   expect(alreadyListed(of())).toBe('');
   expect(alreadyListed(of(one, other))).toBe(warning('$50.00, and one of $20.00'));
+  // G-COM-005-49: at every refund that is owed the server says the same amount, and it is said once
+  const overpaid = { not_paid: 'OWED', overpaid_amount: usd(3000) } as const;
+  expect(alreadyListed(of({ ...one, ...overpaid }, { ...other, ...overpaid }))).toBe(
+    ' The customer already got $30.00 on this payment beyond what was owed for other refunds. Check that before you give more money back.',
+  );
   expect(alreadyListed(of(one), one)).toBe('');
   expect(alreadyListed(of(one, other), one)).toBe(warning('$20.00'));
   expect(alreadyListed(of(one, { ...other, failed_at: AT }), one)).toBe('');

@@ -56,6 +56,7 @@ import {
 } from '../../domain/state-machines/payment-operations.js';
 import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js';
 import type { CommerceEventActor, CommerceFact } from '../ports/ports.js';
+import { openOwedItems } from './refund-owed-again.js';
 import { listMoneyItems } from './customer-items.js';
 import {
   isFoundBesideAnother,
@@ -402,6 +403,10 @@ export async function openReconciliation(
   },
 ): Promise<AdvanceOutcome> {
   let itemId = intent.reconciliationItemId;
+  // what is said about a refund has one order with what staff do at the same time (G-COM-005-49)
+  if (intent.providerOperation === 'refund') {
+    await runtime.payments.lockPayment(tx, intent.paymentId);
+  }
   const facts: CommerceFact[] = [];
   if (itemId === null) {
     const item = await runtime.reconciliation.createReconciliationItem(tx, {
@@ -478,6 +483,10 @@ export async function openUnlinkedItem(
     readonly providerEventId?: string;
   },
 ): Promise<string> {
+  // as in `openReconciliation`
+  if (intent.providerOperation === 'refund') {
+    await runtime.payments.lockPayment(tx, intent.paymentId);
+  }
   if (kind === 'PROVIDER_ANSWER_CONFLICT' && options.providerEventId === undefined) {
     // re-review MINOR-B: two advances prepared while the intent was open (the after-commit step and a
     // staff READ) each compare once the webhook applied it; the caller holds the intent's lock, so
@@ -1307,6 +1316,9 @@ export async function applyEstablished(
     makesHold(intent) &&
     (await isOtherHoldNamed(runtime, tx, before, intent));
   if (intent.reconciliationItemId !== null && resolver !== undefined && !isAboutAnother) {
+    if (intent.providerOperation === 'refund') {
+      await runtime.payments.lockPayment(tx, intent.paymentId);
+    }
     await closeItem(runtime, tx, intent.reconciliationItemId, resolver);
     // the item may have told of another hold of the payment that was said to be charged
     if (intent.providerOperation === 'capture' || makesHold(intent)) {
@@ -1315,6 +1327,10 @@ export async function applyEstablished(
   }
   if (applied === 'ALREADY_APPLIED') return Object.freeze({ kind: 'ALREADY_APPLIED' });
   if (applied === 'DIFFERS') throw new Error('applyEstablished: an APPLY answered as a COMPARE');
+  // one that was closed because this one had its place may be owed now (G-COM-005-50); the save locked the payment
+  if (intent.providerOperation === 'refund') {
+    await openOwedItems(runtime, tx, intent.paymentId, actor);
+  }
   await handOver(runtime, tx, intent.command, applied.transitions, actor, applied.facts);
   if (how?.confirmer === undefined) {
     // FIX-COM-004 D-6 (G-COM-002-3): an answer applied with nobody confirming it is audited under
@@ -2647,6 +2663,7 @@ async function onReadKept(
     (await failCountedRefundAgain(runtime, tx, intent, read.readId))
   ) {
     await auditRefundChanged(runtime, tx, intent, actor, read.readId, 'FAILED');
+    await openOwedItems(runtime, tx, intent.paymentId, actor);
   }
   const recorded = await tellOfRecordedRefund(runtime, tx, intent, actor, read);
   if (recorded !== undefined) return recorded;
@@ -2683,6 +2700,7 @@ async function onReadKept(
   if (read.finding === 'SUCCEEDED' || showed === 'PAID_OTHERWISE') {
     if (await countFailedRefundAgain(runtime, tx, intent)) {
       await auditRefundChanged(runtime, tx, intent, actor, read.readId, 'REQUESTED');
+      await openOwedItems(runtime, tx, intent.paymentId, actor);
     }
   }
   // an item that only says "declined" or "unknown" tells nobody that the provider shows it done. One

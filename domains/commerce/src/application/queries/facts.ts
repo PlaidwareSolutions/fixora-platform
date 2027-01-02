@@ -1,4 +1,4 @@
-import { equals, isZero, toWire, zero } from '@fixora/money';
+import { equals, isZero, money, toWire, zero } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import {
   type ClosedCallRead,
@@ -44,7 +44,12 @@ import {
   isRefundInQuestion,
   showsRecordedFailed,
 } from '../commands/refund-failed.js';
-import { amountsStillOwed, outsideRoom, refundsNotPaidOf } from '../commands/refund-cover.js';
+import {
+  amountsStillOwed,
+  outsideRoom,
+  overpaidOf,
+  refundsNotPaidOf,
+} from '../commands/refund-cover.js';
 import { refundShownPaid } from '../commands/refund-paid.js';
 import type { CommerceRuntime } from '../commands/runtime.js';
 import {
@@ -131,6 +136,7 @@ export async function readPaymentFacts(
     refundsCovered: new Set([...owed].filter(([, left]) => isZero(left)).map(([id]) => id)),
     refundsStillOwed: owed,
     refundsRoomByHand: new Map([...outsideRoom(now)].filter(([, room]) => !isZero(room.byHand))),
+    overpaid: money(overpaidOf(now), payment.currency),
     refundsGivenBack: new Set(refunds.filter((r) => isPaidSince(r, now)).map((r) => r.id)),
   });
 }
