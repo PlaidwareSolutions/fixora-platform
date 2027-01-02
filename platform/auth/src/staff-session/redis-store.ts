@@ -55,6 +55,7 @@ interface Payload {
     readonly st: string;
     readonly br: string;
     readonly at: number;
+    readonly id?: string;
   };
 }
 
@@ -104,6 +105,7 @@ function payloadOf(entry: StoreEntry, revision: number): Payload {
       st: entry.session.sessionToken.reveal(),
       br: entry.session.bearer.reveal(),
       at: entry.session.startedAt,
+      ...(entry.session.id === undefined ? {} : { id: entry.session.id }),
     },
   };
 }
@@ -122,6 +124,7 @@ function entryOf(payload: Payload): StoreEntry | undefined {
   return {
     kind: 'session',
     session: {
+      ...(s.id === undefined ? {} : { id: s.id }),
       subject: s.sub,
       sessionToken: new BearerCredential(s.st),
       bearer: new BearerCredential(s.br),

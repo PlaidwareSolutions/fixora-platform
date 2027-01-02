@@ -489,6 +489,9 @@ importers:
       '@fixora/platform-config':
         specifier: workspace:*
         version: link:../../platform/config
+      '@fixora/platform-observability':
+        specifier: workspace:*
+        version: link:../../platform/observability
       next:
         specifier: 'catalog:'
         version: 16.3.6(@babel/core@7.29.7(supports-color@10.2.2))(@playwright/test@1.64.1)(@types/node@24.19.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -541,6 +544,9 @@ importers:
       '@fixora/platform-config':
         specifier: workspace:*
         version: link:../../platform/config
+      '@fixora/platform-observability':
+        specifier: workspace:*
+        version: link:../../platform/observability
       next:
         specifier: 'catalog:'
         version: 16.3.6(@babel/core@7.29.7(supports-color@10.2.2))(@playwright/test@1.64.1)(@types/node@24.19.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -599,6 +605,9 @@ importers:
       '@fixora/platform-config':
         specifier: workspace:*
         version: link:../../platform/config
+      '@fixora/platform-observability':
+        specifier: workspace:*
+        version: link:../../platform/observability
       '@fixora/staff-shell':
         specifier: workspace:*
         version: link:../../packages/staff-shell
@@ -666,6 +675,9 @@ importers:
       '@fixora/platform-config':
         specifier: workspace:*
         version: link:../../platform/config
+      '@fixora/platform-observability':
+        specifier: workspace:*
+        version: link:../../platform/observability
       '@fixora/staff-shell':
         specifier: workspace:*
         version: link:../../packages/staff-shell
@@ -727,6 +739,9 @@ importers:
       '@fixora/platform-config':
         specifier: workspace:*
         version: link:../../platform/config
+      '@fixora/platform-observability':
+        specifier: workspace:*
+        version: link:../../platform/observability
       '@fixora/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
@@ -2968,6 +2983,9 @@ importers:
       '@fixora/platform-errors':
         specifier: workspace:*
         version: link:../errors
+      '@fixora/platform-observability':
+        specifier: workspace:*
+        version: link:../observability
       '@fixora/platform-queues':
         specifier: workspace:*
         version: link:../queues
@@ -2978,9 +2996,6 @@ importers:
       '@fixora/eslint-config':
         specifier: workspace:*
         version: link:../../packages/eslint-config
-      '@fixora/platform-observability':
-        specifier: workspace:*
-        version: link:../observability
       '@fixora/test-utils':
         specifier: workspace:*
         version: link:../../packages/test-utils

@@ -474,12 +474,12 @@ describe('FIX-PROD-004 Part 2: the AI provider fails', () => {
       .map((line) => `${text(line.step)}:${text(line.outcome)}`);
 
   test.each([
-    ['answers 503', 'down', ATTEMPTS, 'error', 'failure_recorded'],
-    ['never answers', 'silent', ATTEMPTS, 'timeout', 'failure_recorded'],
-    ['answers something unreadable', 'garbled', 1, undefined, 'malformed'],
+    ['answers 503', 'down', ATTEMPTS, 'error', 'failure_recorded', 'AI_PROVIDER_FAILED'],
+    ['never answers', 'silent', ATTEMPTS, 'timeout', 'failure_recorded', 'AI_PROVIDER_TIMEOUT'],
+    ['answers something unreadable', 'garbled', 1, undefined, 'malformed', undefined],
   ] as const)(
     'the provider %s: the case goes to a person, nothing is made up, and the runbook names what the log shows',
-    async (_name, fault, sent, call, recorded) => {
+    async (_name, fault, sent, call, recorded, code) => {
       const c = await submitted();
       provider = fault;
       await deliver(c.envelope);
@@ -491,6 +491,12 @@ describe('FIX-PROD-004 Part 2: the AI provider fails', () => {
         call === undefined ? 0 : ATTEMPTS,
       );
       expect(seen).toContain(`RecordAIAnalysis:${recorded}`);
+      // G-PROD-004-4: the code of each failed call, one of a closed list
+      expect(
+        workerLines.records
+          .filter((line) => line.step === 'RunMultimodalAnalysis' && 'failure' in line)
+          .map((line) => line.failure),
+      ).toEqual(code === undefined ? [] : Array.from({ length: ATTEMPTS }, () => code));
       expect(
         workerLines.records.filter((line) =>
           /orchestrator job (failed|exhausted)/.test(line.message),

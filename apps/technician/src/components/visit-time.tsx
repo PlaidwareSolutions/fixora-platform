@@ -441,7 +441,7 @@ function Notice({
 function NoOffer({ offer }: { readonly offer: Exclude<Offer, { kind: 'starts' }> }) {
   const body =
     offer.kind === 'no_homeowner_time'
-      ? "None of the homeowner's times for this job is still ahead, so there is no time to offer."
+      ? 'All the times the homeowner gave for this job have passed, so no visit can be set.'
       : offer.kind === 'no_overlap'
         ? "Your availability does not overlap the homeowner's times for this job."
         : offer.kind === 'all_busy'
@@ -452,7 +452,8 @@ function NoOffer({ offer }: { readonly offer: Exclude<Offer, { kind: 'starts' }>
       <h2 id="no-offer">No time to offer</h2>
       <p>{body}</p>
       {offer.kind === 'no_homeowner_time' ? (
-        <p>Contact Fixora about this job.</p>
+        // true only together with the staff list of such jobs (ASSIGNED_TIMES_PASSED)
+        <p>Fixora staff are shown jobs like this one. You do not need to do anything here.</p>
       ) : offer.kind === 'all_busy' ? (
         <p>
           <Link href={ROUTES.schedule} data-testid="visit-to-schedule">

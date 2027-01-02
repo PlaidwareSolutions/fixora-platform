@@ -31,7 +31,7 @@ import {
   TECHNICIAN_LIST,
 } from './dispatch-notice';
 import { CustomerTries } from './customer-tries';
-import { dispatchReason, requestStateLabel } from './labels';
+import { ASSIGNED_TIMES_PASSED, dispatchReason, requestStateLabel } from './labels';
 import {
   Cell,
   DoneHere,
@@ -253,6 +253,7 @@ export function DispatchWorkbenchBody({
                 wish={request.homeowner_wish}
                 question={request.homeowner_question}
                 workOrdersHidden={workOrders === 'not_permitted'}
+                timesPassed={request.reason === ASSIGNED_TIMES_PASSED}
               />
             ))}
           </section>

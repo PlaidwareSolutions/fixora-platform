@@ -77,7 +77,9 @@ describe('staff strength follows the allowing grant (ADR-0014 note of 2026-11-09
       AUTH_MULTI_FACTOR_REQUIRED.code,
     );
     expect(await outcome(staff, STRONG)).toBe('allowed');
-    expect(await outcome(staff, principalWith(['passkey', 'email_code']))).toBe('allowed');
+    expect(await outcome(staff, principalWith(['passkey', 'email_code']))).toBe(
+      AUTH_MULTI_FACTOR_REQUIRED.code,
+    );
   });
 
   test('the staff session age applies too, age first, at the exact limit', async () => {

@@ -47,6 +47,20 @@ export const EVENT_CONSUMER_TIMEOUT = defineError({
 });
 
 /**
+ * A job was in hand more often than allowed when its process ended, or lost its lock otherwise
+ * (`MAX_STALLED_COUNT`): it is set aside without another attempt and recorded under this code.
+ * A person looks at the cause before it is delivered again.
+ */
+export const EVENT_JOB_STALLED = defineError({
+  code: 'EVENT_JOB_STALLED',
+  category: 'QUEUE',
+  status: 503,
+  retryable: false,
+  message: 'An event job was set aside because its worker kept ending while it ran.',
+  owner: 'FIX-ID-004',
+});
+
+/**
  * A published outbox row lost its job and aged past the redelivery cutoff (FIX-EVT-003B D3): the
  * sweep does not redispatch it (a consumer marker may already have expired), and records it for an
  * operator check under this code.
@@ -65,6 +79,7 @@ export const REDIS_ERRORS = Object.freeze([
   REDIS_COMMAND_FAILED,
   QUEUE_PUBLISH_FAILED,
   EVENT_CONSUMER_TIMEOUT,
+  EVENT_JOB_STALLED,
   EVENT_REDISPATCH_EXPIRED,
 ]);
 

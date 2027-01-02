@@ -151,9 +151,16 @@ describe('startApi', () => {
           throw new Error('not reached');
         },
       }).catch((e: unknown) => e);
-      expect(error).toBeInstanceOf(TypeError);
-      expect((error as TypeError).message).toContain('ENGAGEMENT_DELIVERY_DRILL_RECIPIENT');
-      expect((error as TypeError).message).not.toContain(`${recipient} `);
+      expect(error).toBeInstanceOf(ConfigError);
+      expect((error as ConfigError).findings).toEqual([
+        {
+          code: 'CONFIG_INVALID',
+          section: 'api',
+          key: 'ENGAGEMENT_DELIVERY_DRILL_RECIPIENT',
+          message: 'must be empty, or in Development or Staging one user id (a uuid)',
+          owner: 'FIX-VS-010',
+        },
+      ]);
       expect(created).toBe(0);
     },
   );

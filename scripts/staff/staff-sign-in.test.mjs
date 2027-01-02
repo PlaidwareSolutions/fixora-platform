@@ -33,7 +33,12 @@ const asks = {
   'Authenticator app code': '654321',
 };
 
-function provider({ failTotp = false, noSecondToken = false } = {}) {
+function provider({
+  failTotp = false,
+  noSecondToken = false,
+  secondId = 'session-1',
+  failRevoke = false,
+} = {}) {
   const calls = [];
   const fetchImpl = async (url, init) => {
     const body = JSON.parse(init.body);
@@ -49,7 +54,7 @@ function provider({ failTotp = false, noSecondToken = false } = {}) {
       return reply(200, {
         user_id: 'user-test-1',
         session_token: FIRST,
-        session: { user_id: 'user-test-1' },
+        session: { user_id: 'user-test-1', session_id: 'session-1' },
       });
     }
     if (path === '/v1/totps/authenticate') {
@@ -57,10 +62,11 @@ function provider({ failTotp = false, noSecondToken = false } = {}) {
         ? reply(401, { error_type: 'totp_code_not_found' })
         : reply(200, {
             user_id: 'user-test-1',
+            session: { user_id: 'user-test-1', session_id: secondId },
             ...(noSecondToken ? {} : { session_token: SECOND }),
           });
     }
-    if (path === '/v1/sessions/revoke') return reply(200, {});
+    if (path === '/v1/sessions/revoke') return failRevoke ? reply(500, {}) : reply(200, {});
     return reply(404, {});
   };
   return { calls, fetchImpl };
@@ -142,6 +148,25 @@ describe('the sign-in', () => {
     assert.equal(await session.revoke(), true);
     assert.equal(calls.at(-1).url.endsWith('/v1/sessions/revoke'), true);
     assert.equal(calls.at(-1).body.session_token, SECOND);
+  });
+
+  test('a second step that answers with another session ends the first one, and goes on', async () => {
+    for (const failRevoke of [false, true]) {
+      const { calls, fetchImpl } = provider({ secondId: 'session-2', failRevoke });
+      let told = 0;
+      const session = await signIn({
+        ask: answers(asks),
+        fetchImpl,
+        onFirstNotRevoked: () => (told += 1),
+      });
+      assert.equal(session.sessionToken, SECOND);
+      const revoked = calls.filter((c) => c.url.endsWith('/v1/sessions/revoke'));
+      assert.deepEqual(
+        revoked.map((c) => c.body.session_token),
+        [FIRST],
+      );
+      assert.equal(told, failRevoke ? 1 : 0);
+    }
   });
 
   test('a refused authenticator code revokes the first session and leaks nothing', async () => {

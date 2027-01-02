@@ -253,11 +253,12 @@ describe('FIX-RISK-010 the eligibility block table and repository against a real
       const { block: made } = await create(block());
       const operationId = newId();
       await clear(made.id, 'CREDENTIAL_RENEWED', operationId);
+      // one after the other: a clear started early can be refused before anybody waits for it
       for (const attempt of [
-        clear(made.id, 'CREDENTIAL_RENEWED', newId()),
-        clear(made.id, 'ISSUED_IN_ERROR', operationId),
+        () => clear(made.id, 'CREDENTIAL_RENEWED', newId()),
+        () => clear(made.id, 'ISSUED_IN_ERROR', operationId),
       ]) {
-        const error = await appRejection(attempt);
+        const error = await appRejection(attempt());
         expect(error.code).toBe(ELIGIBILITY_BLOCK_TRANSITION_INVALID.code);
         expect(error.details).toEqual({ from: 'CLEARED', operation: 'clear' });
       }

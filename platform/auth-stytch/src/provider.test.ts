@@ -394,6 +394,32 @@ describe('authentication facts (ADR-0014 decision 1; vendor field names unverifi
     });
   });
 
+  test('a factor of an unknown kind never makes the sign-in recent', async () => {
+    const unknown = {
+      type: 'not_in_our_list',
+      delivery_method: 'not_in_our_list',
+      last_authenticated_at: '2026-11-03T12:00:00Z',
+    };
+    const email = {
+      type: 'otp',
+      delivery_method: 'email',
+      last_authenticated_at: '2026-11-03T10:00:00Z',
+    };
+    for (const factors of [
+      [email, unknown],
+      [unknown, email],
+    ]) {
+      expect(await verifyWith(json({ session: session(factors) }))).toMatchObject({
+        authentication: { authenticatedAt: '2026-11-03T10:00:00.000Z' },
+      });
+    }
+    // alone it gives no time, and so no facts: not recent
+    expect(await verifyWith(json({ session: session([unknown]) }))).toEqual({
+      kind: 'authenticated',
+      subject: USER_ID,
+    });
+  });
+
   test('an unverified email is not verified, and a missing user object is not verified', async () => {
     const factors = [
       {
