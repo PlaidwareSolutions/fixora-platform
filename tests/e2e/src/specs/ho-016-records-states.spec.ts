@@ -198,6 +198,31 @@ test('D-10: an entry corrected by another member under an open confirm closes it
   expect(stub.sent).toHaveLength(0);
 });
 
+test('D-10: an entry corrected by another member while its form is open closes the form; the other buttons work', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page);
+  await open(page);
+  const section = warranties(page);
+  await section.getByTestId('record-entry').getByTestId('record-open-form').click();
+  await section.getByTestId('record-provider-input').fill('Acme Plans Ltd');
+  await expect(section.getByTestId('record-open-form')).toBeDisabled();
+  stub.warranties = [
+    warranty({ warranty_id: W2, supersedes_warranty_id: W1, provider_name: 'Other name' }),
+    warranty({ status: 'SUPERSEDED', superseded_by_warranty_id: W2 }),
+  ];
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(section.getByTestId('record-outcome')).toHaveText(
+    'The entry on this page changed before you confirmed, so nothing was sent.',
+  );
+  await expect(section.getByTestId('record-provider').first()).toHaveText('Other name');
+  await section.getByTestId('record-open-form').last().click();
+  await expect(section.getByTestId('record-provider-input')).toHaveValue('');
+  expect(stub.sent).toHaveLength(0);
+});
+
 test('D-12: a correction that lost the race (409 HOME_RECORD_SUPERSEDED) is not shown as recorded, and the page re-reads', async ({
   page,
   signInAs,
