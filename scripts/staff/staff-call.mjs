@@ -406,7 +406,7 @@ export function defaultAuditFile(environment, home = homedir()) {
   return join(home, '.local/state/fixora-staff', `audit-${environment}.jsonl`);
 }
 
-function appendAudit(file, record) {
+export function appendAudit(file, record) {
   // private when this script creates the folder; an existing folder keeps its own permissions
   const created = mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   if (created !== undefined) chmodSync(dirname(file), 0o700);
