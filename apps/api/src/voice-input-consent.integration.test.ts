@@ -216,11 +216,14 @@ describe('FIX-ID-010 under a test wording', { timeout: 60_000 }, () => {
       )
     ).map((row) => row.key);
 
-  test.each(['technician', 'platform_admin'] as const)(
-    'Z-131: a person who only ever was %s reads and withdraws the own consents, and grants none',
-    async (role) => {
+  test.each([
+    { role: 'technician', inCompany: true },
+    { role: 'platform_admin', inCompany: false },
+  ] as const)(
+    'Z-131: a person who only ever was $role reads and withdraws the own consents, and grants none',
+    async ({ role, inCompany }) => {
       const person = await personWithoutHomeowner();
-      if (role === 'technician') {
+      if (inCompany) {
         await world.enroll(person, (await world.company()).id, role);
       } else {
         await world.sql(
