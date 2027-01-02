@@ -19,6 +19,7 @@ import {
   InboxList,
   type InboxListProps,
   InboxNoticeRegion,
+  ServiceUpdatesOff,
   noticeWords,
 } from './inbox-view';
 import { NotificationsLinkView } from './notifications-link';
@@ -109,6 +110,18 @@ describe('FIX-HO-017 D-3, D-4: the inbox', () => {
     expect(
       renderToStaticMarkup(<InboxList {...props({ stale: true, items: items(inboxItem(N1)) })} />),
     ).toContain(INBOX_WORDS.stale);
+  });
+
+  it('says under an empty inbox only that service updates are off, with a link to the choice', () => {
+    const note = <ServiceUpdatesOff />;
+    const html = renderToStaticMarkup(<InboxList {...props({ whenEmpty: note })} />);
+    expect(html).toContain('Service updates are switched off for you.');
+    expect(html).toContain('href="/account/preferences"');
+    expect(
+      renderToStaticMarkup(
+        <InboxList {...props({ whenEmpty: note, items: items(inboxItem(N1)) })} />,
+      ),
+    ).not.toContain('inbox-updates-off');
   });
 
   it('offers older notices only when the server said there are more, and check-new only with older pages shown', () => {

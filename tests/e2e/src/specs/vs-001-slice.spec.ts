@@ -85,7 +85,7 @@ test('AC-01, AC-02, AC-04, AC-05, AC-11: sign in, household, home, equipment and
   await expect(page.getByTestId('household-role')).toHaveText('owner');
 
   // the address in the open zone: the zone check answers served, the property is saved
-  await page.getByRole('link', { name: 'Add your home' }).click();
+  await page.getByRole('link', { name: 'Add a home' }).click();
   await page.getByLabel('Street address').fill(FIXTURE_ADDRESS.line1);
   await page.getByLabel('City').fill(FIXTURE_ADDRESS.city);
   await page.getByLabel('State (two letters)').fill(FIXTURE_ADDRESS.region_code);

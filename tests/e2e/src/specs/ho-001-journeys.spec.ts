@@ -60,7 +60,8 @@ test('AC-03, AC-06, AC-15: first sign-in registers, accepts the placeholder term
   await page.getByRole('button', { name: 'Create my household' }).click();
   await expect(page).toHaveURL(/\/home$/);
   await expect(page.getByTestId('household-role')).toHaveText('owner');
-  await expect(page.getByRole('link', { name: 'Add your home' })).toHaveAttribute(
+  await expect(page).toHaveTitle('Home - Fixora');
+  await expect(page.getByRole('link', { name: 'Add a home' })).toHaveAttribute(
     'href',
     '/property/onboard',
   );

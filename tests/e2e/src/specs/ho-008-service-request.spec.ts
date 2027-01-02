@@ -228,6 +228,8 @@ test('eligible result shows the action, an ineligible one hides it and the book 
   await page.goto(`/diagnose/result?case=${CASE}`);
   await expect(page.getByTestId('result-page')).toBeVisible();
   await expect(page.getByTestId('booking-entry')).toBeVisible();
+  // the sentence "if a visit can be booked" is not said beside the action
+  await expect(page.getByTestId('result-booking')).toHaveCount(0);
   await checkAccessibility();
 
   // a malformed offer is no offer; so is an absent one: never inferred (served malformed on purpose)
@@ -236,6 +238,7 @@ test('eligible result shows the action, an ineligible one hides it and the book 
     stub.booking = none;
     await page.goto(`/diagnose/result?case=${CASE}`);
     await expect(page.getByTestId('result-page')).toBeVisible();
+    await expect(page.getByTestId('result-booking')).toBeVisible();
     await expect(page.getByTestId('booking-entry')).toHaveCount(0);
     await page.goto(`/diagnose/book?case=${CASE}`);
     await expect(page.getByTestId('booking-no-offer')).toBeVisible();

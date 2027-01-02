@@ -32,6 +32,7 @@ implementation record and the steps that need the owner's approval.
 | [Resending a payment webhook from Stripe](payment-webhook-resend.md) | platform with commerce (G-COM-006-2) | Which Stripe resend may be used (the Dashboard's, not the command line's), why, and what a very old resend does |
 | [Card holds of ended jobs](card-hold-release.md) | platform with commerce (G-COM-004-1) | The order in which the release goes live, how to see that the check has finished once, and what to do with each item |
 | [The worker's fixture composition](worker-fixture-composition.md) | platform (FIX-PLAT-011) | The run sheet for made-up inputs of a campaign on Staging; the worker refuses to start with them in Production |
+| [Changing a key or a secret](key-rotation.md) | platform (TM-I-10) | Not tried: every kind of key that the code and the deployment files use, who holds it, the order without an outage, the check, the way back, and what is not known |
 | [Account erasure](account-erasure.md) | identity (FIX-ID-006 Part B, ADR-0017) | Built and switched off: what happens in order, the veto, and the owner's steps to switch it on |
 | [Diagnosis media deletion](diagnosis-media-deletion.md) | diagnosis-ai (FIX-DIAG-008, ADR-0017) | Built and switched off: retention marks, the veto, deletion, and the owner's steps to switch it on |
 | [Home waitlist deletion](home-waitlist-deletion.md) | home-intelligence (FIX-HOME-007, ADR-0017) | Built and switched off: deletion of waitlist entries, the veto, and the owner's steps to switch it on |

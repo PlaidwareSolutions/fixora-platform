@@ -8,6 +8,7 @@ import {
   E2E_PARTS,
   E2E_PROJECTS,
   INTEGRATION_PARTS,
+  OWN_PART_PACKAGES,
   STAFF_E2E_PACKAGES,
   UsageError,
   defaultRun,
@@ -26,7 +27,7 @@ const turboConfig = JSON.parse(readFileSync(new URL('../turbo.json', import.meta
 const integrationPackages = [API_PACKAGE, '@fixora/domain-commerce', '@fixora/worker'];
 
 describe('the integration parts', () => {
-  test('full scope: everything but the API and the restore drill in rest, each API half on its own', () => {
+  test('full scope: Commerce and the API in a part each, every other package and the restore drill in rest', () => {
     const plans = Object.fromEntries(
       INTEGRATION_PARTS.map((part) => [
         part,
@@ -36,20 +37,26 @@ describe('the integration parts', () => {
     assert.deepEqual(plans.rest, [
       {
         kind: 'turbo',
-        args: ['run', 'test:integration', '--concurrency=4', `--filter=!${API_PACKAGE}`],
+        args: [
+          'run',
+          'test:integration',
+          '--concurrency=4',
+          '--filter=!@fixora/domain-commerce',
+          '--filter=!@fixora/api',
+        ],
       },
       { kind: 'pnpm', args: ['test:integration:recovery'] },
     ]);
-    assert.deepEqual(plans['api-1'], [
-      { kind: 'task', pkg: API_PACKAGE, name: 'test:integration', extra: ['--shard=1/2'] },
+    assert.deepEqual(plans.commerce, [
+      { kind: 'turbo', args: ['run', 'test:integration', '--filter=@fixora/domain-commerce'] },
     ]);
-    assert.deepEqual(plans['api-2'], [
-      { kind: 'task', pkg: API_PACKAGE, name: 'test:integration', extra: ['--shard=2/2'] },
+    assert.deepEqual(plans.api, [
+      { kind: 'turbo', args: ['run', 'test:integration', '--filter=@fixora/api'] },
     ]);
   });
 
   test('affected scope: only the affected packages with suites, never the restore drill', () => {
-    const affected = new Set(['@fixora/domain-commerce', API_PACKAGE, '@fixora/homeowner-web']);
+    const affected = new Set(['@fixora/worker', API_PACKAGE, '@fixora/homeowner-web']);
     const rest = integrationPlan({
       part: 'rest',
       scope: 'affected',
@@ -59,11 +66,17 @@ describe('the integration parts', () => {
     assert.deepEqual(rest, [
       {
         kind: 'turbo',
-        args: ['run', 'test:integration', '--concurrency=4', '--filter=@fixora/domain-commerce'],
+        args: ['run', 'test:integration', '--concurrency=4', '--filter=@fixora/worker'],
       },
     ]);
     assert.equal(
-      integrationPlan({ part: 'api-2', scope: 'affected', affected, integrationPackages }).length,
+      integrationPlan({ part: 'api', scope: 'affected', affected, integrationPackages }).length,
+      1,
+    );
+    const commerce = { part: 'commerce', scope: 'affected', integrationPackages };
+    assert.deepEqual(integrationPlan({ ...commerce, affected }), []);
+    assert.equal(
+      integrationPlan({ ...commerce, affected: new Set(['@fixora/domain-commerce']) }).length,
       1,
     );
     // a web-app-only change: nothing with integration suites is affected
@@ -80,7 +93,7 @@ describe('the integration parts', () => {
     for (const scope of ['full', 'docs', undefined]) {
       assert.equal(integrationPlan({ part: 'rest', scope, integrationPackages }).length, 2);
     }
-    assert.throws(() => integrationPlan({ part: 'api-3', scope: 'full' }), UsageError);
+    assert.throws(() => integrationPlan({ part: 'api-1', scope: 'full' }), UsageError);
     assert.throws(() => integrationPlan({ part: undefined, scope: 'full' }), UsageError);
     assert.throws(() => integrationPlan({ part: 'rest', scope: 'affected' }), UsageError);
   });
@@ -95,7 +108,7 @@ describe('the affected set follows turbo.json task dependencies (review M1)', ()
     );
     assert.ok(widened.has(API_PACKAGE));
     assert.equal(
-      integrationPlan({ part: 'api-1', scope: 'affected', affected: widened, integrationPackages })
+      integrationPlan({ part: 'api', scope: 'affected', affected: widened, integrationPackages })
         .length,
       1,
     );
@@ -208,24 +221,19 @@ describe('running a plan', () => {
     ]);
   });
 
-  test('the first failing command stops the part with its exit code', () => {
-    const calls = [];
-    const run = (cmd, args, options = {}) => {
-      calls.push(args.join(' '));
-      if (options.capture) {
-        const dry = {
-          tasks: [{ taskId: `${API_PACKAGE}#test:integration`, dependencies: ['a#build'] }],
-        };
-        return { status: 0, stdout: JSON.stringify(dry) };
-      }
-      return { status: args.includes('--only') ? 3 : 0, stdout: '' };
-    };
-    const code = main(['integration'], { GITHUB_EVENT_NAME: 'push', CI_SUITE_PART: 'api-1' }, run);
-    assert.equal(code, 3);
-    assert.deepEqual(calls.slice(-2), [
-      'exec turbo run a#build',
-      `exec turbo run test:integration --filter=${API_PACKAGE} --only -- --shard=1/2`,
-    ]);
+  test('a part of one package fails with the exit code of its run', () => {
+    for (const [part, pkg] of Object.entries(OWN_PART_PACKAGES)) {
+      const calls = [];
+      const run = (cmd, args) => {
+        calls.push(args.join(' '));
+        return { status: 3, stdout: '' };
+      };
+      assert.equal(
+        main(['integration'], { GITHUB_EVENT_NAME: 'push', CI_SUITE_PART: part }, run),
+        3,
+      );
+      assert.deepEqual(calls, [`exec turbo run test:integration --filter=${pkg}`]);
+    }
   });
 
   test('a failed command does not stop the next command of the part; the part still fails', () => {
@@ -239,7 +247,7 @@ describe('running a plan', () => {
       5,
     );
     assert.deepEqual(calls, [
-      `exec turbo run test:integration --concurrency=4 --filter=!${API_PACKAGE}`,
+      `exec turbo run test:integration --concurrency=4 --filter=!@fixora/domain-commerce --filter=!${API_PACKAGE}`,
       'test:integration:recovery',
     ]);
   });

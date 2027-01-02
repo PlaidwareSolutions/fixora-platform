@@ -57,6 +57,20 @@ describe('the entry action (FIX-HO-008 D1; FIX-FUL-006 D-9)', () => {
     }
   });
 
+  it('shows the sentence about booking only where there is no action', () => {
+    for (const offer of [undefined, readBookingOffer(resultWith(rawOffer()))]) {
+      const shown = renderToStaticMarkup(
+        <BookingEntryView
+          caseId={CASE}
+          read={{ offer, requests: [{ id: REQUEST, state: 'SCHEDULED' }] }}
+          notice={<p>SERVER BOOKING</p>}
+        />,
+      );
+      expect(shown.includes('SERVER BOOKING')).toBe(offer === undefined);
+      expect(shown.includes('data-testid="booking-entry"')).toBe(offer !== undefined);
+    }
+  });
+
   it('lists the existing requests with a link to each tracking page, with or without an offer', () => {
     for (const offer of [undefined, readBookingOffer(resultWith(rawOffer()))]) {
       const shown = renderToStaticMarkup(

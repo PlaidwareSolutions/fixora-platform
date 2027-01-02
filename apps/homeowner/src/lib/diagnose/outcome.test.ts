@@ -72,6 +72,9 @@ describe('case status labels', () => {
   it('names the two states the requirement names and invents none for the rest', () => {
     expect(caseStatusLabel('DRAFT')).toBe('Not sent yet');
     expect(caseStatusLabel('SUBMITTED')).toBe('Sent');
+    expect(caseStatusLabel('CUSTOMER_DECISION')).toBe('Result ready');
+    // a result that is not published yet is not one the person can open
+    expect(caseStatusLabel('PRELIMINARY_RESULT_READY')).toBe('Other status');
     expect(caseStatusLabel('REVIEWING')).toBe('Other status');
     expect(caseStatusLabel('constructor')).toBe('Other status');
   });
