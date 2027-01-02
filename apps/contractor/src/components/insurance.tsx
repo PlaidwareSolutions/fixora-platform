@@ -10,6 +10,7 @@ import { mayBeCarriedOut } from '@fixora/api-client';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
+import { type SentBefore, unsettledSent } from '../lib/commands';
 import { CODE_HINT, UPLOAD_OFF_NOTE, rejectionCodeOf } from '../lib/credentials';
 import {
   EMPTY_INSURANCE_FORM,
@@ -230,10 +231,11 @@ function sendInsurance(
   });
 }
 
-/** One renewal: its own command, so a failed one never lends its key to another submission. */
+/** One renewal: its own command, so its failure is shown at this form only. */
 function RenewInsurance({
   record,
   contractorId,
+  sentBefore,
   onSending,
   onUnclear,
   onRenewed,
@@ -241,6 +243,8 @@ function RenewInsurance({
 }: {
   readonly record: SupplyCredentialResponse;
   readonly contractorId: string;
+  /** What this panel sent before (`unsettledSent`). */
+  readonly sentBefore: SentBefore;
   /** True while the answer is awaited: no other row opens then. */
   readonly onSending: (sending: boolean) => void;
   /** The answer leaves open whether it was added: the list is read again. */
@@ -249,7 +253,7 @@ function RenewInsurance({
   readonly onCancel: () => void;
 }) {
   const { api, reporter } = useServices();
-  const command = useCommand<SupplyCredentialResponse>();
+  const command = useCommand<SupplyCredentialResponse>(undefined, sentBefore);
   const failed = command.outcome !== undefined && !command.outcome.ok ? command.outcome : undefined;
   return (
     <>
@@ -296,7 +300,9 @@ export function InsurancePanel({ contractorId }: { readonly contractorId: string
       api.call('listContractorCredentials', { params: { contractorId }, correlationId }),
     `insurance-panel:${contractorId}`,
   );
-  const command = useCommand<SupplyCredentialResponse>(retry);
+  // kept here, so that a closed renewal is still known when it is opened again
+  const [sentBefore] = useState(unsettledSent);
+  const command = useCommand<SupplyCredentialResponse>(retry, sentBefore);
   const [formKey, setFormKey] = useState(0);
   const [renewing, setRenewing] = useState<SupplyCredentialResponse | undefined>(undefined);
   const [sending, setSending] = useState(false);
@@ -373,6 +379,7 @@ export function InsurancePanel({ contractorId }: { readonly contractorId: string
           onCancel={() => {
             setRenewing(undefined);
           }}
+          sentBefore={sentBefore}
           onSending={setSending}
           onUnclear={retry}
           onRenewed={() => {

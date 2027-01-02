@@ -30,6 +30,7 @@ const ORG = '33333333-3333-4333-8333-333333333333';
 const USER = '55555555-5555-4555-8555-555555555555';
 const C1 = '88888888-8888-4888-8888-888888888888';
 const C2 = '99999999-9999-4999-8999-999999999999';
+const C3 = '77777777-7777-4777-8777-777777777777';
 const EVIDENCE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const meta = { request_id: '66666666-6666-4666-8666-666666666666' };
 const LIST = `${API_ORIGIN}/api/v1/contractors/${ORG}/credentials`;
@@ -335,6 +336,53 @@ test('a renewal whose answer is lost: the list is read again and shows it, and t
   await expect(page.getByTestId('credential-row')).toHaveCount(2);
   expect(keys).toHaveLength(2);
   expect(keys[0]).toBe(keys[1]);
+});
+
+test('a renewal whose answer was lost stays the same request after another one was sent', async ({
+  page,
+}) => {
+  const rows: unknown[] = [
+    credential(C1, { status: 'EXPIRING', credential_code: 'FIXTURE_TRADE_LICENSE_9' }),
+  ];
+  const keys: (string | undefined)[] = [];
+  await mockContext(page, 'contractor_admin');
+  await mockList(page, rows);
+  await page.route(LIST, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const key = route.request().headers()['idempotency-key'];
+    const known = keys.indexOf(key);
+    if (known >= 0) return answer(route, 201, { data: rows[known + 1], meta });
+    keys.push(key);
+    const added = credential(keys.length === 1 ? C2 : C3, {
+      credential_code: 'FIXTURE_TRADE_LICENSE_9',
+    });
+    rows.push(added);
+    // the first one is carried out, its answer lost
+    return keys.length === 1
+      ? answer(route, 500, refusal('INTERNAL_UNEXPECTED'))
+      : answer(route, 201, { data: added, meta });
+  });
+  await signIn(page);
+  await page.goto('/credentials');
+  const form = page.getByRole('form', { name: 'Renew Fixture trade license 9' });
+  const send = async (license: string) => {
+    await page.getByRole('button', { name: 'Renew Fixture trade license 9' }).first().click();
+    await form.getByLabel('License number').fill(license);
+    await form.getByLabel('Issued by').fill('Fixture board');
+    await form.getByLabel(/Country and state/).fill('XX-YY');
+    await form.getByRole('button', { name: 'Submit credential' }).click();
+  };
+  await send('N-2');
+  await expect(page.getByTestId('command-failure')).toBeVisible();
+  await form.getByRole('button', { name: 'Cancel' }).click();
+  await send('N-3');
+  await expect(page.getByTestId('saved')).toBeVisible();
+  await expect(page.getByTestId('credential-row')).toHaveCount(3);
+  await send('N-2');
+  await expect(form).toHaveCount(0);
+  await expect(page.getByTestId('saved')).toBeVisible();
+  await expect(page.getByTestId('credential-row')).toHaveCount(3);
+  expect(keys).toHaveLength(2);
 });
 
 test('a renewal is sent under its own key, and no other row opens until its answer is in', async ({

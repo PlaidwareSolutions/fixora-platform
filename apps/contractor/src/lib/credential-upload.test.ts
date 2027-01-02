@@ -301,6 +301,29 @@ describe('the command hook binds once per mount (source scan)', () => {
     const source = readFileSync(resolve(__dirname, './use-server.ts'), 'utf8');
     expect(source).toContain('const [owner] = useState(() => session.bind());');
     expect(source).toMatch(/submitCommand\(\{\s*session: owner,/);
-    expect(source).toContain('...repeatOf(last.current, sent)');
+    // what was sent before is the screen's or its own, and both go by `repeatOf` (commands.test.ts)
+    expect(source).toContain('const [own] = useState(lastSent);');
+    expect(source).toContain('...sentBefore.repeat(sent)');
+    expect(source).toContain('sentBefore.ended(sent, result);');
   });
+
+  it.each([
+    ['credentials', '{ scope, body }'],
+    ['insurance', '{ contractorId, body }'],
+  ])(
+    'the %s panel: its add form and its renewal share what was sent, compared with whose record it is',
+    (name, compared) => {
+      const source = readFileSync(resolve(__dirname, `../components/${name}.tsx`), 'utf8');
+      const count = (text: string) => source.split(text).length - 1;
+      // one memory for the panel, given to the add form's command and to the renewal's
+      expect(count('useState(unsettledSent)')).toBe(1);
+      expect(count('useCommand<')).toBe(2);
+      expect(count('useCommand<SupplyCredentialResponse>(retry, sentBefore)')).toBe(1);
+      expect(count('useCommand<SupplyCredentialResponse>(undefined, sentBefore)')).toBe(1);
+      expect(count('sentBefore={sentBefore}')).toBe(1);
+      // both forms compare the technician or the company too, never the typed values alone
+      expect(count('.submit(')).toBe(2);
+      expect(count(`.submit(${compared}, (intent) =>`)).toBe(2);
+    },
+  );
 });
