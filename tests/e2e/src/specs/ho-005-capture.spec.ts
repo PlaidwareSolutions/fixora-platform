@@ -976,6 +976,27 @@ test('a recorded clip plays back before it is sent; once received it only opens'
   expect(problems.filter((line) => line.includes('Content Security Policy'))).toEqual([]);
 });
 
+/** A PNG of over a million bytes, all of them picture: what stands beside it would not be sent. */
+async function noise(page: Page): Promise<Buffer> {
+  const base64 = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 640;
+    canvas.height = 640;
+    const context = canvas.getContext('2d');
+    const pixels = new ImageData(640, 640);
+    for (let row = 0; row < 640; row += 1) {
+      crypto.getRandomValues(pixels.data.subarray(row * 2560, row * 2560 + 2560));
+    }
+    for (let at = 3; at < pixels.data.length; at += 4) pixels.data[at] = 255;
+    context?.putImageData(pixels, 0, 0);
+    return canvas.toDataURL('image/png').split(',')[1] ?? '';
+  });
+  const picture = Buffer.from(base64, 'base64');
+  expect(picture.length).toBeGreaterThan(1_000_000);
+  expect(picture.length).toBeLessThan(5_000_000);
+  return picture;
+}
+
 test('B-17: a photo over the limit of a photo reads as too large, and the other one stays', async ({
   page,
   signInAs,
@@ -991,7 +1012,7 @@ test('B-17: a photo over the limit of a photo reads as too large, and the other 
   const large = {
     ...small,
     name: 'b.png',
-    buffer: Buffer.concat([small.buffer, Buffer.alloc(1_000_000)]),
+    buffer: await noise(page),
   };
   await input.setInputFiles([small, large]);
   await expect(page.getByTestId('asset')).toHaveCount(2);
