@@ -6,9 +6,9 @@
 
 ## 1. The short version
 
-**Fixora is not ready for real people, paid or unpaid.** 237 of 272 planned pieces are finished, and they run on test systems only. What is missing is mainly decisions, wording and accounts that only the owner and the advisers can give, and then the tests that need them.
+**Fixora is not ready for real people, paid or unpaid.** Most of the planned pieces are finished (the current count is in `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md`), and they run on test systems only. What is missing is mainly decisions, wording and accounts that only the owner and the advisers can give, and then the tests that need them.
 
-Of the 338 lines below, **30 are met, 292 are blocking and 8 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
+Of the 339 lines below, **30 are met, 293 are blocking and 8 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
 
 **What blocks an unpaid beta** (a few invited homeowners, no money)
 
@@ -26,7 +26,7 @@ Of the 338 lines below, **30 are met, 292 are blocking and 8 were not checked**.
 2. No real technician can be approved: the licence list, insurance minimums, background checks and contractor agreement are missing.
 3. The owner has not set the money limits, the minimum job price, the cancellation rules or when a contractor is paid.
 4. The job sign-off, warranty and price wording is not approved.
-5. The staff payment screen, the full payment run, the backup restore test, the load test and the failure drills are not done.
+5. The full payment run, the backup restore test, the load test and the failure drills are not done.
 
 **Who must act**
 
@@ -303,8 +303,8 @@ OD-W11-06. Engineering opens no account and holds no key.
 | G-PROD-006-1 | Staff script for Production | Engineering | blocking | RG-07 |
 | G-PROD-006-2 | A way to restart a stopped background job | Engineering | met | An event one consumer failed: `requestEventRedelivery`. An event that never reached the queue: `restartParkedEvent`, for the same administrators (owner decision of 2026-12-25). Both in `docs/runbooks/event-redelivery.md` |
 | G-PROD-006-3 | A count of failed notices | Engineering | met | `fixora-worker` counts them by channel (`engagement.notification.failed_final` and `needs_person`, G-ENG-005-3). No alert uses the count yet: G-9 |
-| G-PROD-006-4 | A signal for failing sign-ins | Engineering | blocking | Open |
-| G-PROD-006-5 | Monitoring of incoming payment reports | Owner; engineering | blocking | Built for test money (#1357): staff see a record under Job failures when an expected report is missing or a correctly signed one is refused. Still open: it messages nobody (G-9); the owner decides the wait, 60 minutes is a demo value (OD-W11-22); and a payment provider is switched on only once every `fixora-api` runs this version |
+| G-PROD-006-4 | A signal for failing sign-ins | Engineering | blocking | Built where Fixora's own servers call the sign-in provider: the session check of the API and the staff sign-in, a log line for each failure, and a count that is not visible at today's log level (`docs/implementation/FIX-PROD-006-plan.md`, section 3.1). Still open: homeowners, contractors and technicians sign in from the browser straight at the provider, and that step leaves no signal at Fixora. No alert uses either yet: G-9 |
+| G-PROD-006-5 | Monitoring of incoming payment reports | Owner; engineering | blocking | Built for test money (#1357): staff see a record under Job failures when expected reports stay away or a correctly signed one is refused. Still open: it messages nobody (G-9); the owner decides the wait, 60 minutes is a demo value (OD-W11-22); and a payment provider is switched on only once every `fixora-api` runs this version |
 
 ## 11. Requirements the sign-off waits for
 
@@ -355,7 +355,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 
 The registers of Waves 2 to 12 were read item by item for what is still open and due before a payment provider is connected, the beta, the pilot, or real people or money. Items without such a deadline are not repeated here. Each stays open in its own register.
 
-9 met, 110 blocking, 6 not checked.
+9 met, 111 blocking, 6 not checked.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -384,14 +384,14 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-23 | G-SEC-005-1: staff sign-in never tried against the live provider | Engineering; owner | blocking | Holds rule R-1. RG-10 |
 | Z-24 | G-SEC-005-4: no limit on staff email codes | Engineering; owner | blocking | An answer is due before rule R-1 lifts |
 | Z-25 | OD-ID-009-03: how often staff accounts are reviewed | Owner | blocking | Open; the review itself is built |
-| Z-26 | OD-W12-10: how accurate the AI must be for real users | Owner | blocking | Open |
+| Z-26 | OD-W12-10: how accurate the AI must be for real users | Owner | blocking | Open; blocks label reading and voice only |
 | Z-27 | OUT-01: approved policy versions in the Production database | Owner; engineering | not checked | Twenty-one policies are declared in the code; their values live in a database that does not exist yet. The gate check lists them |
 | Z-28 | Open "/security-review" boxes | Engineering | not checked | Fifteen requirement files hold an unticked box; each was not read against its pull request |
 | Z-29 | The live state of Staging and Development | Engineering | not checked | This part contacts no environment; the last recorded smoke run is cited in B-15 |
 | Z-30 | G-COM-005-4: two people to release a payout after a dispute | Engineering | blocking | Merged for test money (#744): whoever closed an item about a dispute may not release or repeat that payout. Still needed: a record of the refused try (Z-107), and a look at the rule again for real money |
 | Z-31 | Sealed secrets: whether each holds the right value | Owner | not checked | The repository holds names only, by design |
 | Z-32 | G-COM-004-1 (b) and (c): a card hold already placed is not released when a job is cancelled (paid pilot) | Engineering | blocking | Due before a payment provider is composed. New asks are refused; the old hold stays until a person acts. Decided for test money: the whole hold is freed by itself, with nothing charged, when work never started; otherwise a person decides (`owner-decision-2026-12-24-cancelled-job-card-hold.md`, narrowed by `owner-decision-2026-12-28-card-hold-only-before-work.md`; ADR-0023). Real money is a separate decision. Built in two parts (#910, #912); done in an environment once `docs/runbooks/card-hold-release.md` was followed there. "Blocks live keys": the sandbox run of a release that was sent and did not free the hold, and of the staff commands that end such a case (built for test money, FIX-COM-005 box 4); the charge for unfinished work (Z-100); and failure counts kept by one worker. A cancellation fee stays undecided |
-| Z-33 | G-COM-006-1: a card hold that lapses after 7 days has no record and no rule | Engineering | blocking | Due before a payment provider is composed |
+| Z-33 | G-COM-006-1: a card hold that ends before it is charged: staff are told before and after (test money); the rule for what follows is open | Engineering | blocking | Due before a payment provider is composed |
 | Z-34 | G-COM-006-2: how long payment webhook markers are kept | Engineering | blocking | Adopted at 30 days and active in the register of keeping periods (`webhook-receipt-marker`, `platform/retention/src/registry.ts`); expired markers are removed by the worker (`apps/worker/src/retention.ts`). Whether the line closes is the lead's to say |
 | Z-35 | G-COM-006-3: a genuine payment event the system cannot read reaches a person | Engineering | blocking | Built (test money): staff get one item with the event's id, type and account. Still open: see it work at a real endpoint, and approve the text |
 | Z-36 | G-COM-002-5: a lasting provider fault looks like an ordinary unclear call | Engineering | blocking | A counter or alert is owed before a provider is connected. Built 2026-12-29 (`docs/implementation/G-COM-002-5-plan.md`): a failed read by the API is counted by error code, and a refused or unreadable one, also one refused for a wrong key, shows under Job failures. Not yet seen with a real key: to be tried once in the environment where the provider is first switched on |
@@ -404,7 +404,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-43 | OD-W4-10, with OD-FUL-008-01: a no-show, and replacing a technician already on the way | Owner; counsel | blocking | Decided in part. Staff end a visit under way with `endVisitUnderWay`, by the staff script; no screen yet. Since G-FUL-002-1 the homeowner's own cancellation is refused then. No-shows and every cost are open |
 | Z-44 | OD-W4-15: may the technician see the homeowner's photos | Counsel | blocking | Option decided; the consent wording is owed, and nothing is shown until then |
 | Z-45 | OD-W4-09: what a technician may see of the customer | Owner; counsel | blocking | Area only today; with counsel since founder round 20. Recommendation A is built and off (2026-12-28): the address from acceptance until the work is completed, on made-up homes only. No name or phone: Fixora holds neither. Also for counsel: the end date for a forgotten visit, and the maps link. Before the switch goes on in Staging, testers are told to enter no real address. Gate RG-37 |
-| Z-46 | OD-W12-04: consent for a technician's photo of a label | Owner; counsel | blocking | Open; made-up photos only until then |
+| Z-46 | OD-W12-04: consent for a technician's photo of a label | Owner; counsel | blocking | Open; made-up photos only until then; blocks label photos by technicians only |
 | Z-47 | OD-W3-10: the one-page training outline | Owner | blocking | Due before the first real technician is activated |
 | Z-48 | OD-SVC-004-01: a cancelled job does not end the technician's access by itself | Owner; engineering | blocking | Due before invited users; a person ends it today. The 2026-12-24 decision on the card hold did not answer this half |
 | Z-49 | G-ENG-005-1: no record that a person dealt with a failed notice | Engineering | blocking | Due before invited users |
@@ -484,6 +484,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-126 | G-COM-005-59: a new hold that was declined and is reported as made | Engineering | blocking | Built for test money (#1344): an alert of its own, and two people settle it. Still needed: seen once in the sandbox, where possible |
 | Z-127 | G-COM-005-60: another hold is reported under the number of a decided request | Engineering | blocking | Built for test money (#1344). Left: a report in the moment between a saved answer and its use, when the process stops there, is told later |
 | Z-128 | G-COM-005-61: the checks of payouts read whole tables | Engineering | blocking | "Before live keys". Speed only |
+| Z-129 | OD-W12-06: counsel's wording of the consent for voice input | Counsel; owner | blocking | Open. It blocks voice input only: Wave 12 does not hold the paid pilot (`docs/execution/wave-12/execution-sequence.md`). The rule, a consent of its own, was decided on 2026-12-28. Until the wording exists nobody can give the consent and voice input stays off (PR-14) |
 
 ## 14. Refusals that stay
 

@@ -19,6 +19,12 @@ import {
   NEXT_COPY,
   RAISE_COPY,
   STATUS_COPY,
+  MAY_HAVE_RUN_OUT_COPY,
+  RAN_OUT_BESIDE_COPY,
+  RAN_OUT_COPY,
+  pastStanding,
+  isHoldRanOut,
+  mayHoldHaveRunOut,
   copyKey,
   isAnswered,
   isToAuthorize,
@@ -96,6 +102,24 @@ describe('FIX-HO-013 D-4: the status copy table', () => {
       'chargeChecking',
     );
     expect(copyKey(view({ state: 'AUTHORIZED', holds: [18550] }))).toBe('AUTHORIZED');
+  });
+
+  it('G-COM-006-1: a hold that ended is nowhere said to be on the card', () => {
+    const held = view({ state: 'AUTHORIZED', holds: [18550] });
+    const ended = view({ state: 'AUTHORIZED', holds: [18550], holdEnded: true });
+    expect([held.holdEnded, ended.holdEnded]).toEqual([false, true]);
+    expect([isHoldRanOut(null, held), isHoldRanOut(null, ended)]).toEqual([false, true]);
+    expect(isHoldRanOut(null, null)).toBe(false);
+    // for work that ended, and as the next step on the page of work that goes on
+    expect([pastStanding(held), pastStanding(ended)]).toEqual(['held', 'ended']);
+    const next = (payment: typeof held) =>
+      nextStep({ kind: 'payment', payment, raise: null, beside: [], earlier: [] } as never);
+    expect([next(held), next(ended)]).toEqual([NEXT_COPY.held, NEXT_COPY.holdEnded]);
+    for (const copy of [RAN_OUT_COPY, RAN_OUT_BESIDE_COPY]) {
+      expect(copy.text).toContain('no longer holds');
+    }
+    // an earlier payment of the same work was charged: "nothing has been charged" would be untrue
+    expect(RAN_OUT_BESIDE_COPY.text).not.toContain('Nothing has been charged');
   });
 
   it('AC-3: a decline says that no charge is recorded, offers a new card and names a person', () => {
@@ -285,10 +309,37 @@ describe('FIX-HO-013 H-5: the words of raising the hold', () => {
       }
     });
 
+    it('G-COM-006-1: one that may have run out: neither held, nor surely gone, and no new total', () => {
+      const old = { standing: 'NEEDED', paymentId: PAY, version: 2 } as const;
+      const raise = { ...old, newHold: { reason: 'HOLD_RAN_OUT', bothMayShow: true } } as const;
+      const { text, ask, askText } = raiseCopyOf(raise);
+      expect(text).toBe(NEW_HOLD_WORDS.needed.mayHaveRunOut);
+      expect(ask).toBe('Hold the total again');
+      expect(askText).toContain(NEW_HOLD_WORDS.twoHolds);
+      for (const words of [text, MAY_HAVE_RUN_OUT_COPY.title, MAY_HAVE_RUN_OUT_COPY.text]) {
+        expect(words).not.toMatch(/new total|has run out|no longer holds/);
+      }
+      const held = view({ state: 'AUTHORIZED', holds: [18550] });
+      const inDoubt = view({ state: 'AUTHORIZED', holds: [18550], inDoubt: true });
+      const ended = view({ state: 'AUTHORIZED', holds: [18550], holdEnded: true });
+      expect([held, inDoubt, ended].map((one) => mayHoldHaveRunOut(raise, one))).toEqual([
+        true,
+        false,
+        false,
+      ]);
+      const more = { ...old, newHold: { reason: 'NEW_TOTAL', bothMayShow: true } } as const;
+      expect([mayHoldHaveRunOut(more, held), mayHoldHaveRunOut(null, held)]).toEqual([
+        false,
+        false,
+      ]);
+    });
+
     it('a hold that ran out is never called held; no outcome but the open check names a person', () => {
       for (const reason of NEW_HOLD_REASONS) {
         for (const standing of HOLD_RAISES) {
-          expect(copy(standing, reason, false).text).not.toMatch(/still holds|earlier hold stays/);
+          expect(copy(standing, reason, false).text).not.toMatch(
+            /still holds|earlier (amount|hold was)/,
+          );
         }
       }
       expect(HOLD_RAISES.filter((k) => /person/i.test(copy(k).text))).toEqual(['CHECKING']);
