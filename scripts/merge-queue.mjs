@@ -20,7 +20,7 @@
  *   - an open batch (merge-queue-batch.mjs): wait for its CI, merge it when it and `main` passed,
  *     re-run its failed jobs once when its first CI attempt failed, close it as failed when it
  *     failed again (its members then go one at a time), drop it when stale;
- *   - the first two or three entries are each ready on their own: build a batch of them;
+ *   - the first two to six entries are each ready on their own: build a batch of them;
  *   - the head entry is behind `main`: merge `main` into it (update-branch), which starts its CI on
  *     exactly the tree that would land;
  *   - its CI passed on a head that contains `main`, and `main`'s own CI passed on that same `main`

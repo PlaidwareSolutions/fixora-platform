@@ -658,13 +658,13 @@ describe('batches', () => {
     assert.equal(batchable(green(1, A, { sameRepo: false })), false);
   });
 
-  test('the first two or three ready entries, in queue order, become one batch', () => {
-    const entries = [green(1, A), green(2, B), green(3, C), green(4, D)];
+  test('the first two to six ready entries, in queue order, become one batch', () => {
+    const entries = [1, 2, 3, 4, 5, 6, 7].map((n) => green(n, n === 1 ? A : `${n}`.repeat(40)));
     const action = decide(state(entries));
     assert.equal(action.type, 'batch');
     assert.deepEqual(
       action.members.map((m) => m.number),
-      [1, 2, 3],
+      [1, 2, 3, 4, 5, 6],
     );
     assert.deepEqual(action.members[0], { number: 1, headRef: 'feat/1', headSha: A });
   });
@@ -694,6 +694,35 @@ describe('batches', () => {
     // #2 pushed a fix: it may batch again
     const fixed = [green(2, D), green(3, C)];
     assert.equal(decide(state(fixed, { failedBatch })).type, 'batch');
+  });
+
+  test('after a failed batch of six each member goes alone, and no later entry joins one of them', () => {
+    const six = [1, 2, 3, 4, 5, 6].map((n) => green(n, `${n}`.repeat(40)));
+    const failedBatch = { members: six.map(({ number, headSha }) => ({ number, headSha })) };
+    const queue = [...six, green(7, A), green(8, B)];
+    for (let left = 0; left < 6; left += 1) {
+      const action = decide(state(queue.slice(left), { failedBatch }));
+      assert.deepEqual([action.type, action.number], ['update', left + 1]);
+    }
+    assert.deepEqual(
+      decide(state(queue.slice(6), { failedBatch })).members.map((m) => m.number),
+      [7, 8],
+    );
+  });
+
+  test('an open batch of six merges only as a whole: one member that moved drops it', () => {
+    const six = [1, 2, 3, 4, 5, 6].map((n) => green(n, `${n}`.repeat(40)));
+    const open = batch({
+      ci: 'success',
+      members: six.map(({ number, headSha }) => ({ number, headSha })),
+    });
+    const passed = decide(state(six, { batches: [open] }));
+    assert.equal(passed.type, 'merge-batch');
+    assert.equal(passed.members.length, 6);
+    const moved = [...six.slice(0, 5), green(6, D)];
+    assert.equal(decide(state(moved, { batches: [open] })).type, 'drop-batch');
+    const unready = [...six.slice(0, 5), { ...six[5], unresolvedThreads: 1 }];
+    assert.equal(decide(state(unready, { batches: [open] })).type, 'drop-batch');
   });
 
   test('an open batch waits for its CI, then merges on a green main', () => {
