@@ -315,6 +315,7 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
     else if (result.kind === 'not_available') {
       setNotice({
         ...result,
+        raise: sent.step === 'raise',
         pressed: sent.step === 'create' ? { after: sent.after } : sent.target,
       });
       retry(); // what it says holds only as long as Fixora shows the same
@@ -456,7 +457,7 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
     if (seen === undefined) {
       // as in `send`: without an approved scope on the page there is no price to agree to
       setEntering(undefined);
-      say({ kind: 'not_available', pressed: target });
+      say({ kind: 'not_available', raise: true, pressed: target });
       return;
     }
     sending.current = true;

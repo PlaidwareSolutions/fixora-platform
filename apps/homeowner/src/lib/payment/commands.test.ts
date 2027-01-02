@@ -466,6 +466,8 @@ describe('FIX-HO-013 review round 2026-12-01 MAJOR-1: a sent but unsettled answe
     expect(hasMoved(data({ ...view({ state: 'AUTH_FAILED' }), id: WO }), at)).toBe(false);
     expect(hasMoved(data({ ...view({ state: 'AUTHORIZED' }), id: WO }), at)).toBe(true);
     expect(hasMoved(data(null), { after: null })).toBe(false);
+    // the work ended meanwhile: the page lists what was charged for it
+    expect(hasMoved({ kind: 'ended', past: [] }, at)).toBe(true);
     expect(hasMoved(data(view({})), { after: PAY })).toBe(false);
     expect(hasMoved(data(view({})), { after: null })).toBe(true);
   });

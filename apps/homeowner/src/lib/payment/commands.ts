@@ -457,7 +457,9 @@ export type Pressed = Target | { readonly after: string | null };
  * the press only, so it goes then: the status alone speaks.
  */
 export function hasMoved(data: ServicePayment, pressed: Pressed): boolean {
-  if (data.kind !== 'payment' || data.payment === null) return false;
+  // pressed on a page of a payment: of another kind is the work that ended, with what was charged for it
+  if (data.kind !== 'payment') return true;
+  if (data.payment === null) return false;
   const { id, version, state } = data.payment;
   if ('after' in pressed) return id !== pressed.after;
   // an older payment is still shown until the new one is read
@@ -474,6 +476,11 @@ export const COMMAND_WORDS = Object.freeze({
   refused: 'You do not have access to pay for this work. Nothing was sent.',
   notAvailable:
     'Payment cannot be taken in this app now. Nothing was charged. Fixora support can help.',
+  /** For a raise of the hold: an earlier payment of the same work can have been charged. */
+  raiseNotAvailable:
+    'Payment cannot be taken in this app now. This request charged nothing. Fixora support can help.',
+  raiseCompanyNotReady:
+    'Fixora cannot take the payment for this work yet. This request charged nothing, and the work itself is not affected. The reason is not your card. A person at Fixora has been told. Please try again later.',
   /** G-COM-002-7; this wording waits for approval (OD-W6-12). */
   companyNotReady:
     'Fixora cannot take the payment for this work yet. Nothing was charged, and the work itself is not affected. The reason is not your card. A person at Fixora has been told. Please try again later.',

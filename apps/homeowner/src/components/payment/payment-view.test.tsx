@@ -734,6 +734,17 @@ describe('FIX-HO-013 D-5, D-6, D-8: the offer, the entry and the notices', () =>
     );
     expect(company).toContain('A person at Fixora has been told');
     expect(company).not.toContain(COMMAND_WORDS.notAvailable);
+    // a raise: an earlier payment of the same work can have been charged
+    for (const about of [{}, { about: 'company' }] as const) {
+      const raise = renderToStaticMarkup(
+        <NoticeView
+          notice={{ kind: 'not_available', ...about, raise: true, pressed: { after: null } }}
+        />,
+      );
+      expect(raise).toContain('This request charged nothing');
+      expect(raise).not.toContain('Nothing was charged');
+      expect(raise.includes('A person at Fixora has been told')).toBe('about' in about);
+    }
   });
 
   it("ADR-0014: the step-up is an alert and resends with the kept reference on the person's tap only", () => {

@@ -622,7 +622,13 @@ export type Notice =
   | { readonly kind: 'conflict' }
   | { readonly kind: 'refused' }
   /** `pressed`: what it was said of; a later read that shows more takes it down. */
-  | { readonly kind: 'not_available'; readonly about?: 'company'; readonly pressed: Pressed }
+  | {
+      readonly kind: 'not_available';
+      readonly about?: 'company';
+      /** A raise of the hold was refused. */
+      readonly raise?: boolean;
+      readonly pressed: Pressed;
+    }
   | { readonly kind: 'offline' }
   | {
       readonly kind: 'unsettled';
@@ -646,6 +652,18 @@ export function RereadingNote({ on }: { readonly on: boolean }) {
   );
 }
 
+const notAvailableWords = ({
+  about,
+  raise = false,
+}: Extract<Notice, { readonly kind: 'not_available' }>): string =>
+  about === 'company'
+    ? raise
+      ? COMMAND_WORDS.raiseCompanyNotReady
+      : COMMAND_WORDS.companyNotReady
+    : raise
+      ? COMMAND_WORDS.raiseNotAvailable
+      : COMMAND_WORDS.notAvailable;
+
 /** What the page says after an action, in its own polite region (never a payment result). */
 export function NoticeView({ notice }: { readonly notice: Notice }) {
   const words =
@@ -658,9 +676,7 @@ export function NoticeView({ notice }: { readonly notice: Notice }) {
           : notice.kind === 'refused'
             ? COMMAND_WORDS.refused
             : notice.kind === 'not_available'
-              ? notice.about === 'company'
-                ? COMMAND_WORDS.companyNotReady
-                : COMMAND_WORDS.notAvailable
+              ? notAvailableWords(notice)
               : notice.kind === 'offline'
                 ? COMMAND_WORDS.offline
                 : notice.kind === 'unsettled'
