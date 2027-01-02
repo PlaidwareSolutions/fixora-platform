@@ -41,6 +41,7 @@ const offline = {
     enqueue: () => ({ kind: 'refused' }),
     remove: () => undefined,
     forget: () => true,
+    confirm: () => undefined,
     hasAny: () => false,
     hasReadable: () => false,
     held: () => ({ kind: 'none' as const }),

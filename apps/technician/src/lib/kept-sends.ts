@@ -1,3 +1,5 @@
+import { isUuid } from '@fixora/api-client';
+
 import { type PageSends, createPageSends, madeSince } from './shown-send';
 
 /**
@@ -10,7 +12,11 @@ import { type PageSends, createPageSends, madeSince } from './shown-send';
  *   what it read a moment ago, so no tab can undo what another one did;
  * - a storage that cannot be read is not an empty one. Nothing is removed, called gone or begun anew on
  *   the strength of a read that failed;
- * - what stands of a send is one of four (`Standing`), and only `stored` and `memory` may be sent.
+ * - an entry is written once, by the page that makes the send, and never again once the device took it:
+ *   nobody can bring back what another tab removed;
+ * - what stands of a send is one of five (`Standing`). A store the app sends from by itself (`byItself`)
+ *   needs a second word of the device for that, the name that says the send is ready; an entry without
+ *   it is provisional and goes only when the person says so.
  *
  * Earlier builds kept all sends of a store in ONE record (`storageKey`, a list). Such a record is still
  * read, and a send in it stays there until it is answered or forgotten: a tab that still runs the
@@ -36,6 +42,8 @@ export interface SendKind<T> {
   /** A well-formed send with an owner, or undefined. */
   readonly parse: (item: unknown) => T | undefined;
   readonly about: (send: T) => SendFacts;
+  /** Whether the app sends these without a tap of the person (the offline queue). */
+  readonly byItself?: true;
   /** After this the server has forgotten the key, so the send is useless; unset, there is no limit. */
   readonly maxAgeMs?: number;
 }
@@ -53,22 +61,35 @@ export interface SendFacts {
 /**
  * What stands of one send, as far as this tab can say right now:
  * - `stored`: the device holds it, just read;
+ * - `provisional`: the device holds it, and the page that made it could not finish keeping it: it goes
+ *   only with a tap of the person, never by itself;
  * - `memory`: the device never took it (it refused the write, or allows no storage): this tab is the
  *   only place it is, so nobody else can have answered or forgotten it;
  * - `unsure`: the device holds or held it and cannot be read now. It is shown and kept; it is not sent,
  *   not said to be forgotten, and nothing new is begun in its place;
  * - `gone`: answered or forgotten, here or in another tab.
  */
-export type Standing = 'stored' | 'memory' | 'unsure' | 'gone';
+export type Standing = 'stored' | 'provisional' | 'memory' | 'unsure' | 'gone';
 
-export const maySend = (standing: Standing): boolean =>
+/** Whether the app may send it by itself. */
+export const mayGoByItself = (standing: Standing): boolean =>
   standing === 'stored' || standing === 'memory';
+/** Whether a tap of the person on this send may send it. */
+export const maySend = (standing: Standing): boolean =>
+  mayGoByItself(standing) || standing === 'provisional';
 
 /** What is kept for one subject of an owner; `unreadable`: nothing is known, and it cannot be asked. */
 export type Held<T> =
   | { readonly kind: 'held'; readonly send: T }
   | { readonly kind: 'none' }
   | { readonly kind: 'unreadable' };
+
+/** `sure: false`: taken by the device, which did not show it again; `standing` says what it knows. */
+export interface Begun<T> {
+  readonly kind: 'new';
+  readonly send: T;
+  readonly sure: boolean;
+}
 
 export interface KeptSends<T> {
   /** The owner's send for a subject (the oldest, if an earlier build's tab made a second one). */
@@ -84,7 +105,9 @@ export interface KeptSends<T> {
     subject: string,
     owner: string,
     make: () => T,
-  ) => { readonly kind: 'new'; readonly send: T } | Exclude<Held<T>, { kind: 'none' }>;
+  ) => Begun<T> | Exclude<Held<T>, { kind: 'none' }>;
+  /** The person wants this one sent: a provisional send becomes ready, if the device takes that. */
+  readonly confirm: (owner: string, key: string) => void;
   readonly standing: (owner: string, key: string) => Standing;
   /** The server answered it: never sent or shown again by this page, whatever the device allows. */
   readonly settle: (owner: string, key: string) => void;
@@ -101,13 +124,17 @@ export interface KeptSends<T> {
 }
 
 const ENTRY_PREFIX = 'fixora-technician-send.v1/';
+const READY_PREFIX = 'fixora-technician-ready.v1/';
 const MARK_PREFIX = 'fixora-technician-gone.v1/';
+/** What a mark becomes at a sign-out: the random id of the send alone, neither the person nor the store. */
+const ENDED_PREFIX = 'fixora-technician-ended.v1/';
 const PROBE_KEY = 'fixora-technician-probe';
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** A mark outlives any tab that could still write the send back. */
 const MARK_MAX_AGE_MS = 30 * DAY_MS;
 
 const entriesOf = (storageKey: string): string => `${ENTRY_PREFIX}${storageKey}/`;
+const readiesOf = (storageKey: string): string => `${READY_PREFIX}${storageKey}/`;
 const marksOf = (storageKey: string): string => `${MARK_PREFIX}${storageKey}/`;
 /** One send of one person: two people's sends never share a name, even with the same key. */
 const idOf = (owner: string, key: string): string => `${encodeURIComponent(owner)}/${key}`;
@@ -148,16 +175,39 @@ function parsed(raw: string | null): unknown {
   }
 }
 
+/** The random id at the end of an id or a name. */
+const keyIn = (name: string): string => name.slice(name.lastIndexOf('/') + 1);
+
+/** The random ids in an earlier builds' record, whichever store's it is. */
+function idsIn(record: string | null): string[] {
+  const value = parsed(record);
+  if (!isPlain(value)) return [];
+  const items = [value.intents, value.operations].flatMap((list) =>
+    Array.isArray(list) ? (list as unknown[]) : [],
+  );
+  return items.flatMap((item) => {
+    const key = isPlain(item) ? (item.operation_id ?? item.idempotencyKey) : undefined;
+    return typeof key === 'string' ? [key] : [];
+  });
+}
+
 /** One good read of the device. */
 interface Snapshot<T> {
   /** Every send that counts, whoever's, by id. */
   readonly sends: ReadonlyMap<string, T>;
   /** The names of entries that are of no use: malformed, or too old. */
   readonly useless: readonly string[];
+  /** The names of "ready" without an entry. */
+  readonly leftOver: readonly string[];
+  /** The names of marks, those of a sign-out included. */
   readonly marks: readonly string[];
   /** The earlier builds' record as read, and the ids of the sends in it that count. */
   readonly record: string | null;
   readonly inRecord: ReadonlySet<string>;
+  /** Every id in that record, whether it counts or not. */
+  readonly listed: ReadonlySet<string>;
+  /** The sends the app may send by itself, as far as the device says. */
+  readonly ready: ReadonlySet<string>;
 }
 
 export function createKeptSends<T>(
@@ -176,8 +226,9 @@ export function createKeptSends<T>(
   const now = options.now ?? (() => Date.now());
   const shown = options.sends ?? new Set<string>();
   const page = options.kept ?? createPageSends();
-  const { copies, settled } = page.of<T>(kind.storageKey);
+  const { copies, settled, withheld, suspended, fromRecord } = page.of<T>(kind.storageKey);
   const entries = entriesOf(kind.storageKey);
+  const readies = readiesOf(kind.storageKey);
   const marks = marksOf(kind.storageKey);
 
   const fresh = (send: T): boolean =>
@@ -199,6 +250,11 @@ export function createKeptSends<T>(
       const names = namesIn(storage);
       const marked = names.filter((name) => name.startsWith(marks));
       const gone = new Set(marked.map((name) => name.slice(marks.length)));
+      const ended = names.filter((name) => name.startsWith(ENDED_PREFIX));
+      const endedKeys = new Set(ended.map((name) => name.slice(ENDED_PREFIX.length)));
+      const said = names.filter((name) => name.startsWith(readies));
+      const ready = new Set(said.map((name) => name.slice(readies.length)));
+      const listed = new Set<string>();
       const sends = new Map<string, T>();
       const inRecord = new Set<string>();
       const useless: string[] = [];
@@ -207,9 +263,12 @@ export function createKeptSends<T>(
         const send = kind.parse(item);
         if (send === undefined || !fresh(send)) continue;
         const id = identify(send);
-        if (gone.has(id) || sends.has(id)) continue;
+        listed.add(id);
+        fromRecord.add(id);
+        if (gone.has(id) || endedKeys.has(kind.about(send).key) || sends.has(id)) continue;
         sends.set(id, send);
         inRecord.add(id);
+        ready.add(id);
       }
       for (const name of names) {
         if (!name.startsWith(entries)) continue;
@@ -221,7 +280,16 @@ export function createKeptSends<T>(
         else sends.set(identify(send), send);
       }
       page.worked = true;
-      return { sends, useless, marks: marked, record, inRecord };
+      return {
+        sends,
+        useless,
+        leftOver: said.filter((name) => !sends.has(name.slice(readies.length))),
+        marks: [...marked, ...ended],
+        record,
+        inRecord,
+        listed,
+        ready,
+      };
     } catch {
       return undefined;
     }
@@ -249,45 +317,94 @@ export function createKeptSends<T>(
     }
   };
 
-  /** Asks the device to remove one send; whether it did is for a later read to say. */
-  const removeStored = (id: string): void => {
-    if (storage === undefined) return;
+  /** Writes that a send of the earlier builds' record is gone. Whether the device has it, just read. */
+  const mark = (id: string): boolean => {
+    if (storage === undefined) return false;
     try {
-      storage.removeItem(entries + id);
+      // one that is there is enough: a full device may refuse to write it again
+      if (storage.getItem(marks + id) === null) storage.setItem(marks + id, String(now()));
+      return storage.getItem(marks + id) !== null;
     } catch {
-      // refused: still there
-    }
-    try {
-      const listed = itemsOf(storage.getItem(kind.storageKey)).some((item) => {
-        const send = kind.parse(item);
-        return send !== undefined && identify(send) === id;
-      });
-      if (!listed) return;
-      const marked = new Set(
-        namesIn(storage)
-          .filter((name) => name.startsWith(marks))
-          .map((name) => name.slice(marks.length)),
-      );
-      rewriteRecord((other) => other !== id && !marked.has(other));
-      storage.setItem(marks + id, String(now()));
-    } catch {
-      // refused: still there
+      return false;
     }
   };
 
-  /** Puts a send on the device. Whether the device took it. */
+  /**
+   * Asks the device to remove one send; whether it did is for a later read to say. False when the send
+   * was in the earlier builds' record and could not be marked as gone: a tab of such a build may still
+   * write it back then, so unless it was answered it stays in the record too, where every page sees it.
+   */
+  const removeStored = (id: string, answered = false): boolean => {
+    if (storage === undefined) return true;
+    for (const name of [entries + id, readies + id]) {
+      try {
+        if (name.startsWith(entries) || kind.byItself === true) storage.removeItem(name);
+      } catch {
+        // refused: still there
+      }
+    }
+    let listed: boolean;
+    try {
+      listed = itemsOf(storage.getItem(kind.storageKey)).some((item) => {
+        const send = kind.parse(item);
+        return send !== undefined && identify(send) === id;
+      });
+    } catch {
+      listed = false; // not known now: what was seen before decides
+    }
+    if (!listed && !fromRecord.has(id)) return true;
+    const marked = mark(id);
+    if (!marked && !answered) return false;
+    try {
+      if (listed) {
+        const gone = new Set(
+          namesIn(storage)
+            .filter((name) => name.startsWith(marks))
+            .map((name) => name.slice(marks.length)),
+        );
+        rewriteRecord((other) => other !== id && !gone.has(other));
+      }
+    } catch {
+      // refused: still there
+    }
+    // a full device may have room for the mark once the send is out of the record
+    return marked || mark(id);
+  };
+
+  /** Says that the app may send this one by itself. Whether the device took that; not yet read back. */
+  const makeReady = (id: string): boolean => {
+    if (storage === undefined) return false;
+    try {
+      storage.setItem(readies + id, String(now()));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  /** Puts a new send on the device. Whether the device took it; whether it is there is for a read to say. */
   const store = (id: string, send: T): boolean => {
     if (storage === undefined) return false;
     try {
       storage.setItem(entries + id, JSON.stringify(send));
       page.worked = true;
+      return true;
     } catch {
       return false;
     }
+  };
+
+  /** Names that say nothing any more: "ready" without an entry, and marks that are old enough. */
+  const sweep = (snapshot: Snapshot<T>): void => {
+    if (storage === undefined) return;
     try {
-      return storage.getItem(entries + id) !== null;
+      for (const name of snapshot.leftOver) storage.removeItem(name);
+      for (const name of snapshot.marks) {
+        const at = Number(storage.getItem(name));
+        if (!(now() - at <= MARK_MAX_AGE_MS)) storage.removeItem(name);
+      }
     } catch {
-      return true; // taken, and not readable for a moment: it is on the device all the same
+      // refused: the next look asks again
     }
   };
 
@@ -300,16 +417,27 @@ export function createKeptSends<T>(
     const snapshot = read();
     for (const [id, copy] of copies) if (!fresh(copy.send)) copies.delete(id);
     if (snapshot === undefined) return undefined;
-    for (const [id, copy] of copies) if (copy.stored && !snapshot.sends.has(id)) copies.delete(id);
+    for (const [id, copy] of copies)
+      if (copy.stored && !snapshot.sends.has(id) && !suspended.has(id)) copies.delete(id);
     for (const [id, send] of snapshot.sends) {
       // answered, and the device refused the removal then: asked again
-      if (settled.has(id)) removeStored(id);
-      else copies.set(id, { send, stored: true });
+      if (settled.has(id)) {
+        removeStored(id, true);
+        continue;
+      }
+      const told = copies.get(id)?.told === true;
+      // this page told the person that it is kept, and the device refused the last word of it then
+      const ready =
+        snapshot.ready.has(id) ||
+        (told && kind.byItself === true && makeReady(id) && read()?.ready.has(id) === true);
+      copies.set(id, { send, stored: true, ready, told });
     }
-    if (owner !== undefined)
-      for (const [id, { send, stored }] of copies)
-        if (!stored && kind.about(send).owner === owner)
-          copies.set(id, { send, stored: store(id, send) });
+    if (owner !== undefined) {
+      for (const [id, copy] of copies)
+        if (!copy.stored && kind.about(copy.send).owner === owner)
+          copies.set(id, { ...copy, stored: store(id, copy.send) });
+      sweep(snapshot);
+    }
     return snapshot;
   };
 
@@ -355,8 +483,13 @@ export function createKeptSends<T>(
     const snapshot = look();
     if (settled.has(id)) return 'gone';
     const copy = copies.get(id);
+    // the person asked to forget it, and the device could not say that it stays gone
+    if (suspended.has(id)) return 'unsure';
     if (copy !== undefined && !copy.stored) return 'memory';
-    if (snapshot !== undefined) return copy === undefined ? 'gone' : 'stored';
+    if (snapshot !== undefined) {
+      if (copy === undefined) return 'gone';
+      return kind.byItself === true && !copy.ready ? 'provisional' : 'stored';
+    }
     return copy === undefined && neverAllowed() ? 'gone' : 'unsure';
   };
 
@@ -382,47 +515,85 @@ export function createKeptSends<T>(
     begin(subject: string, owner: string, make: () => T) {
       const before = held(subject, owner);
       if (before.kind !== 'none') return before;
+      for (const [id, left] of withheld) {
+        const facts = kind.about(left);
+        if (facts.subject !== subject || facts.owner !== owner) continue;
+        // one this page could not take back went since, and not here: another tab showed it and sent or
+        // forgot it. It is told (`standing` says `gone`) before anything new is made in its place
+        withheld.delete(id);
+        return { kind: 'new' as const, send: left, sure: false };
+      }
       let send = make();
       // a key that is kept already is never written over
       for (let n = 0; n < 9 && copies.has(identify(send)); n += 1) send = make();
       const { key } = kind.about(send);
       const id = idOf(owner, key);
       shown.add(key);
-      const stored = store(id, send);
-      copies.set(id, { send, stored });
-      if (!stored) return { kind: 'new' as const, send };
+      if (!store(id, send)) {
+        // the device took nothing: this page is the only place it is
+        copies.set(id, { send, stored: false, ready: false, told: true });
+        return { kind: 'new' as const, send, sure: true };
+      }
       // another tab may have begun one for the same thing in that very moment. Nobody can say which
       // was first, so the one that sees the other steps back, and so does one that cannot look: it has
       // not been sent, and the person still has it on the page
       const snapshot = look(owner);
+      // taken and already gone: another tab showed it, and forgot it or sent it. It is no more to be
+      // begun again than one that went a moment later (`standing` says `gone`)
+      if (snapshot !== undefined && !snapshot.sends.has(id))
+        return { kind: 'new' as const, send, sure: false };
       const other = own(owner).find(
         (s) => kind.about(s).subject === subject && kind.about(s).key !== key,
       );
-      if (snapshot !== undefined && other === undefined) return { kind: 'new' as const, send };
-      settled.add(id);
-      copies.delete(id);
+      const kept =
+        snapshot !== undefined && other === undefined && (kind.byItself !== true || makeReady(id));
+      if (kept) {
+        copies.set(id, { send, stored: true, ready: true, told: true });
+        const sure = kind.byItself !== true || look()?.ready.has(id) === true;
+        return { kind: 'new' as const, send, sure };
+      }
       removeStored(id);
+      // not seen to be gone: it stays this page's too, as what every other page would show. So it gets
+      // no second key beside it, and nothing sends it but a tap of the person
+      if (read()?.sends.has(id) === false) copies.delete(id);
+      else {
+        copies.set(id, { send, stored: true, ready: false, told: false });
+        withheld.set(id, send);
+      }
       return other === undefined
         ? { kind: 'unreadable' as const }
         : { kind: 'held' as const, send: other };
+    },
+    confirm(owner: string, key: string) {
+      if (standing(owner, key) === 'provisional') makeReady(idOf(owner, key));
     },
     standing,
     settle(owner: string, key: string) {
       const id = idOf(owner, key);
       settled.add(id);
+      withheld.delete(id);
       copies.delete(id);
-      removeStored(id);
+      removeStored(id, true);
     },
     forget(owner: string, key: string) {
       const id = idOf(owner, key);
       const stands = standing(owner, key);
-      if (stands === 'unsure') return false;
-      if (stands === 'stored') {
-        removeStored(id);
+      if (stands === 'unsure' && !suspended.has(id)) return false;
+      const copy = copies.get(id);
+      if (stands !== 'memory') {
+        const ended = removeStored(id);
         const after = look();
+        if (!ended && stands !== 'gone') {
+          // a tab of an earlier build may write it back: not forgotten, and not sent by this page
+          suspended.add(id);
+          if (copy !== undefined) copies.set(id, copy);
+        }
         // only the device's own word, from a read that worked, that it holds the send no more
-        if (after === undefined || after.sends.has(id)) return false;
+        if (after === undefined) return stands === 'gone' && neverAllowed();
+        if (!ended || after.sends.has(id) || after.listed.has(id)) return false;
       }
+      suspended.delete(id);
+      withheld.delete(id);
       copies.delete(id);
       return true;
     },
@@ -441,19 +612,15 @@ export function createKeptSends<T>(
             (madeSince(options.openedAt, facts.at, now()) && !shown.has(facts.key))
           );
         };
-        const marked = new Set(snapshot.marks.map((name) => name.slice(marks.length)));
         for (const name of snapshot.useless) removeStored(name.slice(entries.length));
         for (const [id, send] of snapshot.sends)
           if (!snapshot.inRecord.has(id) && !keeps(send)) removeStored(id);
         try {
-          rewriteRecord((id, send) => !marked.has(id) && keeps(send));
-          for (const name of snapshot.marks) {
-            const at = Number(storage.getItem(name));
-            if (!(now() - at <= MARK_MAX_AGE_MS)) storage.removeItem(name);
-          }
+          rewriteRecord((id, send) => snapshot.inRecord.has(id) && keeps(send));
         } catch {
           // refused: nothing of it is shown or sent, and the next load asks again
         }
+        sweep(snapshot);
       }
       for (const [id, copy] of copies) if (kind.about(copy.send).owner !== owner) copies.delete(id);
     },
@@ -468,24 +635,49 @@ export function createKeptSends<T>(
   });
 }
 
-/** Every name of one store on the device: its entries, its marks and the earlier builds' record. */
+/**
+ * Every name of one store on the device, at a sign-out: its entries, what says that they are ready, its
+ * marks and the earlier builds' record. A tab of such a build may write its record back afterwards, so
+ * what was in it, or was marked as gone, leaves the random id of the send behind and nothing else, for
+ * as long as a mark stays. If the device refuses that, nothing is left.
+ */
 export function clearKeptSends(
   storageKey: string,
   storage: StorageLike | undefined,
   page: PageSends,
+  now: number = Date.now(),
 ): void {
-  const { copies } = page.of(storageKey);
-  const known = [...copies.keys()].map((id) => entriesOf(storageKey) + id);
+  const { copies, withheld, suspended, fromRecord } = page.of(storageKey);
+  const known = [...copies.keys()].flatMap((id) => [
+    entriesOf(storageKey) + id,
+    readiesOf(storageKey) + id,
+  ]);
+  const ended = new Set([...suspended, ...fromRecord].map(keyIn));
   copies.clear();
+  withheld.clear();
+  suspended.clear();
+  fromRecord.clear();
   if (storage === undefined) return;
   let names = known;
   try {
-    names = namesIn(storage).filter(
-      (name) => name.startsWith(entriesOf(storageKey)) || name.startsWith(marksOf(storageKey)),
+    names = namesIn(storage).filter((name) =>
+      [entriesOf, readiesOf, marksOf].some((of) => name.startsWith(of(storageKey))),
     );
+    for (const name of names) if (name.startsWith(marksOf(storageKey))) ended.add(keyIn(name));
+    for (const item of idsIn(storage.getItem(storageKey))) ended.add(item);
   } catch {
     // it cannot be read now: what this page knows of is removed all the same
   }
+  const leave = (key: string): boolean => {
+    try {
+      if (isUuid(key)) storage.setItem(ENDED_PREFIX + key, String(now));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  // before the rest goes, so no tab finds neither; a full device has room for it only afterwards
+  const again = [...ended].filter((key) => !leave(key));
   for (const name of [storageKey, ...names]) {
     try {
       storage.removeItem(name);
@@ -493,6 +685,8 @@ export function clearKeptSends(
       // storage blocked: nothing more can be done here
     }
   }
+  // refused twice: nothing is left of it, and an earlier build's tab could bring it back (the plan, 10.6)
+  for (const key of again) leave(key);
 }
 
 /** The names of one store's entries and what each holds. Throws when the storage cannot be read. */
@@ -513,8 +707,8 @@ export function concernsStore(name: string | null, storageKey: string): boolean 
   return (
     name === null ||
     name === storageKey ||
-    name.startsWith(entriesOf(storageKey)) ||
-    name.startsWith(marksOf(storageKey))
+    name.startsWith(ENDED_PREFIX) ||
+    [entriesOf, readiesOf, marksOf].some((of) => name.startsWith(of(storageKey)))
   );
 }
 

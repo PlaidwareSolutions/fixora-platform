@@ -7,6 +7,8 @@ const OTHER_KEYS = [
 
 /** Every kept send has an entry of its own: this, the store's name, the person, the key of the send. */
 const ENTRY = 'fixora-technician-send.v1/';
+/** What says that the app may send a queued one by itself. */
+const READY = 'fixora-technician-ready.v1/';
 
 interface KeptRecord {
   readonly version: number;
@@ -44,7 +46,7 @@ export async function anotherTab(
   sent: { readonly key: string; readonly changes?: Record<string, unknown> } | 'forgot',
 ): Promise<void> {
   await page.evaluate(
-    ([store, other, prefix]) => {
+    ([store, other, prefix, ready]) => {
       const names = Object.keys(localStorage).filter((name) =>
         name.startsWith(`${prefix}${store}/`),
       );
@@ -55,7 +57,8 @@ export async function anotherTab(
       ] as Record<string, unknown>[];
       const [first] = kept;
       if (kept.length !== 1 || first === undefined) throw new Error('expected one kept send');
-      for (const name of [store, ...names]) localStorage.removeItem(name);
+      for (const name of [store, ...names, ...names.map((name) => name.replace(prefix, ready))])
+        localStorage.removeItem(name);
       if (other === 'forgot') return;
       const queued = typeof first.operation_id === 'string';
       const next = {
@@ -70,8 +73,14 @@ export async function anotherTab(
         `${prefix}${store}/${encodeURIComponent(owner)}/${other.key}`,
         JSON.stringify(next),
       );
+      // a finding of the offline queue that the other tab finished keeping
+      if (queued)
+        localStorage.setItem(
+          `${ready}${store}/${encodeURIComponent(owner)}/${other.key}`,
+          String(Date.now()),
+        );
     },
-    [storageKey, sent, ENTRY] as const,
+    [storageKey, sent, ENTRY, READY] as const,
   );
 }
 

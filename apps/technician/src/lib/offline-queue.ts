@@ -90,7 +90,8 @@ export interface OfflineOperation {
 }
 
 export type Enqueued =
-  | { readonly kind: 'queued'; readonly operation: OfflineOperation }
+  /** `sure: false`: the device took it, and its last word could not be read back just now. */
+  | { readonly kind: 'queued'; readonly operation: OfflineOperation; readonly sure: boolean }
   /** This job already holds an unresolved operation of this person (this tab or another): nothing new is kept. */
   | { readonly kind: 'blocked'; readonly operation: OfflineOperation }
   /** Not an allowlisted type, or not a well-formed payload: nothing is kept. */
@@ -114,18 +115,20 @@ export interface OfflineQueue {
   /** The same, saying too when the device cannot tell (`unreadable`): then there may be one. */
   held(subjectId: string, ownerId: string): Held<OfflineOperation>;
   enqueue(input: EnqueueInput): Enqueued;
-  /** Removes an entry the server answered definitively (never sent again by this tab, whatever the device does). */
-  remove(operationId: string): void;
+  /** Removes the owner's entry the server answered definitively (never sent again by this tab, whatever the device does). */
+  remove(operationId: string, ownerId: string): void;
   /**
    * The person forgets an entry. False when the device did not let the app remove it, or cannot say
    * whether it is gone: it is still kept then, and would still be sent.
    */
-  forget(operationId: string): boolean;
-  /** What stands of an entry of the owner: only `stored` and `memory` may be sent. */
+  forget(operationId: string, ownerId: string): boolean;
+  /** The person wants a provisional entry sent: from now on it waits like any other, if the device takes that. */
+  confirm(ownerId: string, operationId: string): void;
+  /** What stands of an entry of the owner (`Standing`). */
   standing(ownerId: string, operationId: string): Standing;
   /** False while the device cannot say what it keeps: an empty list then means nothing. */
   canRead(): boolean;
-  /** Whether any entry is stored, whoever's (decides whether the owner must be read at all). */
+  /** Whether any entry is stored, whoever's; true too while the device cannot say (the update hold). */
   hasAny(): boolean;
   /**
    * Final-tip review MINOR-1: whether the queue holds any entry THIS build can read and send
@@ -234,6 +237,7 @@ export function createOfflineQueue(
     {
       storageKey: OFFLINE_QUEUE_STORAGE_KEY,
       list: 'operations',
+      byItself: true,
       parse: operationOf,
       about: (op) => ({
         owner: op.owner_id,
@@ -292,24 +296,19 @@ export function createOfflineQueue(
       if (begun.kind === 'unreadable') return begun;
       if (begun.kind === 'held') return { kind: 'blocked', operation: begun.send };
       notify();
-      return { kind: 'queued', operation: begun.send };
+      return { kind: 'queued', operation: begun.send, sure: begun.sure };
     },
-    remove(operationId: string) {
-      const known = kept.withKey(operationId);
-      if (known.length === 0) return;
-      for (const { owner } of known) kept.settle(owner, operationId);
-      notify();
+    remove(operationId: string, ownerId: string) {
+      const known = kept.withKey(operationId).some((facts) => facts.owner === ownerId);
+      kept.settle(ownerId, operationId);
+      if (known) notify();
     },
-    forget(operationId: string) {
-      const known = kept.withKey(operationId);
-      // not known to this page: gone, unless the device cannot say
-      const gone =
-        known.length === 0
-          ? kept.canRead()
-          : known.map(({ owner }) => kept.forget(owner, operationId)).every(Boolean);
+    forget(operationId: string, ownerId: string) {
+      const gone = kept.forget(ownerId, operationId);
       if (gone) notify();
       return gone;
     },
+    confirm: kept.confirm,
     standing: kept.standing,
     canRead: kept.canRead,
     hasAny() {
@@ -324,7 +323,7 @@ export function createOfflineQueue(
         if (entriesIn(storage, OFFLINE_QUEUE_STORAGE_KEY).length > 0) return true;
         raw = storage.getItem(OFFLINE_QUEUE_STORAGE_KEY);
       } catch {
-        return false; // what this page knows of was counted above
+        return true; // there may be one that this page cannot see: looked at again until it can be read
       }
       if (raw === null || raw === '') return false;
       try {

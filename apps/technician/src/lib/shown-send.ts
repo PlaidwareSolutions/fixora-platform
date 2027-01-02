@@ -22,9 +22,25 @@ interface Send {
 /** This page's copies of the sends of one store, by owner and key, and the ones it heard the answer of. */
 export interface StoreMemory<T> {
   /** `stored`: the device took it, so the device says whether it still counts. */
-  readonly copies: Map<string, { readonly send: T; readonly stored: boolean }>;
+  readonly copies: Map<
+    string,
+    {
+      readonly send: T;
+      readonly stored: boolean;
+      /** The device says that the app may send it by itself. */
+      readonly ready: boolean;
+      /** This page told the person that it is kept. */
+      readonly told: boolean;
+    }
+  >;
   /** Answered (or never sent and withdrawn): never shown or sent again by this page. */
   readonly settled: Set<string>;
+  /** Not told as kept, and not seen to be gone: shown from then on, and no second one is made of it. */
+  readonly withheld: Map<string, T>;
+  /** To be forgotten, and the device could not say that it stays gone: not sent by this page. */
+  readonly suspended: Set<string>;
+  /** Seen in the earlier builds' record: one of their tabs may write it back. */
+  readonly fromRecord: Set<string>;
 }
 
 /** What one page remembers of the sends it read or made, whichever screen asked (memory only). */
@@ -39,7 +55,13 @@ export function createPageSends(): PageSends {
   return {
     worked: false,
     of<T>(storageKey: string): StoreMemory<T> {
-      const made = stores.get(storageKey) ?? { copies: new Map(), settled: new Set<string>() };
+      const made = stores.get(storageKey) ?? {
+        copies: new Map(),
+        settled: new Set<string>(),
+        withheld: new Map(),
+        suspended: new Set<string>(),
+        fromRecord: new Set<string>(),
+      };
       stores.set(storageKey, made);
       // one store name is one kind of send
       return made as StoreMemory<T>;

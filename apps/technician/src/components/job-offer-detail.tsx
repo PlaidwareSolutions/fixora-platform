@@ -759,7 +759,9 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
       }
       // only the response that was read: one begun since, in another tab, is not what the server settled
       const settle = (): void => {
-        if (stored !== undefined) store.resolve(offer.id, owner.data, stored.idempotencyKey);
+        if (stored === undefined) return;
+        store.resolve(offer.id, owner.data, stored.idempotencyKey);
+        clearNotice(); // "could not confirm" said of it is over: the offer as read says what came of it
       };
       if (step.kind === 'confirm_declined') {
         settle();
@@ -784,7 +786,7 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
       mine = false;
       live.current = false;
     };
-  }, [api, session, reporter, offerId, attempt, run, show, store]);
+  }, [api, session, reporter, offerId, attempt, run, show, store, clearNotice]);
 
   // the countdown ticks on the device clock (display only); the server decides on every action
   useEffect(() => {
@@ -910,6 +912,7 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
           return;
         }
         store.resolve(offer.id, ownerRef.current, stored.idempotencyKey);
+        clearNotice();
         if (step.kind === 'confirm_declined') {
           show({ phase: 'settled', offer: again.data, settled: { kind: 'declined' } });
         } else if (step.kind === 'confirm_accepted') {

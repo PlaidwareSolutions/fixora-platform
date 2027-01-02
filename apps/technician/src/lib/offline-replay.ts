@@ -3,7 +3,7 @@ import type { BoundSession, SessionController } from '@fixora/auth-client';
 
 import type { FindingIntent } from './finding-intents';
 import { type FindingSettled, sendFinding, settleFinding } from './findings';
-import { type Standing, maySend } from './kept-sends';
+import { type Standing, mayGoByItself, maySend } from './kept-sends';
 import type { OfflineOperation, OfflineQueue } from './offline-queue';
 import { type AccountRefusal, accountRefusalOf } from './refusal';
 import type { ClientReporter } from './reporting';
@@ -158,8 +158,9 @@ export interface ReplayerOptions {
   /** Passed to the command runner (tests shorten its waits). */
   readonly command?: RunCommandOptions;
   /**
-   * FIX-TECH-015 review m3: checked before every send of a round; false stops the round (the rest
-   * stay queued). The app passes "this page's build was not replaced".
+   * FIX-TECH-015 review m3: checked right before every request of a round, the read of the person,
+   * every retry and the one after a renewed sign-in included; false stops the round (the rest stay
+   * queued). The app passes "this page's build was not replaced".
    */
   readonly mayContinue?: () => boolean;
 }
@@ -259,9 +260,10 @@ export function createReplayer(options: ReplayerOptions): Replayer {
      */
     const same = (): boolean => round.current() && session.getState().status === 'signed_in';
     // every request of the round goes through this check first, the runner's retries included
+    const mayContinue = (): boolean => options.mayContinue?.() !== false;
     const guarded: Caller = {
       call: ((operation: string, input: { readonly correlationId?: string }) =>
-        same()
+        same() && mayContinue()
           ? (api.call as (o: string, i: unknown) => Promise<unknown>)(operation, input)
           : Promise.resolve({
               ok: false,
@@ -276,22 +278,26 @@ export function createReplayer(options: ReplayerOptions): Replayer {
       const id = operation.operation_id;
       // the tap was for what it showed, whatever was kept since then
       if (only !== undefined && !only.includes(id)) continue;
-      reached.add(id);
+      // FIX-TECH-015 review m3: a page whose build was replaced mid-round sends nothing more
+      if (!same() || !mayContinue()) break;
       // asked again: another tab may have sent or forgotten it meanwhile, and a device that cannot be
       // read does not say that it is still wanted (it stays kept for the next round)
-      if (!maySend(queue.standing(ownerId, id))) continue;
+      // a tap of the person settles a finding that the device never confirmed; the app's own round
+      // leaves such a one alone
+      if (only !== undefined) queue.confirm(ownerId, id);
+      const allowed = only === undefined ? mayGoByItself : maySend;
+      if (!allowed(queue.standing(ownerId, id))) continue;
+      // from here on a tap on it is answered by this round; one that is left out has a round of its own
+      reached.add(id);
       // only an allowlisted type is ever read back from the queue (offline-queue.ts); the allowlist
       // holds one type today (`service.record_finding`), so there is one sender; a new type adds its own
-      if (!same()) break;
-      // FIX-TECH-015 review m3: a page whose build was replaced mid-round sends nothing more
-      if (options.mayContinue?.() === false) break;
       // asked before every attempt, retries and the one after a renewal included: another tab may have
       // sent or forgotten it since, and it never goes out then
-      const sent: { stopped: Standing | undefined } = { stopped: undefined };
+      const sent: { stopped: Standing | 'stale' | undefined } = { stopped: undefined };
       const kept: Caller = {
         call: ((name: string, input: { readonly correlationId?: string }) => {
-          const stands = queue.standing(ownerId, id);
-          if (maySend(stands)) {
+          const stands = mayContinue() ? queue.standing(ownerId, id) : 'stale';
+          if (stands !== 'stale' && allowed(stands)) {
             if (same()) untold.add(id);
             return (guarded.call as (o: string, i: unknown) => Promise<unknown>)(name, input);
           }
@@ -307,8 +313,10 @@ export function createReplayer(options: ReplayerOptions): Replayer {
       if (!same()) break;
       // not this tab's to tell: whoever sent or forgot it was told. One that cannot be asked about now
       // is still kept, with what was heard of it
-      const unsureAfterTry = sent.stopped === 'unsure' && untold.has(id);
+      const unsureAfterTry =
+        sent.stopped !== undefined && sent.stopped !== 'gone' && untold.has(id);
       if (sent.stopped !== undefined && !unsureAfterTry) {
+        if (sent.stopped === 'stale') break;
         if (sent.stopped === 'gone' && tries.delete(id)) changed();
         continue;
       }
@@ -319,7 +327,7 @@ export function createReplayer(options: ReplayerOptions): Replayer {
       const replay = classifyReplay(settled);
       const route = '/jobs/[requestId]/findings';
       if (replay === 'COMMITTED') {
-        queue.remove(operation.operation_id);
+        queue.remove(operation.operation_id, ownerId);
         // FIX-TECH-019 D-10: the correlation id the replayed request sent (the envelope's own)
         reporter?.report({
           kind: 'funnel',
@@ -329,7 +337,7 @@ export function createReplayer(options: ReplayerOptions): Replayer {
         });
       } else if (replay === 'CONFLICT' || replay === 'REJECTED') {
         // review MAJOR-1: nothing refused or conflicted stays on the device
-        queue.remove(operation.operation_id);
+        queue.remove(operation.operation_id, ownerId);
         reporter?.report({
           kind: 'funnel',
           name: replay === 'CONFLICT' ? 'offline_operation_conflict' : 'offline_operation_rejected',

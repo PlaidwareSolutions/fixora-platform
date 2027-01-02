@@ -895,6 +895,28 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     expect(new Set(sent.map((p) => p.key)).size).toBe(1); // the one key throughout
   });
 
+  test('the acceptance was taken, its answer lost and the device unreadable: the read confirms it, and nothing says otherwise', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const sent = recordPosts(page);
+    let taken = false;
+    await mockDetail(page, {
+      read: (route) => answer(route, 200, { data: offer(taken ? 'ACCEPTED' : 'OFFERED') }),
+      accept: async (route) => {
+        taken = true;
+        await deviceUnreadable(page);
+        await route.abort('failed');
+      },
+    });
+    await page.goto(`/offers/${OFFER}`);
+    await page.getByTestId('accept').click();
+    await expect(page.locator('[data-state="accepted"]')).toBeVisible();
+    await expect(page.getByTestId('send-notice')).toHaveCount(0);
+    expect(sent).toHaveLength(1);
+  });
+
   test('the inbox links an open offer to its detail', async ({ page, signInAs }) => {
     await signInAs('homeowner');
     await page.route(`${API_ORIGIN}/api/v1/me/organization-memberships`, (route) =>

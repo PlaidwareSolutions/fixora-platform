@@ -105,6 +105,15 @@ describe('M16, MINOR-1: what goes back into the form after a replay', () => {
       words: null,
     });
   });
+  it('a committed finding leaves no copy of itself in the form, and other words stay', () => {
+    const saved = result('COMMITTED', { kind: 'saved' });
+    const words = (text: string) => {
+      const shown = shownAfterReplay(saved, { text, correcting: null });
+      return shown.kind === 'settled' ? shown.words : undefined;
+    };
+    expect(words('Queued words')).toEqual({ text: '', correcting: null });
+    expect(words('Other words')).toBeNull();
+  });
   it('no definite answer: still queued, with how the last try ended', () => {
     expect(shownAfterReplay(result('RETRYABLE_FAILURE', { kind: 'unconfirmed' }), EMPTY)).toEqual({
       kind: 'queued',

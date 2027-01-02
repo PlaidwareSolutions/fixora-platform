@@ -3,6 +3,10 @@ import type { FindingSettled } from './findings';
 import type { OfflineOperation } from './offline-queue';
 import type { ReplayResult } from './offline-replay';
 
+/** Of a finding whose keeping this device never confirmed (a provisional one, FIX-TECH-017 section 10). */
+export const ONLY_BY_TAP =
+  'This device did not confirm that it kept this finding, so the app does not send it by itself. It may not have been sent yet. Sending it cannot record it twice.';
+
 /**
  * The findings screen's offline decisions (FIX-TECH-016 D-5, D-6, D-8, D-9; review MINOR-5), as pure
  * functions so the unit suite can hold them without a browser: whether a Save is sent, queued or
@@ -65,7 +69,8 @@ export type ReplayShown =
 /**
  * What the screen shows after a replay of this job. The words of a conflict or a refusal go back
  * into the form unless the person is already writing something else (their text is never
- * overwritten); a committed finding returns nothing (it is Fixora's record now).
+ * overwritten); a committed finding returns nothing (it is Fixora's record now), and its own words, if
+ * they are still in the form, leave it.
  */
 export function shownAfterReplay(result: ReplayResult, current: WordsDraft): ReplayShown {
   if (result.replay === 'RETRYABLE_FAILURE') {
@@ -75,7 +80,15 @@ export function shownAfterReplay(result: ReplayResult, current: WordsDraft): Rep
     };
   }
   if (result.replay === 'COMMITTED')
-    return { kind: 'settled', settled: result.settled, words: null };
+    return {
+      kind: 'settled',
+      settled: result.settled,
+      // the same words still in the form (the device had not confirmed them at the Save) are recorded now
+      words:
+        current.text === result.operation.payload.description
+          ? { text: '', correcting: null }
+          : null,
+    };
   return {
     kind: 'settled',
     settled: result.settled,

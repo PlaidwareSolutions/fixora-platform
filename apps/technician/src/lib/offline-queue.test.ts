@@ -259,9 +259,9 @@ describe('one unresolved operation per job (D-5) and its answers', () => {
     });
     const made = queue.enqueue(input());
     if (made.kind !== 'queued') throw new Error('expected queued');
-    queue.remove('bbbbbbbb-aaaa-4aaa-8aaa-000000000001');
+    queue.remove('bbbbbbbb-aaaa-4aaa-8aaa-000000000001', A);
     expect(queue.hasAny()).toBe(true);
-    queue.remove(made.operation.operation_id);
+    queue.remove(made.operation.operation_id, A);
     expect(queue.hasAny()).toBe(false);
     expect(heard).toBe(2);
   });
@@ -277,7 +277,7 @@ describe('one unresolved operation per job (D-5) and its answers', () => {
     const second = one.enqueue(input({ subjectId: OTHER_REQUEST }));
     if (first.kind !== 'queued' || second.kind !== 'queued') throw new Error('expected two');
     expect(one.list(A)).toHaveLength(2);
-    two.remove(first.operation.operation_id);
+    two.remove(first.operation.operation_id, A);
     // the one the device never kept stays: it is nowhere else
     expect(one.list(A)).toEqual([second.operation]);
     expect(one.hasAny()).toBe(true);
@@ -296,23 +296,23 @@ describe('one unresolved operation per job (D-5) and its answers', () => {
       heard += 1;
     });
     device.refusesWrites = true;
-    expect(queue.forget(first.operation.operation_id)).toBe(false);
+    expect(queue.forget(first.operation.operation_id, A)).toBe(false);
     expect([heard, queue.list(A)]).toEqual([0, [first.operation]]);
     // one this device never kept is only here, so it can always be forgotten
     const second = queue.enqueue(input({ subjectId: OTHER_REQUEST }));
     if (second.kind !== 'queued') throw new Error('expected queued');
-    expect(queue.forget(second.operation.operation_id)).toBe(true);
+    expect(queue.forget(second.operation.operation_id, A)).toBe(true);
     expect(queue.list(A)).toEqual([first.operation]);
     // a storage that cannot be read may still hold it
     device.refusesWrites = false;
     device.unreadable = true;
-    expect(queue.forget(first.operation.operation_id)).toBe(false);
+    expect(queue.forget(first.operation.operation_id, A)).toBe(false);
     device.unreadable = false;
-    expect(queue.forget(first.operation.operation_id)).toBe(true);
+    expect(queue.forget(first.operation.operation_id, A)).toBe(true);
     expect(queue.list(A)).toEqual([]);
     expect(createOfflineQueue(storage).list(A)).toEqual([]);
     // already gone: nothing is kept
-    expect(queue.forget(first.operation.operation_id)).toBe(true);
+    expect(queue.forget(first.operation.operation_id, A)).toBe(true);
   });
 
   it('with no storage the queue lives in memory and still keeps its rules', () => {

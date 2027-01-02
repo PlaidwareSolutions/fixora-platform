@@ -111,7 +111,7 @@ describe('the pending hold', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(w.finds).toHaveLength(1);
     // the entry is still stored until the answer; take it away to isolate the in-flight half
-    w.queue.remove(w.queue.list(A)[0]?.operation_id ?? '');
+    w.queue.remove(w.queue.list(A)[0]?.operation_id ?? '', A);
     expect(w.queue.hasAny()).toBe(false);
     expect(w.gate.inFlight()).toBe(true);
     expect(w.updates.getSnapshot().pending).toBe(true);

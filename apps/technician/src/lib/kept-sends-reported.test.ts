@@ -118,7 +118,7 @@ describe('1: what was forgotten is not sent', () => {
     const one = replaying(storage);
     const made = one.queue.enqueue(queued());
     if (made.kind !== 'queued') throw new Error('expected queued');
-    expect(createOfflineQueue(storage, options).forget(made.operation.operation_id)).toBe(true);
+    expect(createOfflineQueue(storage, options).forget(made.operation.operation_id, A)).toBe(true);
     storage.state.unreadable = true;
     await one.replayer.replay();
     expect(one.sent).toEqual([]);
@@ -137,7 +137,7 @@ describe('2: Send now means the finding it shows', () => {
     const shown = made.operation.operation_id;
     const two = createOfflineQueue(storage, options);
     one.during.ownerRead = () => {
-      two.forget(shown);
+      two.forget(shown, A);
       two.enqueue(queued(A, REQUEST, 'The replacement'));
     };
     await (one.replayer.replay as (only?: readonly string[]) => Promise<unknown>)([shown]);
@@ -217,7 +217,7 @@ describe('4: the offline queue after a read that failed', () => {
     storage.state.beforeWrite = () => {
       two.enqueue(queued(B));
     };
-    expect(one.forget(mine.operation.operation_id)).toBe(true);
+    expect(one.forget(mine.operation.operation_id, A)).toBe(true);
     const after = createOfflineQueue(storage, options);
     expect([after.list(A).length, after.list(B).length]).toEqual([0, 1]);
   });

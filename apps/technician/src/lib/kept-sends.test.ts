@@ -468,17 +468,20 @@ describe('the earlier build: its record, and a tab that still runs it', () => {
 });
 
 describe('signing out', () => {
-  it('row 22: everything of the store goes, whoever’s: entries, marks and the earlier record', () => {
+  it('row 22: everything of the store goes, whoever’s; of the earlier record the random ids stay, no more', () => {
     const storage = testDevice();
     const old = made();
     earlierBuild(storage).add(old);
     const store = open(storage);
     store.forget(REQUEST, old.idempotencyKey, A);
-    earlierBuild(storage).add(made(B));
+    const other = made(B);
+    earlierBuild(storage).add(other);
     begin(store);
     begin(store, B, BODY, OTHER_REQUEST);
     clearFindingIntents(storage);
-    expect(storage.keys()).toEqual([]);
+    const left = [old, other].map((s) => `fixora-technician-ended.v1/${s.idempotencyKey}`);
+    expect([...storage.keys()].sort()).toEqual(left.sort());
+    expect([storage.text().includes(A), storage.text().includes(B)]).toEqual([false, false]);
     expect([keys(store), keys(store, B)]).toEqual([[], []]);
   });
 });
@@ -682,7 +685,7 @@ describe('the offline replay', () => {
     delete one.at.ownerRead;
     // forgotten in another tab after the first try
     one.at.wait = () => {
-      createOfflineQueue(storage, options).forget(id);
+      createOfflineQueue(storage, options).forget(id, A);
     };
     expect(await one.replayer.replay()).toEqual([]);
     expect([one.sent, one.replayer.wentOut(id)]).toEqual([['First'], true]);

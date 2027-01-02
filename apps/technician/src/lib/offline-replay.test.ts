@@ -625,7 +625,7 @@ describe('a finding another tab sent or forgot during a round', () => {
     const first = enqueue(world.queue);
     const second = enqueue(world.queue, OTHER_REQUEST);
     forget = () => {
-      world.queue.remove(first.operation_id);
+      world.queue.remove(first.operation_id, A);
     };
     const heard: ReplayResult[] = [];
     world.replayer.onResult((result) => heard.push(result));

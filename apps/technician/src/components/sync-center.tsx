@@ -8,6 +8,8 @@ import { type Ref, useCallback, useEffect, useRef, useState } from 'react';
 import { useServices } from '../lib/app-context';
 import { isOnline } from '../lib/connectivity';
 import { loadFindings } from '../lib/findings';
+import type { Standing } from '../lib/kept-sends';
+import { ONLY_BY_TAP } from '../lib/offline-findings';
 import type { OfflineOperation } from '../lib/offline-queue';
 import type { LoggedAnswer, Replayer } from '../lib/offline-replay';
 import type { ClientReporter } from '../lib/reporting';
@@ -106,6 +108,8 @@ export interface SyncViewProps {
   readonly snapshot: SyncSnapshot;
   readonly current: Readonly<Record<string, CurrentState>>;
   readonly lastTry: (operationId: string) => ReturnType<typeof lastTryWords>;
+  /** What stands of a waiting finding on the device; unset, it waits like any other. */
+  readonly stands?: ((operation: OfflineOperation) => Standing) | undefined;
   readonly told: SendState;
   readonly confirming: string | undefined;
   readonly handlers: SyncHandlers;
@@ -131,11 +135,13 @@ function JobLink({ subjectId, text }: { readonly subjectId: string; readonly tex
 
 function Waiting({
   operations,
+  stands,
   lastTry,
   told,
   onSend,
 }: {
   readonly operations: readonly OfflineOperation[];
+  readonly stands: NonNullable<SyncViewProps['stands']>;
   readonly lastTry: SyncViewProps['lastTry'];
   readonly told: SendState;
   readonly onSend: () => void;
@@ -163,6 +169,11 @@ function Waiting({
               <p className="finding-text quoted" data-testid="sync-waiting-text">
                 {op.payload.description}
               </p>
+              {stands(op) === 'provisional' ? (
+                <p data-testid="sync-waiting-by-tap">
+                  {ONLY_BY_TAP} Press Send now to send it, or open the job’s findings to forget it.
+                </p>
+              ) : null}
               {tried === undefined ? null : <p data-testid="sync-waiting-last-try">{tried}</p>}
               <JobLink subjectId={op.subject_id} text="Open the job’s findings" />
             </li>
@@ -477,6 +488,7 @@ function Confirmed({
 export function SyncCenterView(props: SyncViewProps) {
   const { owner, snapshot, current, lastTry, told, confirming, handlers, resultRef, confirmRef } =
     props;
+  const stands = props.stands ?? (() => 'stored' as const);
   if (owner.kind === 'loading') {
     return (
       <section className="state" data-state="loading" data-icon="sync" role="status">
@@ -567,6 +579,7 @@ export function SyncCenterView(props: SyncViewProps) {
         <Waiting
           operations={snapshot.waiting.operations}
           lastTry={lastTry}
+          stands={stands}
           told={told}
           onSend={handlers.sendNow}
         />
@@ -926,6 +939,7 @@ export function SyncCenterScreen() {
         snapshot={snapshot}
         current={current}
         lastTry={lastTry}
+        stands={(op) => offline.queue.standing(op.owner_id, op.operation_id)}
         told={told}
         confirming={confirming}
         handlers={handlers}

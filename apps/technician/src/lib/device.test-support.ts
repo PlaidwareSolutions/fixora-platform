@@ -15,6 +15,8 @@ export interface TestDevice {
     failReads: number;
     /** Nothing can be stored or removed. */
     refusesWrites: boolean;
+    /** Nothing can be removed; the rest works. */
+    refusesRemovals: boolean;
     /** Nothing can be stored; what is there can be removed (a full device). */
     full: boolean;
     /** Runs once, right before the next write or removal: what another tab did in that moment. */
@@ -38,7 +40,7 @@ export interface TestDevice {
 }
 
 const COLLECTION = /^fixora\.technician\.[a-z-]+\.v1$/;
-const isMark = (key: string): boolean => key.startsWith('fixora-technician-gone.');
+const isMark = (key: string): boolean => /^fixora-technician-(gone|ended|ready)\./.test(key);
 
 export function testDevice(initial: Readonly<Record<string, string>> = {}): TestDevice {
   return tabOver(new Map<string, string>(Object.entries(initial)));
@@ -49,6 +51,7 @@ function tabOver(values: Map<string, string>): TestDevice {
     unreadable: false,
     failReads: 0,
     refusesWrites: false,
+    refusesRemovals: false,
     full: false,
     beforeWrite: undefined,
     afterWrite: undefined,
@@ -68,7 +71,8 @@ function tabOver(values: Map<string, string>): TestDevice {
   };
   const write = (act: () => void, grows: boolean): void => {
     between('beforeWrite');
-    if (state.refusesWrites || (grows && state.full)) throw new Error('QuotaExceededError');
+    if (state.refusesWrites || (grows ? state.full : state.refusesRemovals))
+      throw new Error('QuotaExceededError');
     act();
     between('afterWrite');
   };

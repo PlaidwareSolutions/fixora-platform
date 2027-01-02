@@ -33,7 +33,13 @@ import {
   settleFinding,
 } from '../lib/findings';
 import type { OfflineOperation } from '../lib/offline-queue';
-import { draftOfQueued, routeAccept, routeSave, shownAfterReplay } from '../lib/offline-findings';
+import {
+  ONLY_BY_TAP,
+  draftOfQueued,
+  routeAccept,
+  routeSave,
+  shownAfterReplay,
+} from '../lib/offline-findings';
 import type { ReplayResult } from '../lib/offline-replay';
 import { jobSendRefusal, ownerAllows } from '../lib/owner';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
@@ -47,7 +53,7 @@ import { ROUTES, briefPath, scopePath } from '../lib/routes';
 import { type TextProblem, textProblem } from '../lib/text-bound';
 import { whenHere } from '../lib/time';
 import { type LoadState, isExpiredAnswer, useLoad } from '../lib/use-load';
-import { keptSend } from '../lib/kept-sends';
+import { type Standing, keptSend } from '../lib/kept-sends';
 import { stillStored, storedOutcome } from '../lib/shown-send';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
@@ -119,6 +125,8 @@ export type Outcome =
       readonly lastTry?: 'unconfirmed' | 'not_delivered';
       /** Review MINOR-4: a new Save was refused because this entry already waits (this tab or another). */
       readonly blocked?: boolean;
+      /** What stands of it on the device, read as it is shown. */
+      readonly stands?: Standing;
     }
   /** `queued`: the answer was to a finding kept offline and sent later (its envelope, text included). */
   | { readonly kind: 'settled'; readonly settled: Settled; readonly queued?: OfflineOperation };
@@ -386,22 +394,37 @@ function QueuedView({
   readonly handlers: FindingsHandlers;
   readonly focusRef?: Ref<HTMLElement> | undefined;
 }) {
-  const { operation, lastTry, blocked } = outcome;
+  const { operation, lastTry, blocked, stands } = outcome;
+  const title = stands === 'memory' ? 'Kept on this page only' : 'Kept on this device';
   return (
     <Result
       kind="queued"
       title={
         lastTry === undefined
-          ? 'Kept on this device, not sent yet'
-          : 'Kept on this device, not confirmed yet'
+          ? `${title}, ${stands === 'provisional' ? 'not confirmed' : 'not sent'} yet`
+          : `${title}, not confirmed yet`
       }
       focusRef={focusRef}
     >
       <p>
         You saved this finding while this device was offline. It is not a finding until Fixora
-        confirms it. The app sends it when the connection is back, while this app is open; Fixora
-        then checks it against the job as it is at that moment.
+        confirms it.{' '}
+        {stands === 'provisional'
+          ? 'Fixora checks it against the job as it is when it arrives.'
+          : 'The app sends it when the connection is back, while this app is open; Fixora then checks it against the job as it is at that moment.'}
       </p>
+      {stands === 'provisional' ? (
+        <p data-testid="finding-queued-by-tap">
+          <strong>{ONLY_BY_TAP}</strong> Press Send now to send it, or forget it.
+        </p>
+      ) : stands === 'memory' ? (
+        <p data-testid="finding-queued-page-only">
+          <strong>
+            This device did not let the app store it, so it is lost if you close this page before it
+            is sent.
+          </strong>
+        </p>
+      ) : null}
       {lastTry === undefined ? null : (
         <p data-testid="finding-queued-last-try">
           {lastTry === 'not_delivered'
@@ -1359,8 +1382,17 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
             route,
             correlationId: queued.operation.correlation_id,
           });
-          setDraft(EMPTY_DRAFT);
+          const gone = offline.queue.standing(owner, queued.operation.operation_id) === 'gone';
+          // words that differ from the ones another tab ended are the person's, and stay
+          if (!gone || queued.operation.payload.description === body.description)
+            setDraft(EMPTY_DRAFT);
+          if (gone) {
+            // another tab sent or forgot it
+            showStored();
+            return;
+          }
           announce({ kind: 'queued', operation: queued.operation });
+          if (!queued.sure) say('unproven');
         } else {
           // review MINOR-4: another tab queued one for this job meanwhile; the new words stay on the page
           announce({ kind: 'queued', operation: queued.operation, blocked: true });
@@ -1419,7 +1451,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       unsent.release();
       const kept = queuedOp();
       if (kept !== undefined && kept.operation_id === shownQueued) {
-        if (!offline.queue.forget(kept.operation_id)) {
+        if (!offline.queue.forget(kept.operation_id, kept.owner_id)) {
           // the device refused the removal, or cannot say: it is still kept and would still be sent
           showStored(offline.queue.canRead() ? 'kept' : 'unchecked');
           return;
@@ -1469,7 +1501,17 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       <FindingsBody
         screen={shown}
         draft={draft}
-        outcome={outcome}
+        outcome={
+          outcome?.kind === 'queued'
+            ? {
+                ...outcome,
+                stands: offline.queue.standing(
+                  outcome.operation.owner_id,
+                  outcome.operation.operation_id,
+                ),
+              }
+            : outcome
+        }
         handlers={handlers}
         problem={problem}
         focusRef={focusRef}
