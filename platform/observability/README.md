@@ -234,6 +234,10 @@ error reporter and ends the process with code 1, at once: see
 `service_version` of the line: the file and line of the built code of that commit. Never add a listener
 for `uncaughtException` or `unhandledRejection` elsewhere.
 
+The web applications install `@fixora/platform-observability/web-server-errors` in
+`src/instrumentation.ts` instead: the same closed lists, and the process goes on
+(`docs/implementation/web-uncaught-output-plan.md`).
+
 ## Readiness (FIX-OBS-001)
 
 `evaluateReadiness(checks, { timeoutMs })` runs a deployable's readiness checks concurrently under one

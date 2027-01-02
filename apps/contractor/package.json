@@ -18,6 +18,7 @@
     "@fixora/auth-client": "workspace:*",
     "@fixora/design-system": "workspace:*",
     "@fixora/platform-config": "workspace:*",
+    "@fixora/platform-observability": "workspace:*",
     "next": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:"

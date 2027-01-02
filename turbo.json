@@ -169,6 +169,11 @@
       "cache": false,
       "passThroughEnv": ["DATABASE_URL", "REDIS_URL", "FIXORA_INTEGRATION_REDIS_ISOLATION"]
     },
+    "@fixora/ai-worker#test:integration": {
+      "dependsOn": ["^build", "build"],
+      "cache": false,
+      "passThroughEnv": ["DATABASE_URL", "REDIS_URL", "FIXORA_INTEGRATION_REDIS_ISOLATION"]
+    },
     "@fixora/platform-database#test:integration": {
       "dependsOn": ["^build", "build"],
       "cache": false,

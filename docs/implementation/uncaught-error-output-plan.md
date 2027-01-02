@@ -28,7 +28,7 @@ fixed code and the fixed text of our own error definition, and nothing of the ca
 ## 3. What exists for a repeated error
 
 The host starts a process that ended with a code other than 0 again, a limited number of times. A job that was in hand is
-delivered again. How often a job may end its process is a rule of the queue and not part of this change.
+delivered again, and set aside for a person when it ends the process repeatedly: `queue-stall-limit-plan.md`.
 
 ## 4. Tests
 
@@ -48,4 +48,4 @@ delivered again. How often a job may end its process is a rule of the queue and 
   log at level `debug`.
 - An error that comes from a library with no frame of ours has an empty `positions`; the class and the code remain.
 - The line has no request id.
-- Not part of this: the command-line tools, and the web applications.
+- Not part of this: the command-line tools. The web applications: `web-uncaught-output-plan.md`.
