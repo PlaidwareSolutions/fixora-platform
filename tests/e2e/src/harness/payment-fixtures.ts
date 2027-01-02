@@ -11,6 +11,8 @@ type NextAnswer =
       readonly answer:
         | 'payee'
         | 'payee-unavailable'
+        | 'payee-unknown'
+        | 'payee-finished'
         | 'setup-page'
         | 'customer'
         | 'hold-declined'

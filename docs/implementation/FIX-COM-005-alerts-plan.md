@@ -43,6 +43,7 @@ It changes no amount and no state of a payment or a payout, and it lifts nothing
 | | anything else: an ordinary decline, also one that says that a refund is owed again. It closes by itself once money given back another way, or a refund made by hand, covers that refund | `RetryDeclinedCapture`, `RetryDeclinedRefund`, `RetryFailedPayout` | one |
 | `UNMATCHED_CAPTURE`, `UNMATCHED_REFUND`, `UNMATCHED_PAYOUT` | money that moved at the provider and that no payment has | none | **two** |
 | `UNMATCHED_AUTHORIZATION` | a card hold that no payment has | none | one: a hold took no money and ends by itself. As before |
+| `HOLD_ENDS_SOON`, `HOLD_LAPSED` | a card hold that was not charged and ends soon, or ended (G-COM-006-1) | none | one: no money moved, and an open one stops nothing |
 | `UNMATCHED_DISPUTE`, `DISPUTE_OPENED`, `DISPUTE_CLOSED`, `DISPUTE_NOT_RECORDED` | a dispute | `CheckPaymentDisputes` | one, with the rules they had: whoever closes one does not release that payout. Not changed here |
 | `HOLD_NOT_RELEASED` | the hold of a job that ended | the decision about a kept hold | one, only once it is decided (`REQUEST_STUCK`) |
 | `CHARGED_JOB_ENDED` | the charge of a job that ended before its work was completed (G-COM-002-27) | `RefundPayment`, or the news of the completion | one, only once the homeowner has the whole charge back or the completion is on record (`REQUEST_STUCK`) |
@@ -53,7 +54,7 @@ It changes no amount and no state of a payment or a payout, and it lifts nothing
 | `PROVIDER_CALL_NOT_SENT`, `PROVIDER_NOT_APPLIED`, `WORK_ORDER_NOT_CHARGEABLE` | nothing was sent, or the provider did not take it | the next request | one: no money moved |
 | `SWEEP_ADVANCE_FAILED`, `PAYEE_NOT_READY`, `UNREADABLE_PROVIDER_EVENT` | technical | none | one. The last one closes only on the list that the person read |
 
-Held by `meaningOfItem` and `meaningOfUnmatched` (`alert-settlement.ts`). Which alerts need two follows from the kind and from what the item is about at that moment; nothing is marked. A kind that is always one person's is named in `ONE_PERSON_KINDS`, and a test fails for a new kind that nobody decided on.
+Held by `meaningOfItem` and `meaningOfUnmatched` (`alert-settlement.ts`). Which alerts need two follows from the kind and from what the item is about at that moment; nothing is marked. The commands and the page of staff ask one function (`twoNeededToClose`, `payout-outcome.ts`), so the page offers the way that the server accepts. A kind that is always one person's is named in `ONE_PERSON_KINDS`, and a test fails for a new kind that nobody decided on.
 
 **Closable "on purpose" today, looked at again.** The plan of FIX-COM-005 says about a refund that was sent more than once and refused: "closable on purpose: an open alert stops every further refund of the payment (G-COM-002-14), and the refund keeps counting, so never too much goes back". The reason still holds: such an alert must be able to end. It does not say that ONE person has to be enough. So it can still be closed, by two, and the refund keeps counting. An ordinary decline, a refund that was never sent and one that could not be reached open another kind and stay one person's.
 

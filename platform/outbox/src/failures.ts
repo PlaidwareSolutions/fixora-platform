@@ -6,6 +6,7 @@ import {
   READ_OPEN_JOB_FAILURES_SQL,
   RESOLVE_OTHER_JOB_FAILURES_SQL,
   RESOLVE_JOB_FAILURE_SQL,
+  RENEW_OPEN_JOB_FAILURE_SQL,
   RESOLVE_QUIET_JOB_FAILURE_SQL,
   UPSERT_JOB_FAILURE_SQL,
 } from './dispatch-sql.js';
@@ -138,6 +139,25 @@ export async function resolveQuietJobFailure(
     input.jobType,
     input.jobId,
     input.quietMs,
+  ]);
+  return result.rowCount === 1;
+}
+
+/**
+ * Moves the last failure time of an open record (G-PROD-006-4), for a caller that has seen a failure
+ * which is not enough to open one. `true` when a record was open; it never opens or reopens one.
+ */
+export async function renewOpenJobFailure(
+  tx: Transaction,
+  input: { readonly jobType: string; readonly jobId: string; readonly failedAt: Date },
+): Promise<boolean> {
+  assertTransaction(tx, 'renewOpenJobFailure');
+  if (!isValidDate(input.failedAt))
+    throw new TypeError('renewOpenJobFailure: failedAt must be a valid Date');
+  const result = await tx.query(RENEW_OPEN_JOB_FAILURE_SQL, [
+    input.jobType,
+    input.jobId,
+    input.failedAt.toISOString(),
   ]);
   return result.rowCount === 1;
 }

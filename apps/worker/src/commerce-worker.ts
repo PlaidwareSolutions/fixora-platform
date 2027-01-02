@@ -65,6 +65,8 @@ import type { JobEndPorts } from './composition/job-ends.js';
  * - FIX-COM-005 box 4: the same job then compares the provider's whole list of payouts of each company with
  *   what Fixora knows (`ComparePayouts`), once a day per company. It moves nothing; a payout that nobody
  *   reported is told to staff.
+ * - G-COM-006-1: before that comparison it looks at each card hold that is not charged yet (`WatchCardHolds`), and
+ *   staff are told once that one ends soon and once that it ended. It moves nothing and holds nothing again.
  * - G-COM-002-31: a check that keeps failing opens one record on the list of failed jobs
  *   (`platform.job_failures`, which staff read in the Operations app) and closes it when it works again.
  */
@@ -109,6 +111,7 @@ export const CHECK_ALERT_JOB_TYPES: Readonly<Record<AlertedCheck, string>> = Obj
   PROVIDER_REPORTS: 'commerce-check-provider-reports',
   PROVIDER_ANSWERS: 'commerce-check-provider-answers',
   PAYOUT_LISTS: 'commerce-check-payout-lists',
+  CARD_HOLDS: 'commerce-check-card-holds',
 });
 
 /**
@@ -487,13 +490,32 @@ export function createCommerceWorker(deps: {
           error_code: isAppError(error) ? error.code : 'INTERNAL',
         });
       }
-      // noted before the comparison: one slow list may use up the time of the job
+      // noted before what follows: one slow answer may use up the time of the job
       const run = {
         outcomes: { ...summary.outcomes, ...payouts.outcomes },
         ended: endOf(summary.interrupted || payouts.interrupted, deps.signal?.aborted === true),
       };
       await note('PROVIDER_REPORTS', run);
       await note('PROVIDER_ANSWERS', run);
+      // G-COM-006-1: then, within the same bound, the card holds that are not charged yet; staff are told of an end
+      try {
+        const watched = await commerce.jobs.watchCardHolds({
+          shouldStop: () =>
+            deps.signal?.aborted === true ||
+            Date.now() - started >= RECONCILE_PROVIDER_FACTS_SETTINGS.runBoundMs,
+        });
+        deps.logger.info('commerce watch-card-holds run', {
+          examined: watched.examined,
+          interrupted: watched.interrupted,
+          ...watched.outcomes,
+        });
+        await note('CARD_HOLDS', {
+          outcomes: watched.outcomes,
+          ended: watched.interrupted ? 'INCONCLUSIVE' : 'COMPLETE',
+        });
+      } catch (error) {
+        await note('CARD_HOLDS', { error });
+      }
       // FIX-COM-005 box 4: last, and within the same bound, the provider's lists of payouts are compared with
       // what Fixora knows; a payout that nobody reported is told to staff
       try {

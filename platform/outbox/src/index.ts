@@ -65,6 +65,7 @@ export {
   recordJobFailure,
   isJobFailureOpenWith,
   resolveJobFailure,
+  renewOpenJobFailure,
   resolveQuietJobFailure,
 } from './failures.js';
 export type { JobFailureInput, JobFailureRecord } from './failures.js';
