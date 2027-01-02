@@ -112,7 +112,7 @@ with a stand-in and cannot see whether a real run took place, so the reviewer as
   are then `ALTERED`.
 - `beyond` lists checks that are not cases of the suite and are never counted as such: a wrong key, an unknown
   company, refunds of charges without a fee, Fixora's fee beside the refunds, a cancelled payout in the list of
-  payouts, and a hold looked for by the number of its request. One that goes another way fails the run;
+  payouts, until when Stripe keeps a hold, and a hold looked for by the number of its request. One that goes another way fails the run;
   `not reached` does not, with its `reason`: only the cancelled payout may say it, and only when Stripe showed
   each payout as paid after it refused the cancellation. **The cancelled payout was never seen at Stripe**
   (2026-12-30: Stripe had paid every test payout before it could be cancelled), and running it again will

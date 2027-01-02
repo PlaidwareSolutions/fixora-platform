@@ -75,6 +75,7 @@ const COMMERCE_TABLES = [
   ['commerce.item_settlements', 'commerce-item-settlement'],
   ['commerce.payout_list_checks', 'commerce-payout-list-check'],
   ['commerce.found_payouts', 'commerce-found-payout'],
+  ['commerce.hold_looks', 'commerce-hold-look'],
   ['commerce.request_confirmers', 'commerce-request-confirmer'],
   ['commerce.refund_checks', 'commerce-refund-check'],
   ['commerce.not_taken_reads', 'commerce-not-taken-read'],

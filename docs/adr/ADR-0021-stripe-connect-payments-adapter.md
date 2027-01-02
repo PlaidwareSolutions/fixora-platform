@@ -529,6 +529,15 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 - **The mapping does not change.** Without the id Fixora cannot prove that Stripe itself answered. For a call that changes something, "unclear" is then the safe answer (amendment of 2026-12-24).
 - **What follows.** A withdrawn or wrong key does not show as `PROVIDER_REJECTED`. Whatever watches for a refused key must look at unclear answers too.
 
+## Amendment 2026-12-31: until when Stripe keeps a hold (SC-6, SC-7; G-COM-006-1)
+
+**Status: in force for test money, once its pull request has its independent approval.** The port's answer about a hold that stands has one more optional field, `holdEndsAt`. No call, event or key is new.
+
+- **Where it comes from.** `payment_method_details.card.capture_before` of the hold's latest charge, which the existing read of a hold already returns. Stripe calls it the time after which the hold can no longer be charged. A value that is missing or not a time is "not known", never a guess.
+- **What Stripe documents.** For a payment made online most cards are held for seven days; the shortest time is four days and 18 hours (Visa, started by the merchant). Fixora uses the shortest one only to tell staff in time when no time is named. It never says that a hold ended.
+- **Seen in test mode on 2026-12-31:** the field came with a hold of a Visa test card, 168 hours after it was made. **Not seen:** a hold that Stripe ended by itself.
+- **The event `payment_intent.canceled` with the reason `automatic` or `expired`** is still acknowledged only. The daily look finds such a hold.
+
 ## Amendment 2026-12-31: Staging makes company accounts in test mode (SC-10; P2-O4)
 
 **Status: in force for Staging and test money with the independent approval of the pull request that adds it.** Recommended option taken under the part-owner's standing instruction of 2026-12-31; not a separate answer ([record](../01-business/founder-decisions/owner-decision-2026-12-31-staging-company-account-settings.md)).

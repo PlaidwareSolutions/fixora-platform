@@ -9,7 +9,10 @@ import {
 
 import type { FalseChargeRead } from '../../domain/aggregates/model.js';
 import { checkStands } from '../../domain/state-machines/dispute-result.js';
-import { isWholeRefundOfCaptured } from '../../domain/state-machines/payment-operations.js';
+import {
+  isHoldKnownOver,
+  isWholeRefundOfCaptured,
+} from '../../domain/state-machines/payment-operations.js';
 import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js';
 import {
   isCaptureAttempt,
@@ -92,6 +95,8 @@ export async function readPaymentFacts(
   const recordedChargeJob = await runtime.keptHolds.recordedChargeJob(tx, paymentId);
   const recorded = recordedChargeJob !== null;
   const disputesCounted = await areDisputesCounted(runtime, tx, payment);
+  const chargeInDoubt =
+    payment.state === 'AUTHORIZED' && (await isEverSaidCharged(runtime, tx, payment));
   return Object.freeze({
     payment,
     authorizations,
@@ -99,8 +104,11 @@ export async function readPaymentFacts(
     refunds,
     intents,
     keptHoldDecisions,
-    chargeInDoubt:
-      payment.state === 'AUTHORIZED' && (await isEverSaidCharged(runtime, tx, payment)),
+    chargeInDoubt,
+    holdEnded:
+      payment.state === 'AUTHORIZED' &&
+      !chargeInDoubt &&
+      isHoldKnownOver(authorizations, runtime.clock()),
     recordedChargeJob,
     decisionCarriedOut:
       recordedChargeJob === 'ENDED'

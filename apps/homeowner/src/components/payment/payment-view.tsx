@@ -19,7 +19,9 @@ import {
   type Offer,
   PAST_COPY,
   OTHER_HOLD_AFTER_CHARGE,
+  RAN_OUT_BESIDE_COPY,
   RAN_OUT_COPY,
+  MAY_HAVE_RUN_OUT_COPY,
   RECORDED_HOLD,
   STATUS_COPY,
   UNFINISHED_COPY,
@@ -375,6 +377,7 @@ function Charged({ payment }: { readonly payment: PaymentView }) {
 export function StatusSection({
   payment,
   ranOut = false,
+  mayHaveRunOut = false,
   owedBeside = false,
   next = null,
   stale,
@@ -383,6 +386,8 @@ export function StatusSection({
   readonly payment: PaymentView | null;
   /** The card provider keeps the hold no longer (G-HO-013-H5-1). */
   readonly ranOut?: boolean;
+  /** It is older than the card provider usually keeps one, and nobody said whether it still stands. */
+  readonly mayHaveRunOut?: boolean;
   /** An earlier payment of the same work was charged and is still owed back (G-COM-005-16). */
   readonly owedBeside?: boolean;
   /** What the person can do now, or that there is nothing to do (`nextStep`). */
@@ -399,8 +404,12 @@ export function StatusSection({
           support: false,
         }
       : ranOut
-        ? RAN_OUT_COPY
-        : statusCopy(payment, owedBeside);
+        ? owedBeside
+          ? RAN_OUT_BESIDE_COPY
+          : RAN_OUT_COPY
+        : mayHaveRunOut && !owedBeside
+          ? MAY_HAVE_RUN_OUT_COPY
+          : statusCopy(payment, owedBeside);
   const several = payment !== null && payment.holds.length > 1;
   // a raise is the same hold: the bank shows no earlier one then
   const isNewHold = payment?.holds.some((one) => one.isNewHold) === true;
@@ -421,7 +430,7 @@ export function StatusSection({
             <dt>
               {ranOut
                 ? 'Held until it ran out'
-                : key === 'chargeChecking'
+                : key === 'chargeChecking' || mayHaveRunOut
                   ? RECORDED_HOLD
                   : isNewHold
                     ? 'Held now (the newest hold)'

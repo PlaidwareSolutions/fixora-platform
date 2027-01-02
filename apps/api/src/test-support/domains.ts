@@ -344,6 +344,7 @@ export function stubApiDomains(labelReading?: LabelReadingComposition): ApiDomai
         declineFlagRollout: () => Promise.reject(new Error('the route-table stub writes no flag')),
       }),
     }),
+    browserSignIn: { take: () => undefined },
     // FIX-MGMT-008 Part 2: the route-table stub reads and writes no setting
     businessSettings: stubBusinessSettings(),
     // G-PLAT-EVT-REDELIVER-1: the route-table stub records and reads no redelivery

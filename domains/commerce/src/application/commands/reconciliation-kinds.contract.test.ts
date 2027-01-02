@@ -37,7 +37,7 @@ const UNMATCHED = [
 ];
 
 describe('G-COM-004-9: reconciliation_exception_created.v2', () => {
-  test('its kinds are those of version 1, the five unmatched ones, the one about a company (G-COM-002-7), the one about unreadable events (G-COM-006-3), the one about the charge of an ended job (G-COM-002-27) and the six about pay that waits for a rule (FIX-COM-005 box 4)', () => {
+  test('its kinds are those of version 1, the five unmatched ones, the one about a company (G-COM-002-7), the one about unreadable events (G-COM-006-3), the one about the charge of an ended job (G-COM-002-27) the six about pay that waits for a rule (FIX-COM-005 box 4) and the two about the end of a card hold (G-COM-006-1)', () => {
     expect([...kindsOf(2)].sort()).toEqual(
       [
         ...kindsOf(1),
@@ -46,6 +46,8 @@ describe('G-COM-004-9: reconciliation_exception_created.v2', () => {
         'UNREADABLE_PROVIDER_EVENT',
         ...UNDECIDED_PAY_KINDS,
         'CHARGED_JOB_ENDED',
+        'HOLD_ENDS_SOON',
+        'HOLD_LAPSED',
       ].sort(),
     );
   });

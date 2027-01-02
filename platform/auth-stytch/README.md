@@ -81,8 +81,8 @@ Both adapters take an optional `logger` and `telemetry`; the API and the staff a
   `info` and have no setting for it, so their counts appear nowhere until a metrics vendor is chosen.
 - **Never:** the credential, a code, an address, a user id, the request path or the provider's text.
 - **Not covered:** homeowners, contractors and technicians sign in from the browser straight at the
-  provider, so a failure there shows only in the API's `session_check` of those who still hold a
-  session. No alert threshold is set (OD-W11-22).
+  provider, so no server adapter sees a failure there. What `fixora-api` does with the reports of those
+  apps stands in `apps/api/README.md`. The owner has decided no alert threshold (OD-W11-22).
 
 ## Status
 

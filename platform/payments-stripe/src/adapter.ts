@@ -415,6 +415,18 @@ function platformFeeOf(intent: Obj): Money | null {
   return fromStripeAmount(charge.application_fee_amount, charge.currency);
 }
 
+/**
+ * Until when Stripe keeps a hold that stands (`capture_before` of its charge; G-COM-006-1), or `null` when the
+ * charge does not say. It differs by card and by how the hold was made, so no fixed time stands for it.
+ */
+function holdEndOf(intent: Obj): Date | null {
+  const charge = intent.latest_charge;
+  const details = isRecord(charge) ? charge.payment_method_details : undefined;
+  const card = isRecord(details) ? details.card : undefined;
+  const at = isRecord(card) ? card.capture_before : undefined;
+  return typeof at === 'number' && Number.isSafeInteger(at) && at > 0 ? new Date(at * 1000) : null;
+}
+
 function metadataOf(operationId: string): Record<string, string> {
   return { [OPERATION_METADATA_KEY]: operationId };
 }
@@ -1099,7 +1111,8 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
           () =>
             stripe.paymentIntents.retrieve(
               ref.objectId,
-              // G-COM-002-6: a capture read by reference also shows Stripe's card fee (SC-3 item 4)
+              // G-COM-002-6, G-COM-006-1: a capture read by reference also shows Stripe's card fee (SC-3 item 4), and
+              // of a hold that is not charged yet until when Stripe keeps it
               subject === 'CAPTURE' ? { expand: ['latest_charge.balance_transaction'] } : {},
               { stripeAccount: ref.account },
             ),
@@ -1406,6 +1419,7 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
     if (subject === 'CAPTURE') {
       const named = isRecord(intent.metadata) ? intent.metadata[ADJUSTMENT_METADATA_KEY] : null;
       const raise = typeof named === 'string' && UUID.test(named) ? named : null;
+      const endsAt = holdEndOf(intent);
       switch (intent.status) {
         case 'succeeded':
           return Object.freeze({
@@ -1428,6 +1442,8 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
             heldAmount: positive(fromStripeAmount(intent.amount_capturable, currency), operation),
             // the raise that the hold names, when one succeeded (G-HO-013-H5-2)
             ...(raise === null ? {} : { raisedBy: raise }),
+            // only when the read asked for the charge as well
+            ...(endsAt === null ? {} : { holdEndsAt: endsAt }),
           });
         default:
           // never held: no capture to report, and that is not proof (PC-5)
