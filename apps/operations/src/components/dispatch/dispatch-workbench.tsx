@@ -150,7 +150,7 @@ export function DispatchWorkbenchBody({
                   ? null
                   : workOrders.map((w) => (
                       <Fact key={w.id} label={`Work order ${shortRef(w.id)}`}>
-                        <code>{w.state}</code>, version {w.version}
+                        <code>{w.state}</code>, version {w.version}, reference <code>{w.id}</code>
                       </Fact>
                     ))}
               </dl>

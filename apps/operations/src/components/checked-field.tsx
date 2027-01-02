@@ -4,6 +4,10 @@ import { TwiceNote, twiceText } from '@fixora/staff-shell';
 export const NOT_AN_IDENTIFIER =
   'This is not a full reference. Paste it exactly as a screen shows it.';
 
+/** For a field that asks for a work order: every page of a record of one shows its whole reference. */
+export const WHERE_A_WORK_ORDER_IS =
+  'The full reference. The page of its request, claim, complaint or incident shows it under “Details for support”.';
+
 /** For a field whose link shows once a whole reference is typed: nobody has to look for a button. */
 export const OPENS_BELOW =
   'The full reference, not the short one a list shows. When it is complete, a link to open it follows.';

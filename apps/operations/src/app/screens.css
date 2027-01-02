@@ -447,6 +447,43 @@ details.support > dl + dl {
     grid-column: 1;
   }
 }
+/* a list beside the work has no room for columns: one entry a row, label and value, as on a phone */
+@media (min-width: 80rem) {
+  .bench-facts .records table,
+  .bench-facts .records tbody,
+  .bench-facts .records caption {
+    display: block;
+  }
+  .bench-facts .records caption {
+    padding-inline: 0;
+  }
+  .bench-facts .records thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .bench-facts .records tbody tr {
+    display: block;
+    padding: 0.5rem 0;
+    border-top: 1px solid var(--line);
+  }
+  .workspace .bench-facts .records tbody td {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 1rem;
+    padding: 0.25rem 0;
+    border: 0;
+  }
+  .bench-facts .records td::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-size: 0.875rem;
+    font-weight: 500;
+  }
+}
 main .facts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));

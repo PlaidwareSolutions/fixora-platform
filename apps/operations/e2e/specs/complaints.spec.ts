@@ -614,6 +614,10 @@ test('the incidents of a work order, opening one with when it occurred, and its 
   await page.getByTestId('opened-incident').getByRole('link').click();
   await expect(page.getByTestId('incident-status')).toHaveText('Open');
   await expect(page.locator('[data-section="incident"]')).toContainText('PERSONAL_INJURY');
+  // the whole work order reference, which the forms of the claims and complaints pages ask for
+  const support = page.locator('[data-section="incident"] details.support');
+  await support.getByText('Details for support').click();
+  await expect(support.getByText(workOrderId(1), { exact: true })).toBeVisible();
   await expect(page.locator('[data-action]')).toHaveCount(0);
   await axe(page);
   noViolations(cs);

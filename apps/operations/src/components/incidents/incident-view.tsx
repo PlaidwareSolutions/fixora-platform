@@ -88,6 +88,14 @@ export function IncidentView({ incidentId }: { readonly incidentId: string }) {
               <code>{shortRef(state.data.service_request_id)}</code>
             </Fact>
           </dl>
+          <details className="support">
+            <summary>Details for support</summary>
+            <dl className="facts">
+              <Fact label="Work order reference">
+                <code>{state.data.work_order_id}</code>
+              </Fact>
+            </dl>
+          </details>
           <p className="hint" data-testid="no-action">
             An incident has no further step, and nothing follows from it on this screen.
             {holdsAny(shell.permissions ?? [], CLAIM_READ_PERMISSION) ? (

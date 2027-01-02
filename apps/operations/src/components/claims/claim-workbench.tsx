@@ -98,6 +98,14 @@ export function ClaimBody({
                 )}
               </Fact>
             </dl>
+            <details className="support">
+              <summary>Details for support</summary>
+              <dl className="facts">
+                <Fact label="Work order reference">
+                  <code>{claim.work_order_id}</code>
+                </Fact>
+              </dl>
+            </details>
           </section>
         </div>
         <div className="bench-main">

@@ -26,6 +26,7 @@ import {
   TAKEOVER_REASONS,
   isListed,
 } from '../../lib/reason-codes';
+import { CheckedField, NOT_AN_IDENTIFIER } from '../checked-field';
 import { ReasonSelect } from '../reason-select';
 import {
   type DispatchDeps,
@@ -341,25 +342,18 @@ function AssignDecision({
               }}
             />
           ) : null}
-          <div className="field">
-            <label htmlFor="assign-technician-id">Technician reference</label>
-            <input
-              id="assign-technician-id"
-              value={typed}
-              autoComplete="off"
-              spellCheck={false}
-              aria-invalid={typed !== '' && !UUID.test(typed.trim().toLowerCase())}
-              aria-describedby="assign-technician-id-hint"
-              onChange={(event) => {
-                chose(event.target.value.trim().toLowerCase());
-                setTyped(event.target.value);
-              }}
-            />
-            <p id="assign-technician-id-hint" className="hint">
-              Choose from the list, or type the full reference. It is the last part of the address
-              of the technician’s page, which the page of their company links to.
-            </p>
-          </div>
+          <CheckedField
+            id="assign-technician-id"
+            label="Technician reference"
+            value={typed}
+            invalid={typed !== '' && !UUID.test(typed.trim().toLowerCase())}
+            error={NOT_AN_IDENTIFIER}
+            hint="Choose from the list, or type the full reference. It is the last part of the address of the technician’s page, which the page of their company links to."
+            onChange={(next) => {
+              chose(next.trim().toLowerCase());
+              setTyped(next);
+            }}
+          />
         </>
       ) : null}
     </Decision>

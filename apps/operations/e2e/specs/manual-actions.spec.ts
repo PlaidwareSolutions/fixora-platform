@@ -163,9 +163,11 @@ test('a credential reject records the credential and its version, shown at every
   await form.getByLabel('Credential reference').fill('not-an-id');
   await form.getByLabel('Credential version').fill('3');
   await expect(review).toBeDisabled();
+  await expect(form.getByText('This is not a full reference.')).toBeVisible();
   await form.getByLabel('Credential reference').fill(CREDENTIAL);
   await form.getByLabel('Credential version').fill('0');
   await expect(review).toBeDisabled();
+  await expect(form.getByText('A whole number, 1 or more.')).toBeVisible();
   await form.getByLabel('Credential version').fill('3');
   await review.click();
   await expect(page.getByTestId('propose-statement')).toContainText(

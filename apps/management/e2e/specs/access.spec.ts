@@ -169,7 +169,7 @@ test.describe('the access screens (FIX-MGMT-012)', () => {
     const homeowner = as.active(PERSON).find((a) => a.role_key === 'homeowner');
     const revokeId = `revoke-${homeowner?.id ?? ''}`;
     const taken = await review(page, revokeId, 'Asked by the person');
-    await expect(taken).toContainText('takes homeowner');
+    await expect(taken).toContainText('takes the role Homeowner');
     await expect(taken).toContainText('sign-in from the last 15 minutes');
     await confirm(page, revokeId);
     await expect(page.getByTestId('outcome')).toContainText('The role was taken away');
@@ -180,7 +180,7 @@ test.describe('the access screens (FIX-MGMT-012)', () => {
 
     await page.locator(`#assign-${PERSON}-role`).selectOption('homeowner');
     const given = await review(page, `assign-${PERSON}`, 'Restored after review');
-    await expect(given).toContainText('gives homeowner');
+    await expect(given).toContainText('gives the role Homeowner');
     await expect(given.getByTestId(`assign-${PERSON}-reason-text`)).toHaveText(
       'Restored after review',
     );
@@ -306,7 +306,7 @@ test.describe('the access screens (FIX-MGMT-012)', () => {
     await openAccount(page, PERSON);
     await page.locator(`#assign-${PERSON}-role`).selectOption('ops_agent');
     const proposed = await review(page, `assign-${PERSON}`, 'New operations hire');
-    await expect(proposed).toContainText('proposes giving ops_agent');
+    await expect(proposed).toContainText('proposes giving the role Ops agent');
     await expect(proposed).toContainText('nothing changes until another administrator');
     await confirm(page, `assign-${PERSON}`);
     await expect(page.getByTestId('outcome')).toContainText('The change was proposed');
@@ -330,7 +330,7 @@ test.describe('the access screens (FIX-MGMT-012)', () => {
 
     await switchPerson(page, as, stubs, ADMIN_B, '/manage/access');
     const approved = await review(page, `approve-${request}`, 'Hire confirmed');
-    await expect(approved).toContainText(`giving ops_agent to the account ${PERSON}`);
+    await expect(approved).toContainText(`giving the role Ops agent to the account ${PERSON}`);
     await confirm(page, `approve-${request}`);
     await expect(page.getByTestId('outcome')).toContainText('approved and applied');
     expect(

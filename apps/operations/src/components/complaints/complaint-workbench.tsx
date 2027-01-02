@@ -104,6 +104,9 @@ export function ComplaintBody({
             <details className="support">
               <summary>Details for support</summary>
               <dl className="facts">
+                <Fact label="Work order reference">
+                  <code>{complaint.work_order_id}</code>
+                </Fact>
                 <Fact label="Category code">
                   <code>{complaint.category_code}</code>
                 </Fact>

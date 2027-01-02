@@ -11,6 +11,7 @@ import {
 } from '../access';
 import {
   ACTION_STATE_TEXT,
+  actionStateText,
   MANUAL_ACTION_KINDS,
   actionOffer,
   isRecordId,
@@ -19,6 +20,7 @@ import {
   proposableKinds,
   recordedInputOf,
   recordedInputText,
+  typedFieldOk,
 } from './manual-actions';
 import {
   CREDENTIAL_REJECTION_REASONS,
@@ -246,6 +248,24 @@ describe('what is offered (D-2, D-3)', () => {
   });
 });
 
+describe('an action left unfinished on a case that ended', () => {
+  it.each(['RESOLVED', 'CLOSED'] as const)('is not said to wait on a %s case', (state) => {
+    for (const unfinished of ['PROPOSED', 'AUTHORIZED'] as const) {
+      const text = actionStateText(unfinished, state);
+      expect(text).not.toContain('waiting');
+      expect(text).toContain(`the case is ${state.toLowerCase()}, so it can no longer go on`);
+    }
+    for (const other of ['EXECUTING', 'SUCCEEDED', 'REJECTED', 'FAILED'] as const) {
+      expect(actionStateText(other, state)).toBe(ACTION_STATE_TEXT[other]);
+    }
+  });
+
+  it('waits while the case works', () => {
+    expect(actionStateText('PROPOSED', 'ESCALATED')).toBe(ACTION_STATE_TEXT.PROPOSED);
+    expect(actionStateText('AUTHORIZED', 'ASSIGNED')).toBe(ACTION_STATE_TEXT.AUTHORIZED);
+  });
+});
+
 describe('the recorded input (FIX-OPS-006 D-2, D-8)', () => {
   const reject = kindEntry('CREDENTIAL_REJECT');
   const assign = kindEntry('DISPATCH_ASSIGN');
@@ -269,6 +289,8 @@ describe('the recorded input (FIX-OPS-006 D-2, D-8)', () => {
     for (const bad of ['', 'not-an-id', ID.toUpperCase(), ` ${ID}`, `${ID}0`]) {
       expect(recordedInputOf(assign, { assignee_technician_id: bad }), bad).toBeUndefined();
       expect(isRecordId(bad), bad).toBe(false);
+      // said beside the field, but not before anything is typed
+      for (const f of assign.input) expect(typedFieldOk(f, bad), bad).toBe(bad === '');
     }
     expect(isRecordId(ID)).toBe(true);
   });
