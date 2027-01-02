@@ -74,7 +74,8 @@ export const paymentFactsNow = (
   });
 
 /**
- * `readStaffPaymentFacts` for a query: the items are compared too, because staff decide by them. The parts of the page
+ * `readStaffPaymentFacts` for a query: the items of the payment are compared too, because staff decide by them. One
+ * that names no payment is not: the page only says that it waits. The parts of the page
  * ask for the same rows many times over, so each read of the page asks for a row once (`readOnce`). What is compared at
  * the end is always read from the database.
  */

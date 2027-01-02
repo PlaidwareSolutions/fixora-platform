@@ -127,6 +127,7 @@ const TIMES_THAT_STAY: readonly string[] = [
   'infrastructure/repositories/records-repositories.ts: ORDER BY f.created_at',
   'infrastructure/repositories/records-repositories.ts: ORDER BY f.recorded_at',
   'infrastructure/repositories/records-repositories.ts: ORDER BY i.detected_at',
+  'infrastructure/repositories/records-repositories.ts: ORDER BY i.detected_at',
   'infrastructure/repositories/records-repositories.ts: ORDER BY known.created_at',
   'infrastructure/repositories/records-repositories.ts: ORDER BY o.detected_at',
   'infrastructure/repositories/records-repositories.ts: ORDER BY r.asked_at',

@@ -398,7 +398,7 @@ export function createReconciliationRepository(): ReconciliationRepository {
       );
     },
 
-    async listOpenReconciliationItems(tx: Transaction, limit) {
+    async listOpenReconciliationItems(tx: Transaction, limit, after = null) {
       const operation = 'listOpenReconciliationItems';
       assertTransaction(tx, operation);
       assertThat(
@@ -407,6 +407,7 @@ export function createReconciliationRepository(): ReconciliationRepository {
         'limit',
         'an integer from 1 to 51',
       );
+      assertThat(after === null || isUuid(after), operation, 'after', 'a lowercase uuid or null');
       const { rows } = await tx.query<
         ItemRow & {
           readonly payee_organization_id: string | null;
@@ -442,6 +443,9 @@ export function createReconciliationRepository(): ReconciliationRepository {
                     ON r.payee_organization_id = n.payee_organization_id AND r.provider = n.provider
                   WHERE o.reconciliation_item_id = reconciliation_items.id) AS record_held
            FROM commerce.reconciliation_items WHERE status = 'OPEN'
+            -- the place of an item never changes, also once it is closed, so a page starts where the last one ended
+            AND ($2::uuid IS NULL OR (detected_at, id) >
+              (SELECT last.detected_at, last.id FROM commerce.reconciliation_items last WHERE last.id = $2))
           ORDER BY detected_at, id LIMIT $1) i
            LEFT JOIN commerce.provider_events e ON e.id = i.provider_event_id
            LEFT JOIN commerce.provider_event_fact_amounts a ON a.provider_event_id = e.id
@@ -463,7 +467,7 @@ export function createReconciliationRepository(): ReconciliationRepository {
          SELECT o.*, later_count, later_outcome, later_occurred_at, later_currency, later_amount_minor
            FROM open_items o LEFT JOIN later l ON l.id = o.id
           ORDER BY o.detected_at, o.id`,
-        [limit],
+        [limit, after],
       );
       return Object.freeze(
         rows.map((row) =>
@@ -516,6 +520,40 @@ export function createReconciliationRepository(): ReconciliationRepository {
                   WHERE s.provider_event_id = e.id)))) AS found`,
       );
       return rows[0]?.found === true;
+    },
+
+    async listOpenItemsAboutHolds(tx: Transaction, input) {
+      const operation = 'listOpenItemsAboutHolds';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
+      assertThat(
+        input.holdReferences.every(isProviderReference),
+        operation,
+        'holdReferences',
+        'opaque provider references',
+      );
+      if (input.holdReferences.length === 0) return Object.freeze([]);
+      const { rows } = await tx.query<{ id: string } & QueryRow>(
+        `SELECT i.id FROM commerce.reconciliation_items i
+             JOIN commerce.provider_events e ON e.id = i.provider_event_id
+             JOIN commerce.provider_event_facts f ON f.provider_event_id = e.id
+            WHERE i.status = 'OPEN' AND i.payment_id IS NULL AND i.payout_id IS NULL
+              AND i.kind IN ('UNMATCHED_AUTHORIZATION', 'UNMATCHED_CAPTURE', 'UNMATCHED_DISPUTE')
+              AND e.provider = $1
+              AND (e.provider_object_reference = ANY($2::text[])
+                OR f.disputed_reference = ANY($2::text[])
+                -- a later report of the same dispute shares the item, and may be the first to name its charge
+                OR (i.kind = 'UNMATCHED_DISPUTE' AND EXISTS (
+                  SELECT 1 FROM commerce.provider_events le
+                    JOIN commerce.provider_event_facts lf ON lf.provider_event_id = le.id
+                   WHERE le.provider = e.provider AND lf.subject = 'DISPUTE'
+                     AND le.provider_object_reference = e.provider_object_reference
+                     AND lf.disputed_reference = ANY($2::text[]))))
+            ORDER BY i.detected_at, i.id LIMIT 50`,
+        [input.provider, [...input.holdReferences]],
+      );
+      return Object.freeze(rows.map(({ id }) => id));
     },
 
     async lockDisputeReports(tx: Transaction, by) {

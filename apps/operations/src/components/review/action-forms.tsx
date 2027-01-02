@@ -28,6 +28,7 @@ import {
 import { useDraft } from '../../lib/review/use-draft';
 import { CheckedField } from '../checked-field';
 import { ActionPanel } from './action-panel';
+import { afterStep } from './labels';
 import { TradeChoice, tradeAnswered, tradeStatement, useBookableTrades } from './trade-choice';
 
 /**
@@ -67,6 +68,13 @@ function useReviewAction(
   step: ReviewStep = 'decide',
 ) {
   const action = useAction(names);
+  // a step opened on an earlier version of the case ends; the form stays, so the focus and the text do too
+  const { case_version: version } = props.entry;
+  const [openedAt, setOpenedAt] = useState(version);
+  if (openedAt !== version && !action.busy) {
+    setOpenedAt(version);
+    action.setConfirming(false);
+  }
   function run<T>(
     name: string,
     call: () => Promise<ActionResult<T>>,
@@ -232,7 +240,7 @@ export function SafetyCloseAction(props: ActionProps & { readonly heldForPerson?
             }),
           {
             onOk: (data, replayed) => {
-              props.onDone(`The case is closed (status ${data.status}).${applied(replayed)}`);
+              props.onDone(`The case is closed.${afterStep(data.status)}${applied(replayed)}`);
             },
           },
         );
@@ -306,9 +314,7 @@ export function ConcludeAction(props: ActionProps) {
             }),
           {
             onOk: (data, replayed) => {
-              props.onDone(
-                `The result was recorded (case status ${data.status}).${applied(replayed)}`,
-              );
+              props.onDone(`The result was recorded.${afterStep(data.status)}${applied(replayed)}`);
             },
           },
         );

@@ -3855,6 +3855,8 @@ export type StaffPaymentResponse = {
     readonly currency: string;
   } | null;
   readonly recorded_charge: boolean;
+  readonly unmatched_report_open?: true;
+  readonly unmatched_report_item_ids?: readonly string[];
   readonly reported_charge: {
     readonly operation_id: string | null;
     readonly read_by_user_id: string | null;
@@ -4053,6 +4055,7 @@ export type ReconciliationItemListResponse = {
     } | null;
   }>;
   readonly truncated: boolean;
+  readonly next_after?: string | null;
 };
 
 /** An event of the payment provider that Fixora could not read (G-COM-006-3), for the staff member who looks it up there. payee_organization_id is the company Fixora holds that account for, null when it holds none. */
@@ -7014,7 +7017,7 @@ export interface OperationTypes {
   };
   readonly listReconciliationItems: {
     readonly params: undefined;
-    readonly query: { readonly status: "OPEN"; };
+    readonly query: { readonly status: "OPEN"; readonly after?: string; };
     readonly body: undefined;
     readonly data: ReconciliationItemListResponse;
   };

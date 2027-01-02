@@ -111,7 +111,8 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // FIX-CON-013: the newest reading of a company's account, to show only (one)
     // G-COM-005-56: whose a payout is, the reports that were not applied to a request, and who has a payout on record
     // G-COM-006-1: the card holds to look at, those not shown, what staff were told, and one look (four)
-    expect(entries).toHaveLength(207);
+    // FIX-COM-005: whether an open item that names no payment is about a hold of one (one)
+    expect(entries).toHaveLength(208);
   });
 
   test.each(entries)('$name', async ({ call }) => {

@@ -1,5 +1,6 @@
 import type { TradeResponse } from '@fixora/api-client';
 
+import { readableCode } from '../words';
 import { UUID } from './bodies';
 
 /**
@@ -47,7 +48,10 @@ export function switchSkill(
 
 export interface SkillChoice {
   readonly id: string;
+  /** In words: the trade, then the skill. */
   readonly name: string;
+  /** The same as the system names it, for support; null for a skill that is not in the list. */
+  readonly code: string | null;
   readonly retired: boolean;
 }
 
@@ -59,7 +63,8 @@ export function skillChoices(
   const listed = trades.flatMap((trade) =>
     trade.skills.map((skill) => ({
       id: skill.id,
-      name: `${trade.trade_code}: ${skill.skill_code}`,
+      name: `${readableCode(trade.trade_code)}: ${readableCode(skill.skill_code)}`,
+      code: `${trade.trade_code}: ${skill.skill_code}`,
       retired: skill.retired_at !== null || trade.retired_at !== null,
     })),
   );
@@ -68,7 +73,12 @@ export function skillChoices(
     ...listed.filter((choice) => !choice.retired || held.includes(choice.id)),
     ...held
       .filter((id) => !known.has(id))
-      .map((id) => ({ id, name: `Skill ${id.slice(0, 8)}, not in the list`, retired: true })),
+      .map((id) => ({
+        id,
+        name: `Skill ${id.slice(0, 8)}, not in the list`,
+        code: null,
+        retired: true,
+      })),
   ];
 }
 

@@ -119,9 +119,9 @@ describe('AuditRows (AC-2)', () => {
   const html = (rows: AuditRow[]) =>
     render(services(), <AuditRows rows={rows} userId={ME} caption="caption" />);
 
-  it('shows the action, the actor, what is recorded and the reference, as sent', () => {
+  it('shows the action in words beside its name, the actor, what is recorded and the reference', () => {
     const out = html([row()]);
-    expect(out).toContain('<code>operations.case.assigned</code>');
+    expect(out).toContain('Case assigned <code>operations.case.assigned</code>');
     expect(out).toContain('user 11111111 (you)');
     expect(out).toContain('Recorded: a reason, the state after.');
     expect(out).toContain('abcdef01');

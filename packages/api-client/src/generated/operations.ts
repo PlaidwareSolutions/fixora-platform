@@ -3354,7 +3354,7 @@ export const OPERATIONS = {
     method: "GET",
     path: "/api/v1/manage/reconciliation-items",
     pathParams: [],
-    queryParams: ["status"],
+    queryParams: ["status", "after"],
     security: ["bearerAuth"],
     idempotent: false,
     versioned: false,

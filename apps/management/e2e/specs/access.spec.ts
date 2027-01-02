@@ -126,6 +126,13 @@ test.describe('the access screens (FIX-MGMT-012)', () => {
     await expect(page.getByText(PERSON_EMAIL)).toHaveCount(0);
     await axe(page);
 
+    await expect(page.getByLabel('Status').locator('option')).toHaveText([
+      'Any status',
+      'Active',
+      'Suspended',
+      'Waiting for verification',
+      'Closed',
+    ]);
     await page.getByLabel('Status').selectOption('SUSPENDED');
     await expect(list.locator('[data-user]')).toHaveCount(1);
     await expect(list.locator(`[data-user="${SUSPENDED}"]`)).toContainText('suspended');

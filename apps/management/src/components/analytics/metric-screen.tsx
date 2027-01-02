@@ -213,7 +213,12 @@ export function MetricScreen({ metricKey }: { readonly metricKey: string }) {
             </TableWrap>
             {context === undefined || !canDefine || next === undefined ? null : (
               <Changes label="Start using a version">
-                <DefineForm context={context} metric={entry} next={next} />
+                <DefineForm
+                  key={next.definition_version}
+                  context={context}
+                  metric={entry}
+                  next={next}
+                />
               </Changes>
             )}
           </section>

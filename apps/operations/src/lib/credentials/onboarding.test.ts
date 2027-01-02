@@ -345,6 +345,14 @@ describe('the skills (P2-6)', () => {
     ]);
   });
 
+  it('names a skill in words and keeps its code', () => {
+    expect(skillChoices(trades, [SKILL(7)]).map((c) => [c.name, c.code])).toEqual([
+      ['Fixture trade: ONE', 'FIXTURE_TRADE: ONE'],
+      ['Fixture trade: TWO', 'FIXTURE_TRADE: TWO'],
+      [`Skill ${SKILL(7).slice(0, 8)}, not in the list`, null],
+    ]);
+  });
+
   it('sends the complete set, not the change', () => {
     const text = switchSkill(readChanges(''), [SKILL(1)], SKILL(2), true);
     expect(plan([SKILL(1)], text).next).toEqual([SKILL(1), SKILL(2)]);

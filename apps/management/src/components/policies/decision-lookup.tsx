@@ -32,6 +32,7 @@ export function DecisionLookup() {
   const [answer, setAnswer] = useState<Answer | undefined>(undefined);
   const typed = id.trim().toLowerCase();
   const valid = UUID.test(typed);
+  const wrong = typed !== '' && !valid;
 
   const look = (): void => {
     if (deps === undefined || !valid || busy) return;
@@ -73,11 +74,17 @@ export function DecisionLookup() {
           value={id}
           autoComplete="off"
           spellCheck={false}
-          aria-describedby="decision-id-hint"
+          aria-invalid={wrong ? true : undefined}
+          aria-describedby={wrong ? 'decision-id-error decision-id-hint' : 'decision-id-hint'}
           onChange={(event) => {
             setId(event.target.value);
           }}
         />
+        {wrong ? (
+          <p className="field-error" id="decision-id-error">
+            This is not a full decision identifier. Paste it exactly as the record shows it.
+          </p>
+        ) : null}
         <p className="help" id="decision-id-hint">
           The identifier from the record that names the decision, for example a block or a log line.
         </p>
