@@ -14,6 +14,7 @@ import { isRecord } from '@fixora/shared-types';
 
 import type { GeographyNodeView, ServiceRegionOptionView } from '../application/queries/dto.js';
 import { getGeographyPath } from '../application/queries/geography-path.js';
+import { propertyExists } from '../application/queries/property-exists.js';
 import { listServiceRegions } from '../application/queries/service-region-options.js';
 import { geographyRepository } from '../infrastructure/repositories/geography-repository.js';
 
@@ -30,6 +31,11 @@ export interface HomeIntelligenceFacade {
    * service area is chosen from. Each call reads on its own transaction.
    */
   listServiceRegions(): Promise<readonly ServiceRegionOptionView[]>;
+  /**
+   * `PropertyExists`: whether a property has this id, in any status, for the place-hold route
+   * (FIX-RISK-005, amendment of 2027-01-02). Nothing else of the home.
+   */
+  propertyExists(propertyId: string): Promise<boolean>;
 }
 
 export interface HomeIntelligenceFacadeOptions {
@@ -51,5 +57,6 @@ export function createHomeIntelligenceFacade(
   return Object.freeze({
     getGeographyPath: (id: string) => getGeographyPath(runtime, id),
     listServiceRegions: () => listServiceRegions(runtime),
+    propertyExists: (propertyId: string) => propertyExists(database, propertyId),
   });
 }

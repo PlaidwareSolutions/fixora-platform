@@ -31,6 +31,7 @@ import {
   counts,
   fixturePolicies,
   outboxRows,
+  knownHome,
   placeHold,
   transition,
   walk,
@@ -174,7 +175,7 @@ describe('FIX-RISK-005 failure and concurrency paths (AC-11)', () => {
         principal: author,
         body: {
           subject_type: 'property',
-          subject_id: randomUUID(),
+          subject_id: await knownHome(a()),
           kind: 'legal',
           reason: 'Litigation notice',
         },

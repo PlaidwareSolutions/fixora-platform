@@ -497,3 +497,9 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 Built off, under the open decision OD-W4-09; the text above is unchanged and reads together with it. Plan: `docs/implementation/customer-disclosure-plan.md`.
 
 - **Section 8, Query contract.** `GetServiceAddressForTechnician` (input: the property id): the current address as one line, or none when none is recorded, and nothing else of the home. An unknown or archived property answers `HOME_PROPERTY_NOT_FOUND`. It has no route. Marketplace Fulfillment asks it through its declared port, after it proved the assignment, and only where the switch of that decision is on.
+
+# Amendment 2027-01-02: whether a property exists (FIX-RISK-005)
+
+Recorded under the delegated authority of the engineering lead for spec amendments; the text above is unchanged and reads together with it. No table, event, command, route or permission is added.
+
+- **Section 8, Query contract.** `PropertyExists` (facade only) answers whether a property has an id, in any status, and nothing else of the home. The route that places a retention hold asks it.

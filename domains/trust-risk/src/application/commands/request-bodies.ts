@@ -20,7 +20,11 @@ import {
 } from '../../domain/aggregates/complaint.js';
 import { isIncidentReasonCode } from '../../domain/aggregates/incident.js';
 import { policyConditions } from '../../domain/aggregates/policy-version.js';
-import { isRetentionHoldKind } from '../../domain/aggregates/retention-hold.js';
+import {
+  type RetentionHoldSubjectType,
+  isRetentionHoldKind,
+  isRetentionHoldSubjectType,
+} from '../../domain/aggregates/retention-hold.js';
 import { RISK_REQUEST_INVALID } from '../../domain/errors/risk-errors.js';
 import { isSubjectReference, isUuid } from '../../domain/value-objects/identifiers.js';
 import { assertSubjectPath } from '../../domain/value-objects/subject-path.js';
@@ -184,7 +188,7 @@ export function readTransition(kind: TransitionKind, body: unknown): TransitionR
   });
 }
 
-/** A subject reference of a hold body or query. */
+/** A subject reference of a hold query. */
 export interface SubjectRequest {
   readonly type: string;
   readonly id: string;
@@ -203,14 +207,23 @@ function readSubject(type: unknown, id: unknown): SubjectRequest {
 
 /** The body of `POST /manage/retention-holds`. */
 export interface PlaceHoldRequest {
-  readonly subject: SubjectRequest;
+  readonly subject: { readonly type: RetentionHoldSubjectType; readonly id: string };
   readonly kind: 'legal' | 'claim';
   readonly reason: unknown;
 }
 
+/** The subject is of a known kind and its id a uuid; the route asks the owning domain if it exists. */
 export function readPlaceHold(body: unknown): PlaceHoldRequest {
   const fields = readBody(body, ['subject_type', 'subject_id', 'kind', 'reason']);
-  const subject = readSubject(fields.subject_type, fields.subject_id);
+  const { subject_type: type, subject_id: id } = fields;
+  const typeKnown = isRetentionHoldSubjectType(type);
+  if (!typeKnown || !isUuid(id)) {
+    throw requestInvalid([
+      ...(typeKnown ? [] : ['subject_type']),
+      ...(isUuid(id) ? [] : ['subject_id']),
+    ]);
+  }
+  const subject = Object.freeze({ type, id: id.toLowerCase() });
   if (!isRetentionHoldKind(fields.kind)) throw requestInvalid(['kind']);
   return Object.freeze({ subject, kind: fields.kind, reason: fields.reason });
 }
