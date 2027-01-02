@@ -221,8 +221,19 @@ export function stripeStandIn(
             fee: Number(form.get('application_fee_amount') ?? 0) || null,
           });
         }
+        const held = form.has('expand[0]') && intent.status === 'requires_capture';
         if (action !== 'capture' && (!form.has('expand[0]') || intent.status !== 'succeeded')) {
-          return intent;
+          // a hold not yet charged has a charge as well, and that says until when it is kept
+          const card = { capture_before: Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60 };
+          return held
+            ? {
+                ...intent,
+                latest_charge: {
+                  ...chargeOf(intent),
+                  payment_method_details: { type: 'card', card },
+                },
+              }
+            : intent;
         }
         const taken = chargeOf(intent);
         // Stripe gives an id where the request did not ask for the object

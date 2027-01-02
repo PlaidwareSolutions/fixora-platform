@@ -140,6 +140,7 @@ import {
   STRIPE_REPORT_RETRY_MS,
 } from '@fixora/platform-payments-stripe';
 import { workerHealthSection, workerHealthSettingsFrom } from './config.js';
+import { createBrowserSignInClosingJob } from './browser-sign-in-closing.js';
 import { createPaymentReportArrivalJob, paymentReportsSection } from './payment-report-arrival.js';
 import {
   PAYMENTS_QUEUE,
@@ -1043,6 +1044,8 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           intelligence.rebuildProjectionJob,
           // FIX-COM-004 D-7: ReconcilePayments part 1 (record-only; never calls a provider)
           commerce.reconcilePaymentsJob,
+          // G-PROD-006-4: the records of failing browser sign-ins, which `fixora-api` opens
+          createBrowserSignInClosingJob({ database, logger }),
           // G-PROD-006-5: monitoring of incoming payment reports, only with a provider
           ...(paymentProviders === undefined
             ? []

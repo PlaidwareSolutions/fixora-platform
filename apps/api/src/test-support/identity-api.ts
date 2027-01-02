@@ -1457,6 +1457,7 @@ export async function startIdentityApi(
           catalog: composeFlagCatalog(options.flagDefinitions ?? []),
           staffGrants: application.staffGrants,
         }),
+        browserSignIn: { take: () => undefined },
         // FIX-MGMT-008 Part 2: the business settings, in the suite's environment
         businessSettings: composeBusinessSettingRoutes({
           database: faults,

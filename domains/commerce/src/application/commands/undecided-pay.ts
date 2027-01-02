@@ -9,6 +9,7 @@ import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js
 import { RECONCILE_PAYMENTS_ACTOR } from './actors.js';
 import { isWriteConflict } from './advance.js';
 import { CHARGED_JOB_ITEM } from './ended-job-charge.js';
+import { isHoldEndItem } from './customer-items.js';
 import { disputeReturnOf, isGivenBack } from './given-back.js';
 import { WAITING, heldPayouts } from './held-payouts.js';
 import type { PayoutRuntime } from './payout-commands.js';
@@ -148,7 +149,7 @@ async function isRefundUnclear(
       request === undefined
         ? // a refund that Fixora never asked for: its alerts name the payment only
           (await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id)).filter(
-            (item) => !isUndecidedPayItem(item),
+            (item) => !isUndecidedPayItem(item) && !isHoldEndItem(item),
           )
         : await runtime.reconciliation.listItemsOfOperation(tx, request.operationId);
     if (!items.some((item) => item.status === 'OPEN')) return true;

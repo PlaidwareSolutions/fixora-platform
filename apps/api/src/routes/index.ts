@@ -52,6 +52,7 @@ import {
   type OperationsRoutesOptions,
   operationsRoutes,
 } from './operations.js';
+import { type BrowserSignInRoutesOptions, browserSignInRoutes } from './browser-sign-in.js';
 import { type BusinessSettingRoutesOptions, businessSettingRoutes } from './business-settings.js';
 import { type FeatureFlagRoutesOptions, featureFlagRoutes } from './feature-flags.js';
 import { type IntelligenceRoutesOptions, intelligenceRoutes } from './intelligence.js';
@@ -120,6 +121,8 @@ export interface ApiDomains {
    * person and approved or declined by another), over the platform flag store, not a domain.
    */
   readonly featureFlags: FeatureFlagRoutesOptions;
+  /** G-PROD-006-4: what the apps report about failed browser sign-ins. */
+  readonly browserSignIn: BrowserSignInRoutesOptions;
   /** FIX-MGMT-008 Part 2: the business settings and the public support contact. */
   readonly businessSettings: BusinessSettingRoutesOptions;
   /**
@@ -279,6 +282,7 @@ export function apiRoutes(
     ...commerceRoutes(domains.commerce),
     ...platformRecordRoutes(domains.platformRecords),
     ...featureFlagRoutes(domains.featureFlags),
+    ...browserSignInRoutes(domains.browserSignIn),
     ...businessSettingRoutes(domains.businessSettings),
     ...eventRedeliveryRoutes(domains.eventRedeliveries),
     ...operationsRoutes(

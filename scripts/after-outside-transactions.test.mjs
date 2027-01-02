@@ -43,6 +43,7 @@ const LISTED = {
   'domains/commerce/src/application/commands/customer-record.ts': [0, 1, NO_CALL],
   'domains/commerce/src/application/commands/dispute-check.ts': [1, 1, CALL_AGAIN],
   'domains/commerce/src/application/commands/ended-jobs.ts': [0, 9, NEXT_RUN],
+  'domains/commerce/src/application/commands/hold-looks.ts': [0, 3, NEXT_RUN],
   'domains/commerce/src/application/commands/payee-account.ts': [0, 1, NO_CALL],
   'domains/commerce/src/application/commands/payee-onboarding.ts': [3, 2, CALL_AGAIN],
   'domains/commerce/src/application/commands/payee-setup-address.ts': [1, 2, CALL_AGAIN],

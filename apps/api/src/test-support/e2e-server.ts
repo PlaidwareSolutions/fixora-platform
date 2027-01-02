@@ -115,6 +115,7 @@ import {
   createDiagnosisPropertyAccessAdapter,
   createTradeCatalogAdapter,
 } from '../composition/diagnosis.js';
+import { createBrowserSignInReports } from '../composition/browser-sign-in-reports.js';
 import { composeGrowthPorts } from '../composition/growth.js';
 import { createBookingAreaReader } from '../composition/booking-area.js';
 import { readBookingCase } from '../composition/diagnosis-booking.js';
@@ -1145,6 +1146,10 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             catalog: composeFlagCatalog([]),
             staffGrants: application.staffGrants,
           }),
+          // G-PROD-006-4: what the apps report about failed browser sign-ins
+          browserSignIn: {
+            take: createBrowserSignInReports({ database, logger, telemetry: NOOP_TELEMETRY }),
+          },
           // FIX-MGMT-008 Part 2: the business settings; the contact is read again at every request, so
           // a browser test sees an activation at once
           businessSettings: composeBusinessSettingRoutes({

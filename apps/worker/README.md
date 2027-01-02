@@ -180,6 +180,12 @@ on the list of failed jobs (Operations app, Job failures):
 `PAYMENT_REPORT_WAIT_MINUTES` is the wait: whole minutes, 10 to 4320, 60 when unset. 60 is a demo value until the owner
 decides (OD-W11-22).
 
+### Scheduled work: closing the records of failing browser sign-ins (G-PROD-006-4)
+
+Every 5 minutes `browser-sign-in-closing` closes each `browser-sign-in-<app>` record that nothing renewed for 24 hours (a
+demo value, OD-W11-22). `fixora-api` opens and renews them. Closing means that no report came, not that somebody saw a
+sign-in work.
+
 ### Scheduled work: operator redelivery of one event to one consumer (G-PLAT-EVT-REDELIVER-1)
 
 The sweep never resends an event to a consumer with an open failure record or past its cutoff. An

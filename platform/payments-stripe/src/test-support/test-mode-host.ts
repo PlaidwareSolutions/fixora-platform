@@ -927,6 +927,30 @@ export function createTestModeHost(options: TestModeOptions): TestModeHost {
     },
     {
       method: 'getPaymentStatus',
+      name: 'a hold that stands says until when Stripe keeps it, and is shown as ended once it is cancelled',
+      expected: 'KEPT_FOR_DAYS_THEN_ENDED',
+      run: async () => {
+        const intent = await hold();
+        const { gateway } = over('getPaymentStatus');
+        const look = async (): Promise<string> => {
+          const read = await gateway.getPaymentStatus(
+            { subject: 'CAPTURE', providerReference: at(intent) },
+            context,
+          );
+          if (read.found) return read.status === 'DECLINED' ? 'ENDED' : read.status;
+          if (read.holdStands !== true) return 'NOT_SHOWN';
+          if (read.holdEndsAt === undefined) return 'NO_END_SAID';
+          const days = (read.holdEndsAt.getTime() - Date.now()) / (24 * 60 * 60 * 1000);
+          // from the shortest time to the longest one that Stripe documents
+          return days > 1 && days < 31 ? 'KEPT_FOR_DAYS' : 'ANOTHER_END';
+        };
+        const first = await look();
+        await stripe.paymentIntents.cancel(intent, {}, on);
+        return `${first}_THEN_${await look()}`;
+      },
+    },
+    {
+      method: 'getPaymentStatus',
       name: 'a hold looked for by the number of its request: gone once it is cancelled and never charged after that, unclear beside a second one',
       expected: 'STANDS_THEN_GONE_THEN_CHARGE_REFUSED_THEN_PROVIDER_INVALID_RESPONSE',
       run: async () => {
