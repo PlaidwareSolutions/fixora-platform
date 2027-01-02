@@ -395,7 +395,7 @@ Carried from earlier registers and relevant here (references only, section 3).
   | --- | --- | --- |
   | G-PROD-004-2 | A way to send a refused or unknown email again. `FAILED_FINAL` is final and no command or script does it | Any service notice or real campaign by email |
   | G-PROD-004-3 | An alert for an email with an unknown outcome. Today it is a log line and, later, an audit row that late delivery reports share | The same |
-  | G-PROD-004-4 | The provider's error code in the AI worker's log, to tell an outage from a rejected request or a case with nothing to send | Running AI for real customers |
+  | G-PROD-004-4 | The provider's error code in the AI worker's log, to tell an outage from a rejected request or a case with nothing to send. **Built 2027-01-01** (`providerCallFailureCode`) | Nothing any more; it blocked running AI for real customers |
   | G-PROD-004-5 | `PROVIDER_UNAVAILABLE` in the published answers of the upload confirmations, which already return it | Nothing; it goes with the next contract change |
 
 - **Options.** (A) Each is built before what it blocks. (B) Accept them and rely on people reading logs.

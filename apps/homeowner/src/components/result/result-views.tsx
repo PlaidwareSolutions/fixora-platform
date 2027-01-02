@@ -28,6 +28,12 @@ interface Common {
   readonly onNext: (choice: NextStep) => void;
 }
 
+/**
+ * FIX-FUL-006: the booking slot the screen fills from Fulfillment's routes (the action and the case's
+ * requests). It is given the server's booking sentence and shows it where there is no action.
+ */
+type BookingSlot = (notice: ReactNode) => ReactNode;
+
 function Footer({ caseId, onNext }: Common) {
   return (
     <p className="foot-links">
@@ -71,8 +77,7 @@ export function ResultView({
   onNext,
   booking,
 }: Common & {
-  /** FIX-FUL-006: the booking slot the screen fills (the entry and the case's requests). */
-  readonly booking?: ReactNode;
+  readonly booking?: BookingSlot | undefined;
   readonly data: Result;
   readonly stale: boolean;
   readonly updatedAt: Date | undefined;
@@ -83,6 +88,7 @@ export function ResultView({
     safety.current?.focus();
   }, []);
   const p = data.presentation;
+  const bookingNotice = <p data-testid="result-booking">{p.booking_notice}</p>;
   const scope = data.scope === null ? [] : scopeParagraphs(data.scope.content);
   return (
     <section data-testid="result-page" aria-labelledby="result-heading">
@@ -138,9 +144,7 @@ export function ResultView({
             <h2>Next step</h2>
             <p data-testid="result-next-step">{p.next_step_notice}</p>
             <h2>Booking</h2>
-            <p data-testid="result-booking">{p.booking_notice}</p>
-            {/* FIX-FUL-006: the booking action and the existing requests, from Fulfillment's routes */}
-            {booking}
+            {booking === undefined ? bookingNotice : booking(bookingNotice)}
           </section>
         </div>
       </div>
@@ -237,7 +241,7 @@ export function ResultScreenView({
   onNext,
   booking,
 }: Common & {
-  readonly booking?: ReactNode;
+  readonly booking?: BookingSlot | undefined;
   readonly loaded:
     | {
         readonly kind: 'result';

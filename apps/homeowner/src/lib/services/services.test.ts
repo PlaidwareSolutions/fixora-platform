@@ -10,7 +10,7 @@ import {
   serviceHomes,
 } from './load';
 import { passportProgress, passportText } from './passport';
-import { standingOf, statusWords, tradeName } from './words';
+import { type StatusInput, standingOf, statusWords, tradeName } from './words';
 
 const id = (n: number): string => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
 const HOME = { propertyId: id(1), address: '1 A St', zone: null };
@@ -72,6 +72,26 @@ const load = (table: ReturnType<typeof api>, homes = [HOME]) =>
   loadServices(table as never, homes, id(9));
 
 describe('the words of a service row', () => {
+  it('a visit whose time is over and for which nobody set out is not called scheduled', () => {
+    const window = { startsAt: '2026-01-08T15:00:00Z', endsAt: '2026-01-08T17:00:00Z' };
+    const words = (now: string, over: Partial<StatusInput> = {}): string => {
+      vi.useFakeTimers({ now: new Date(now) });
+      try {
+        return statusWords({ outcome: 'scheduled', visit: 'scheduled', window, ...over });
+      } finally {
+        vi.useRealTimers();
+      }
+    };
+    expect(words('2026-01-08T16:59:59Z')).toBe('Visit scheduled');
+    expect(words('2026-01-08T17:00:00Z')).toBe('Visit time has passed');
+    // what the server says happened stays what is said
+    expect(words('2026-01-09T00:00:00Z', { visit: 'enroute' })).toBe(
+      'Your technician is on the way',
+    );
+    expect(words('2026-01-09T00:00:00Z', { work: 'in_progress' })).toBe('Work in progress');
+    expect(words('2026-01-09T00:00:00Z', { window: undefined })).toBe('Visit scheduled');
+  });
+
   it('names the pilot trades as the design does, and any other code of the server in plain words', () => {
     expect(['PLUMBING', 'HVAC', 'ELECTRICAL', 'POOL_CARE'].map(tradeName)).toEqual([
       'Plumbing',

@@ -201,6 +201,12 @@ export function refusalText(refusal: Refusal): string {
   return REFUSAL_TEXT[refusal];
 }
 
+/** The notes that stay when the person adds something again: what was said of the files before is over. */
+export function withoutRefusals(notes: readonly string[]): readonly string[] {
+  const refusals = new Set(Object.values(REFUSAL_TEXT));
+  return notes.filter((note) => !refusals.has(note));
+}
+
 function ItemRow({
   item,
   onOpen,

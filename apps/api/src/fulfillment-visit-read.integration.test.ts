@@ -89,6 +89,8 @@ describe('FIX-FUL-007: the visit read model over HTTP', () => {
       readonly staff?: boolean;
       readonly state?: 'ASSIGNED' | 'SCHEDULED';
       readonly requester?: string;
+      /** The household's times ended before now. */
+      readonly timesOver?: boolean;
     } = {},
   ): Promise<Seeded> {
     visit += 1;
@@ -111,8 +113,8 @@ describe('FIX-FUL-007: the visit read model over HTTP', () => {
     );
     await sql(
       `INSERT INTO fulfillment.request_availability_windows (service_request_id, starts_at, ends_at)
-       VALUES ($1, now() + interval '3 days', now() + interval '3 days 8 hours')`,
-      [requestId],
+       VALUES ($1, now() + $2::interval, now() + $2::interval + interval '8 hours')`,
+      [requestId, options.timesOver === true ? '-3 days' : '3 days'],
     );
     await sql(
       `INSERT INTO fulfillment.match_candidates (id, service_request_id, technician_id, eligibility_result, eligibility_evaluated_at)
@@ -448,6 +450,21 @@ describe('FIX-FUL-007: the visit read model over HTTP', () => {
       (await get('getServiceRequest', `/service-requests/${seeded.requestId}`, ownerPerson())).data
         .current_appointment_id,
     ).toBe(replacement);
+  });
+
+  test('the times of the household are over and no visit is booked: every reader of the request is told, by the clock of the server', async () => {
+    const times = async (over: Parameters<typeof seed>[0], caller = ownerPerson()) => {
+      const { requestId } = await seed(over);
+      const read = await get('getServiceRequest', `/service-requests/${requestId}`, caller);
+      expect(read.status).toBe(200);
+      return Object.hasOwn(read.data, 'times_passed') ? read.data.times_passed : 'absent';
+    };
+    const none = { appointment: null, state: 'ASSIGNED' } as const;
+    expect(await times(none)).toBe('absent');
+    expect(await times({ ...none, timesOver: true })).toBe(true);
+    expect(await times({ ...none, timesOver: true }, member)).toBe(true);
+    expect(await times({ appointment: 'CANCELLED', timesOver: true })).toBe(true);
+    expect(await times({ appointment: 'CONFIRMED', timesOver: true })).toBe('absent');
   });
 
   describe('ListMyAssignments', () => {

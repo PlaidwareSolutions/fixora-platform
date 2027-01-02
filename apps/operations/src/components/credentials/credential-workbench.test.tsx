@@ -168,7 +168,7 @@ describe('credentials (D-4, D-6; AC-3)', () => {
   it('the typed detail shows only the fields the server gave; none says why', () => {
     const markup = render(testServices().services, <TypedDetail detail={EVIDENCE.typed_detail} />);
     expect(markup).toContain('FIXTURE-LN-0001');
-    expect(markup).toContain('Licence number');
+    expect(markup).toContain('License number');
     expect(markup).not.toContain('Policy number');
     const none = render(
       testServices().services,

@@ -19,7 +19,9 @@ import {
   settleMarkRead,
 } from '../../lib/notifications/mark-read';
 import { type InboxItem, type ReadAnswer, shownItems } from '../../lib/notifications/read';
+import { serviceUpdatesOff } from '../../lib/notifications/service-updates';
 import { useCommandBook } from '../../lib/onboarding-property/use-command-book';
+import { loadChoices } from '../../lib/preferences/load';
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
 import { ROUTES } from '../../lib/routes';
 import { POLL } from '../../lib/status/polling';
@@ -32,11 +34,25 @@ import {
   InboxNoticeRegion,
   InboxUnreadable,
   type ItemFailure,
+  ServiceUpdatesOff,
 } from './inbox-view';
 
 interface Older {
   readonly items: readonly InboxItem[];
   readonly nextAfter: string | null;
+}
+
+/**
+ * Mounted only under an empty inbox, so the choices are read only there, once and on return to the
+ * page (never on the inbox's timer). Until they are read, or when they cannot be, nothing is said.
+ */
+function UpdatesOffNote() {
+  const { api } = useServices();
+  const { state } = useRevalidatingLoad(
+    (correlationId, signal) => loadChoices(api, correlationId, signal),
+    'notifications:choices',
+  );
+  return state.phase === 'success' && serviceUpdatesOff(state.data) ? <ServiceUpdatesOff /> : null;
 }
 
 /**
@@ -270,6 +286,7 @@ function InboxScreen() {
       />
       <InboxList
         items={items}
+        whenEmpty={<UpdatesOffNote />}
         hasOlder={nextAfter !== null}
         olderShown={olderShown !== undefined}
         stale={state.stale}

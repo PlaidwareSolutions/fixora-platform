@@ -1,5 +1,6 @@
 'use client';
 
+import { ReadButton } from '@fixora/staff-shell';
 import type { DiagnosticEvidenceResponse } from '@fixora/api-client';
 import { useEffect, useState } from 'react';
 
@@ -155,16 +156,11 @@ export function EvidencePanel({
         Fixora records who opens the evidence. Its links stop working after a short time. Do not
         copy a link, a file or a transcript out of this application.
       </p>
-      <button
-        type="button"
-        className="secondary"
-        disabled={degraded !== undefined || state.phase === 'loading'}
-        onClick={show}
-      >
+      <ReadButton reading={state.phase === 'loading'} off={degraded !== undefined} onPress={show}>
         {state.phase === 'ready' || state.phase === 'expired'
           ? 'Show evidence again'
           : 'Show evidence'}
-      </button>
+      </ReadButton>
       {state.phase === 'loading' ? <Loading>Reading the evidence.</Loading> : null}
       {state.phase === 'expired' ? (
         <p role="status">The links expired and were dropped. Show the evidence again.</p>

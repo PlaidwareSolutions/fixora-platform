@@ -10,7 +10,7 @@ import { StateView } from '../state-view';
 
 /**
  * "Resume" on the start screen (FIX-HO-006 D5, amendment A-33): the open cases of the chosen home,
- * each the same row as on the Services page. It says nothing of the outcome of a case, because the
+ * each the same row as on the Services page. It says that a result is ready, never what it is: the
  * progress page owns the server's wording.
  */
 export function ResumeCases({

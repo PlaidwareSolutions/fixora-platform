@@ -95,8 +95,8 @@ const REASON_WORDS: Record<(typeof REASONS)[number], string> = {
   UNRECORDED: 'Ended: No reason recorded',
 };
 const STATE_WORDS: Record<(typeof STATES)[number], string> = {
-  CREATED: 'New, waiting for the technician to accept',
-  ACCEPTED: 'Accepted by the technician',
+  CREATED: 'With the technician, not started yet',
+  ACCEPTED: 'Started by the technician',
   TECH_REVIEW: 'Being checked by the technician',
   SCOPE_CONFIRMED: 'Work to do confirmed',
   SCHEDULED: 'Scheduled',
