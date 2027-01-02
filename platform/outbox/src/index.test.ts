@@ -61,6 +61,7 @@ describe('the entry points', () => {
       'recordJobFailure',
       'redeliveryAnchor',
       'redeliveryDeadline',
+      'renewOpenJobFailure',
       'requestEventRedelivery',
       'resolveJobFailure',
       'resolveQuietJobFailure', // G-PROD-006-5

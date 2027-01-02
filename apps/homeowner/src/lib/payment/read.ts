@@ -233,6 +233,8 @@ export interface PaymentView {
   readonly difference: ChargeDifferenceView | null;
   /** The card is held, and something said that this hold was charged: two people at Fixora check it. */
   readonly chargeInDoubt: boolean;
+  /** The card provider keeps the hold no longer, and nothing was charged (`hold_ended`; G-COM-006-1). */
+  readonly holdEnded: boolean;
   /** What the person's bank gave back of a recorded charge; `null` for every other payment. */
   readonly bankReturn: BankReturnView | null;
   /** Whether any provider request of the payment still waits for its answer (WAITING). */
@@ -358,6 +360,9 @@ export function parsePayment(raw: unknown, paymentId: string, workOrderId: strin
   // absent: an API older than this page, which says nothing about it
   const chargeInDoubt = own(raw, 'charge_in_doubt') ?? false;
   if (typeof chargeInDoubt !== 'boolean') return bad;
+  // sent only when the hold ended
+  const holdEnded = own(raw, 'hold_ended') ?? false;
+  if (typeof holdEnded !== 'boolean') return bad;
   // absent: an API older than this page, which says nothing of it
   const rawReturn = own(raw, 'dispute_return') ?? null;
   let bankReturn: BankReturnView | null = null;
@@ -392,6 +397,7 @@ export function parsePayment(raw: unknown, paymentId: string, workOrderId: strin
       unfinishedCharge,
       difference,
       chargeInDoubt,
+      holdEnded,
       bankReturn,
       waiting,
     }),

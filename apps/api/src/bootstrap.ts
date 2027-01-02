@@ -150,6 +150,7 @@ import {
   engagementUnsubscribeSection,
 } from './composition/engagement-unsubscribe.js';
 import { composePayments, paymentsSection } from './composition/payments.js';
+import { createBrowserSignInReports } from './composition/browser-sign-in-reports.js';
 import { watchRefusedReports } from './composition/refused-reports.js';
 import { watchProviderReads } from './composition/provider-read-alert.js';
 import {
@@ -863,6 +864,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             catalog: flagCatalog,
             staffGrants: customerIdentity.application.staffGrants,
           }),
+          // G-PROD-006-4: what the apps report about failed browser sign-ins, at a bounded cost
+          browserSignIn: { take: createBrowserSignInReports({ database, logger, telemetry }) },
           // FIX-MGMT-008 Part 2 (ADR-0024): the business settings and the public support contact
           businessSettings: composeBusinessSettingRoutes({
             database,
