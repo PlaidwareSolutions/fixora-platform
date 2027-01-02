@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { type TestDevice, testDevice, testIds } from './device.test-support';
 import { createFindingIntentStore } from './finding-intents';
+import { keptSend } from './kept-sends';
 import { earlierTry, recordAsNew, shownAfterSave, toldEarlierTries } from './offline-findings';
 import { OFFLINE_QUEUE_STORAGE_KEY, createOfflineQueue } from './offline-queue';
 import { createAppReplayGate } from './pwa/replay-gate';
@@ -276,9 +277,11 @@ describe('an earlier try of the same words, asked about by every Save in both pl
       storage.state.refusesWrites = true;
     };
     expect(one.queue.enqueue(finding()).kind).toBe('unreadable');
-    expect(asked(one)).toEqual({ kind: 'unknown' });
-    storage.state.unreadable = false;
+    // this page knows of it and shows it, whatever the device says now; another page cannot say
+    expect(asked(one)).toMatchObject({ kind: 'waiting' });
     storage.state.refusesWrites = false;
+    expect(asked(page(storage))).toEqual({ kind: 'unknown' });
+    storage.state.unreadable = false;
     expect(asked(one)).toMatchObject({ kind: 'waiting' });
     const other = page(storage.tab());
     other.during.send = () => ({ ok: true, status: 201, data: {} }) as never;
@@ -367,6 +370,29 @@ describe('"Forget it" that the device did not confirm', () => {
     expect(one.sent).toEqual([key]);
     expect(one.queue.standing(A, key)).toBe('suspended');
     expect(one.replayer.lastTry(key)).toEqual({ kind: 'unconfirmed' });
+  });
+
+  it('pressed on another screen while a send online is under way: no further try goes out, and that it is kept is said', () => {
+    const storage = testDevice();
+    const one = page(storage);
+    const begun = one.online.begin(REQUEST, A, WORK_ORDER, 'record', finding().payload);
+    if (begun.kind !== 'intent') throw new Error('expected an intent');
+    const key = begun.intent.idempotencyKey;
+    const told: string[] = [];
+    const tap = () =>
+      keptSend(
+        () => one.online.standing(A, key),
+        (why) => told.push(why),
+      );
+    const first = tap();
+    expect(first.still()).toBe(true);
+    storage.state.refusesRemovals = true;
+    expect(one.online.forget(REQUEST, key, A)).toBe(false);
+    expect(first.still()).toBe(false);
+    first.gone(true);
+    expect(told).toEqual(['kept']);
+    // a tap after that is the person's newer wish
+    expect(tap().still()).toBe(true);
   });
 
   it('a page opened afterwards does not know of it, and its round sends the finding (the plan, 10.6)', async () => {

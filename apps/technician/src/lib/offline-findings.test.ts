@@ -145,10 +145,7 @@ describe('after a Save offline', () => {
   const queued = (sure: boolean) => ({ kind: 'queued' as const, operation, sure });
 
   it('the form is emptied only for words that are known to be kept', () => {
-    const empties = (
-      sure: boolean,
-      stands: Standing,
-    ) => {
+    const empties = (sure: boolean, stands: Standing) => {
       const shown = shownAfterSave(queued(sure), () => stands);
       return shown.kind === 'waiting' && shown.empties;
     };

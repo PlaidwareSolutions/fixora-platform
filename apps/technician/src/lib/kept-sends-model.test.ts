@@ -131,6 +131,8 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
   const forgotten = new Set<string>();
   /** The person asked, whatever the page could say of it. */
   const askedToForget = new Set<string>();
+  /** The pages where "Forget it" was confirmed, by key. */
+  const forgottenOn = new Map<string, Set<number>>();
   const answered = new Set<string>();
   /** What the person had saved when they signed out: it ends there. */
   const signedOut = new Set<string>();
@@ -175,6 +177,7 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
                 record(op.operation_id, op.payload.description);
                 answered.add(op.operation_id);
                 other.queue.remove(op.operation_id, A);
+                if (other.draft === op.payload.description) other.draft = undefined;
               }
               // and the person checked what had been sent online
               const other = pages[mine === 0 ? 1 : 0];
@@ -184,6 +187,7 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
                 record(intent.idempotencyKey, text);
                 answered.add(intent.idempotencyKey);
                 other.sent.resolve(REQUEST, intent.idempotencyKey, A);
+                if (other.draft === text) other.draft = undefined;
               }
             } else signOut();
           } finally {
@@ -243,16 +247,17 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
     const its = recorded.get(text) ?? new Set<string>();
     recorded.set(text, its.add(key));
     const undecided = [...its].filter((each) => !askedToForget.has(each) && !decided.has(each));
-    if (undecided.length > 1) say('two records of one finding, and the person did not decide that');
+    // the person forgot it in both tabs and has the words back in both forms: one finding for each
+    const forms = Math.max(
+      1,
+      ...[...forgottenOn].map(([each, tabs]) => (words.get(each) === text ? tabs.size : 0)),
+    );
+    if (undecided.length > forms)
+      say('two records of one finding, and the person did not decide that');
   };
-  const request = (
-    key: string,
-    text: string,
-    from: Page,
-    byTap: boolean,
-    online = false,
-  ): void => {
-    if (words.get(key) !== text) say('a request with other words than were saved');
+  const request = (key: string, text: string, from: Page, byTap: boolean, online = false): void => {
+    // one that the other page sends while it is still being kept has no words here yet
+    if ((words.get(key) ?? text) !== text) say('a request with other words than were saved');
     if (forgotten.has(key)) say('a request after a confirmed Forget');
     if (toldNotKept.has(key) && !byTap && !tapped.has(key))
       say('sent by the app although the person was told that it was not kept');
@@ -348,12 +353,14 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
     truth.has(SENT + key) ||
     (inEarlierList(key) && !truth.has(MARK + key) && !truth.has(ENDED + key));
 
+  /** Asked anew each time: a sign-out may come at any call of the storage. */
+  const closed = (page: Page): boolean => !page.open;
   /** One send online, as `run` of the screen does it: its standing is asked before every try. */
   const sendOnline = (page: Page, intent: FindingIntent): void => {
     const key = intent.idempotencyKey;
     const text = (intent.body as FindingBody).description;
     for (let tries = 0; tries < 2; tries += 1) {
-      if (!page.open || !maySend(page.sent.standing(A, key)) || !page.open) return;
+      if (closed(page) || !maySend(page.sent.standing(A, key)) || closed(page)) return;
       request(key, text, page, true, true);
       const answer = answers.shift() ?? 'none';
       if (answer !== 'expired') record(key, text);
@@ -377,7 +384,7 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
     const firstId = nextId;
     const stores = { sent: page.sent, queue: page.queue };
     const routed = routeSave({ online, earlier: earlierTry(stores, REQUEST, A, text) });
-    if (!page.open) return;
+    if (closed(page)) return;
     if (routed.kind !== 'queue') {
       page.draft = text;
       if (routed.kind === 'ask') {
@@ -385,13 +392,7 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
         toldEarlierTries(stores, REQUEST, A);
       }
       if (routed.kind !== 'send') return;
-      const begun = page.sent.begin(
-        REQUEST,
-        A,
-        WORK_ORDER,
-        'record',
-        operation('', text).payload,
-      );
+      const begun = page.sent.begin(REQUEST, A, WORK_ORDER, 'record', operation('', text).payload);
       named(firstId, text);
       if (begun.kind === 'intent') sendOnline(page, begun.intent);
       return;
@@ -409,17 +410,16 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
     const shown = shownAfterSave(made, (op) => page.queue.standing(A, op.operation_id));
     if (shown.kind === 'waiting' && shown.empties) {
       const key = shown.operation.operation_id;
-      const somewhere =
-        holds(key) || page.queue.standing(A, key) === 'memory' || answered.has(key);
+      const somewhere = holds(key) || page.queue.standing(A, key) === 'memory' || answered.has(key);
       // signed out, or ended by the other page, in this very moment
-      const ended = !page.open || askedToForget.has(key);
+      const ended = closed(page) || askedToForget.has(key);
       if (words.get(key) !== text) say('the form was emptied for other words');
       if (!somewhere && !ended) say('the words left the form, and nothing holds them');
       page.draft = undefined;
     } else page.draft = text;
     if (made.kind === 'queued' && shown.kind === 'waiting') {
       const key = made.operation.operation_id;
-      if (!page.open) return;
+      if (closed(page)) return;
       toldKept.add(key);
       if (page.queue.standing(A, key) === 'memory') onPageOnly.set(key, page);
       if (made.sure && truth.has(ENTRY + key) && !truth.has(READY + key))
@@ -461,6 +461,7 @@ async function play(plan: Plan): Promise<{ broken: string[]; calls: number }> {
     if (earlierKeys.has(key) && !truth.has(MARK + key) && !truth.has(ENDED + key))
       say('said to be forgotten, and the earlier build can bring it back');
     forgotten.add(key);
+    forgottenOn.set(key, (forgottenOn.get(key) ?? new Set<number>()).add(n));
     // the words go back into an empty form
     page.draft ??= words.get(key);
   }

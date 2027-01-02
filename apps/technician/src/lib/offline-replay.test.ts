@@ -620,7 +620,9 @@ describe('a tap on a finding that the round under way left out', () => {
     // the first one was never confirmed
     const ready = device
       .keys()
-      .find((name) => name.startsWith('fixora-technician-ready.') && name.endsWith(first.operation_id));
+      .find(
+        (name) => name.startsWith('fixora-technician-ready.') && name.endsWith(first.operation_id),
+      );
     device.removeItem(ready ?? '');
     const queue = createOfflineQueue(device, { now: () => T0 });
     const saved = ok({ work_order: { id: WORK_ORDER } });

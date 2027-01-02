@@ -929,11 +929,7 @@ export function SyncCenterScreen() {
         reporter.report({ kind: 'funnel', name: 'sync_unconfirmed_forgotten', route: ROUTE });
       // `gone`: another tab had already got its answer; either way this device keeps it no more
       setTold(
-        now === 'kept'
-          ? 'not_forgotten'
-          : now === 'unchecked'
-            ? 'forget_unchecked'
-            : 'forgotten',
+        now === 'kept' ? 'not_forgotten' : now === 'unchecked' ? 'forget_unchecked' : 'forgotten',
       );
       setActed((n) => n + 1);
       refresh();

@@ -74,13 +74,7 @@ export interface SendFacts {
  * - `gone`: answered or forgotten, here or in another tab.
  */
 export type Standing =
-  | 'stored'
-  | 'provisional'
-  | 'memory'
-  | 'unsure'
-  | 'suspended'
-  | 'missing'
-  | 'gone';
+  'stored' | 'provisional' | 'memory' | 'unsure' | 'suspended' | 'missing' | 'gone';
 
 /** Whether the app may send it by itself. */
 export const mayGoByItself = (standing: Standing): boolean =>
@@ -814,16 +808,21 @@ export function storeOfEntry(name: string): string | undefined {
  */
 export function keptSend(
   standing: () => Standing,
-  stopped: (why: 'elsewhere' | 'missing' | 'unchecked' | 'unconfirmed') => void,
+  stopped: (why: 'elsewhere' | 'missing' | 'kept' | 'unchecked' | 'unconfirmed') => void,
 ): { readonly still: () => boolean; readonly gone: (tried: boolean) => void } {
-  let last: Standing = 'stored';
+  let last: Standing | undefined;
   return {
     still: () => {
+      const before = last;
       last = standing();
+      // a wish to forget it that came after the tap (from another screen of the page) stops the next try;
+      // one from before the tap does not, because the person wants it sent now
+      if (last === 'suspended' && before !== undefined && before !== 'suspended') return false;
       return maySend(last);
     },
     gone: (tried) => {
-      if (last === 'missing') stopped('missing');
+      if (last === 'missing' || last === 'suspended')
+        stopped(last === 'missing' ? 'missing' : 'kept');
       else stopped(last !== 'unsure' ? 'elsewhere' : tried ? 'unconfirmed' : 'unchecked');
     },
   };

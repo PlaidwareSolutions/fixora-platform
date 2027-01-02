@@ -26,10 +26,7 @@ export interface WordsDraft {
 
 /** The two places a finding of this device waits in: sent online, and queued while offline. */
 export interface FindingStores {
-  readonly sent: Pick<
-    FindingIntentStore,
-    'held' | 'unaccounted' | 'toldMissing' | 'leaveBehind'
-  >;
+  readonly sent: Pick<FindingIntentStore, 'held' | 'unaccounted' | 'toldMissing' | 'leaveBehind'>;
   readonly queue: Pick<OfflineQueue, 'held' | 'unaccounted' | 'toldMissing' | 'leaveBehind'>;
 }
 
@@ -84,7 +81,8 @@ export function earlierTry(
   if (queued.kind === 'held') return { kind: 'waiting', operation: queued.send };
   if (sent.kind === 'unreadable' || queued.kind === 'unreadable') return { kind: 'unknown' };
   const left = notHere(stores, subjectId, ownerId);
-  if (left.some((each) => sameWords(each.words, words))) return { kind: 'not_here', sameWords: true };
+  if (left.some((each) => sameWords(each.words, words)))
+    return { kind: 'not_here', sameWords: true };
   return left.some((each) => each.untold)
     ? { kind: 'not_here', sameWords: false }
     : { kind: 'none' };

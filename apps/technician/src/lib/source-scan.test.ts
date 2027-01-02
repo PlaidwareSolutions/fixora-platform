@@ -1464,11 +1464,15 @@ describe('FIX-TECH-016 offline queue source scans', () => {
     const asks = save.indexOf('earlierTry(stores, requestId, owner, draft.text)');
     expect(asks).toBeGreaterThan(-1);
     expect(asks).toBeLessThan(save.indexOf('offline.queue.enqueue('));
-    expect(asks).toBeLessThan(save.indexOf("store.begin(requestId, owner, view.workOrderId, 'record'"));
+    expect(asks).toBeLessThan(
+      save.indexOf("store.begin(requestId, owner, view.workOrderId, 'record'"),
+    );
     expect(screen.match(/'record', body\)/g)).toHaveLength(1);
     // only the person's own button decides that the same words are another finding
     expect(screen.match(/\brecordAsNew\(/g)).toHaveLength(1);
-    expect(screen).toMatch(/saveAsNew: \(\) => \{[^}]*recordAsNew\(stores, requestId, owner, draft\.text\);/);
+    expect(screen).toMatch(
+      /saveAsNew: \(\) => \{[^}]*recordAsNew\(stores, requestId, owner, draft\.text\);/,
+    );
     // accepting refuses offline before anything is stored or sent
     const accept = /accept: \(\) => \{[\s\S]*?\n {4}\},/.exec(screen)?.[0] ?? '';
     const refusal = "if (routeAccept(isOnline()) === 'refuse_offline')";

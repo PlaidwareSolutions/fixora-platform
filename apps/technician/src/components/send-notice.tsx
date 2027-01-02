@@ -37,8 +37,7 @@ const TEXT: Record<SendNoticeKind, string> = {
     'An earlier try to keep this is not on this device now. It may never have been kept, or another tab may have sent or forgotten it. Check what this page shows, then do it again if it is missing.',
   earlier_try:
     'You tried to save these words on this job before, and that try is not on this device now. Fixora may already have recorded it, so nothing new was sent or kept. Your words are still on this page. Look at your findings first. If it is not there, use "Record it as a new finding".',
-  full:
-    'This device has no room to keep this finding, so nothing was sent or kept. Your words are still on this page. Free some space on this device, then save again.',
+  full: 'This device has no room to keep this finding, so nothing was sent or kept. Your words are still on this page. Free some space on this device, then save again.',
   unchecked:
     'This device cannot read what it keeps right now, so nothing was sent or removed just now. Anything already kept stays kept. Try again in a moment. If this goes on, close the app and open it again.',
   unproven:
