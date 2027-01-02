@@ -5,29 +5,24 @@
 import { createRequire, registerHooks } from 'node:module';
 import { Worker } from 'node:worker_threads';
 
-import type * as Uncaught from '../uncaught.js';
-
 // A case that does not end is a failed test, never a process that stays. The runner may be gone by then
 // and this thread may be busy for ever, so another thread ends the process.
 new Worker(`setTimeout(() => process.kill(process.pid, 'SIGKILL'), 20_000)`, {
   eval: true,
 }).unref();
 
-// the sources name each other as they are after the build
+// Node runs the sources themselves, and they name each other as they are after the build
 registerHooks({
   resolve: (name, context, next) =>
     next(
-      name.startsWith('./') && context.parentURL?.endsWith('.ts') === true
+      /^\.{1,2}\//.test(name) && context.parentURL?.endsWith('.ts') === true
         ? name.replace(/\.js$/, '.ts')
         : name,
       context,
     ),
 });
 
-// Node runs the source itself, so the file's real name; the compiler knows it as `uncaught.js`
-const { installUncaughtHandler } = (await import(
-  new URL('../uncaught.ts', import.meta.url).href
-)) as typeof Uncaught;
+const { installUncaughtHandler } = await import('../uncaught.js');
 
 // the driver of the database package: its error calls itself "error", and only its class has a name
 const { DatabaseError } = createRequire(new URL('../../../database/package.json', import.meta.url))(
