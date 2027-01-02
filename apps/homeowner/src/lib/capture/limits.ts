@@ -9,7 +9,7 @@ import type { CaptureRequirementsResponse } from '@fixora/api-client';
  */
 export type MediaLimits = NonNullable<CaptureRequirementsResponse['media_limits']>;
 
-export type Refusal = 'empty' | 'type' | 'size' | 'count' | 'details';
+export type Refusal = 'empty' | 'type' | 'size' | 'count' | 'details' | 'failed';
 
 export type Validation =
   | { readonly ok: true; readonly contentType: string }

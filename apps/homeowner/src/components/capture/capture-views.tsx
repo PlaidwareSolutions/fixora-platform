@@ -195,6 +195,7 @@ const REFUSAL_TEXT: Readonly<Record<Refusal, string>> = {
   type: 'That kind of file is not accepted.',
   size: 'That file is too large to add here.',
   count: 'No more files can be added here.',
+  failed: 'Something went wrong with this file, so it was not added. Choose it again.',
   details:
     'We could not take the place, time and phone details out of this photo, so it was not added. Choose another photo, or save this one as a JPEG and add it again.',
 };

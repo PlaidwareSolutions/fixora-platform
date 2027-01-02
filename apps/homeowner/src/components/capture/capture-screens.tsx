@@ -665,7 +665,9 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
           await addBlob(blob, chosenIn);
         } catch {
           // one file that fails never stops the files and the send after it
-          if (alive()) setNotes((previous) => [...previous, refusalText('details')]);
+          if (alive() && round.current === chosenIn) {
+            setNotes((previous) => [...previous, refusalText('failed')]);
+          }
         }
         if (alive()) setPreparing((n) => n - 1);
       });
