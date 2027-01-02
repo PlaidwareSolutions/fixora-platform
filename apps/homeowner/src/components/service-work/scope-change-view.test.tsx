@@ -323,6 +323,9 @@ describe('FIX-HO-022 (gap G-P2a-2): the prices of the change', () => {
       /change-proposed-text.*change-proposed-price-labor">\$150\.00.*change-proposed-price-materials">\$35\.50.*change-proposed-price-total">\$185\.50/,
     );
     expect(html).toContain(CHANGE_PRICE_WORDS.higher('$60.50'));
+    // nobody agreed to the proposed total yet: only the approved one is called confirmed
+    expect(html.match(/Total confirmed by your technician/g)).toHaveLength(1);
+    expect(html).toMatch(/change-proposed-price".*Total the change proposes<\/dt>/);
     expect(html).toContain('data-testid="change-price-change" data-direction="higher"');
     expect(html.match(/data-testid="change-price-change"/g)).toHaveLength(1);
     // the answer wording beside it is still marked not for release, and nothing is promised

@@ -45732,6 +45732,9 @@ components:
           description: 'G-COM-005-16: earlier payments of the work order that had ended and were found charged, oldest first. Read each with getPayment: all of it is owed back, and `payment`, unless it was charged already, is not charged before that was given back.'
           type: array
           items: { type: string, format: uuid }
+        payment_available:
+          description: 'False where Fixora has no payment provider: every command that needs one is refused with COMMERCE_PROVIDER_NOT_CONFIGURED, so a page asks for no card. It says nothing about this payment. An older server leaves it out.'
+          type: boolean
         payment:
           type: [object, 'null']
           required:

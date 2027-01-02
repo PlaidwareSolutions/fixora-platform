@@ -3712,6 +3712,7 @@ export type StaffPayoutResponse = {
 export type PaymentStatusResponse = {
   readonly work_order_id: string;
   readonly charged_beside: readonly string[];
+  readonly payment_available?: boolean;
   readonly payment: {
     readonly id: string;
     readonly state: "CREATED" | "AUTHORIZATION_PENDING" | "AUTHORIZED" | "AUTH_FAILED" | "CAPTURE_PENDING" | "CAPTURED" | "PARTIALLY_REFUNDED" | "REFUNDED" | "DISPUTED";

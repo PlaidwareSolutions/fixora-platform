@@ -74,7 +74,7 @@ test("AC: the administrator starts the setup with a recent sign-in only, lands o
   await openPayouts(page, await renewPrincipal(company.admin, { authenticatedMinutesAgo: 16 }));
   await button(page, 'Start payment setup').click();
   await expect(page.getByTestId('payment-setup-note')).toContainText('Sign in again');
-  const again = page.getByRole('region', { name: 'Your session has ended' });
+  const again = page.getByRole('region', { name: 'Confirm it is you' });
   await again
     .getByLabel('Test sign-in token (development only)')
     .fill((await renewPrincipal(company.admin)).token);

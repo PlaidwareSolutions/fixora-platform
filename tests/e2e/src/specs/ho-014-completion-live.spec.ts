@@ -427,7 +427,7 @@ test.describe.serial('FIX-HO-014 Part 1: the completion page on the real server'
     await expect(page.getByTestId('completion-action-notice')).toHaveCount(0);
     await checkAccessibility();
     const renewed = await renewPrincipal(v.owner);
-    const panel = page.getByRole('region', { name: 'Your session has ended' });
+    const panel = page.getByRole('region', { name: 'Confirm it is you' });
     await panel.getByLabel('Test sign-in token (development only)').fill(renewed.token);
     await panel.getByRole('button', { name: 'Sign in' }).click();
     await expect(panel).toHaveCount(0);

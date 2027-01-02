@@ -39,6 +39,12 @@ export function AccessGate({ children }: { readonly children: ReactNode }) {
   );
 }
 
+/** A change asked for a recent sign-in: the person is still signed in; the app's notice says the rest. */
+const CONFIRM_ONLY = Object.freeze({
+  title: 'Confirm it is you',
+  body: 'You are still signed in.',
+});
+
 /** The rendering of one gate outcome; the shell (and `children`) only for the shell outcome. */
 export function GateView({
   outcome,
@@ -78,7 +84,7 @@ export function GateView({
             state={outcome.state}
             reference={outcome.reference}
             onRetry={outcome.retry === undefined ? undefined : onRetry}
-            override={profile.copy?.[outcome.state]}
+            override={outcome.confirmOnly === true ? CONFIRM_ONLY : profile.copy?.[outcome.state]}
           />
           {outcome.state === 'second_factor_required' ? (
             // FIX-SEC-004 Part 3: enrol or enter the code; then the server is asked again

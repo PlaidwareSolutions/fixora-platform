@@ -388,7 +388,7 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
               // sign-in form in place; the draft store keeps what was picked, and the same step is
               // confirmed again after
               notices.raise('recent_sign_in_required');
-              session.markExpired();
+              session.markExpired('recent_sign_in');
             }
           },
         };
@@ -485,7 +485,7 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
                   // nothing else about the case changes
                   if (refusal.effect === 'step_up') {
                     notices.raise('recent_sign_in_required');
-                    session.markExpired();
+                    session.markExpired('recent_sign_in');
                   }
                 }}
               />

@@ -1177,6 +1177,10 @@
         },
         {
           "file": "apps/homeowner/src/components/payment/payment-ask.tsx",
+          "text": "<Placeholder status=\"not-for-release\" testId=\"payment-ask-not-for-release\" />"
+        },
+        {
+          "file": "apps/homeowner/src/components/payment/payment-ask.tsx",
           "text": "{NOT_THE_PAYER} <Placeholder status=\"not-for-release\" testId=\"payment-not-yours-draft\" />"
         },
         {

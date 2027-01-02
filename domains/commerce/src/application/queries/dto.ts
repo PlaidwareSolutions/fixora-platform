@@ -490,6 +490,11 @@ export interface PaymentStatusDto {
    * whole, and until then the job's own payment is not charged. Oldest first.
    */
   readonly charged_beside: readonly string[];
+  /**
+   * False where this deployment composes no payment provider: every command that needs one is refused
+   * (`COMMERCE_PROVIDER_NOT_CONFIGURED`), so a page asks for no card. It says nothing about this payment.
+   */
+  readonly payment_available: boolean;
 }
 
 /** The facts a payment view is built from, read in one transaction. */

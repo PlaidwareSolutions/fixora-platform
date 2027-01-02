@@ -410,6 +410,7 @@ test('G-OPSW-007-8: an old session signs in again on the same screen, and the sa
   await expect(page).toHaveURL(/\/team$/);
   const signInAgain = page.locator('[data-state="session_expired"]');
   await expect(signInAgain).toBeVisible();
+  await expect(signInAgain).toContainText('You are still signed in.');
   expect(world.members[1]?.role_keys).toEqual(['technician']);
   await checkAccessibility();
   const refused = world.changes.length;
