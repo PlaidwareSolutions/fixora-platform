@@ -1,3 +1,5 @@
+import { crc32 } from 'node:zlib';
+
 import type { Page, Route } from '@playwright/test';
 
 import {
@@ -9,6 +11,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import { PLANTED, phonePhoto } from '../harness/phone-photo.js';
 import {
   pageErrors,
   pastTheWait,
@@ -207,7 +210,7 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<{ puts: number; post
   return counts;
 }
 
-const photo = { name: 'after.jpg', mimeType: 'image/jpeg', buffer: Buffer.alloc(4096, 0xff) };
+const photo = phonePhoto();
 
 async function openAndPick(page: Page): Promise<void> {
   await page.goto(`/jobs/${REQUEST}/evidence`);
@@ -483,6 +486,161 @@ test.describe('Evidence (mocked states)', () => {
     await page.getByTestId('evidence-refresh').click();
     await expect(page.getByTestId('evidence-closed')).toBeVisible();
     await expect(page.locator('input[type="file"]')).toHaveCount(0);
+  });
+
+  /** A picture that must be drawn again (a PNG with details of its own), held until `release`. */
+  async function slowPhoto(
+    page: Page,
+  ): Promise<{ file: ReturnType<typeof phonePhoto>; release: () => Promise<void> }> {
+    const plain = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 24;
+      canvas.height = 16;
+      canvas.getContext('2d')?.fillRect(0, 0, 12, 16);
+      const open = window.createImageBitmap.bind(window);
+      const held = new Promise<void>((resolve) => {
+        Object.assign(window, { releasePhoto: resolve });
+      });
+      window.createImageBitmap = (async (...given: [Blob]) => {
+        await held;
+        return open(...given);
+      }) as typeof window.createImageBitmap;
+      return canvas.toDataURL('image/png').split(',')[1] ?? '';
+    });
+    const png = Buffer.from(plain, 'base64');
+    const details = Buffer.from(`${PLANTED} PLACE`);
+    const named = Buffer.concat([Buffer.from('eXIf'), details]);
+    const size = Buffer.alloc(4);
+    size.writeUInt32BE(details.length);
+    const check = Buffer.alloc(4);
+    check.writeUInt32BE(crc32(named));
+    return {
+      file: {
+        name: 'slow.png',
+        mimeType: 'image/png',
+        // after the header: 8 bytes of signature and a part of 25
+        buffer: Buffer.concat([png.subarray(0, 33), size, named, check, png.subarray(33)]),
+      },
+      release: () =>
+        page.evaluate(() => {
+          (window as unknown as { releasePhoto: () => void }).releasePhoto();
+        }),
+    };
+  }
+
+  test('a photo is sent without what the phone wrote beside it, and the size told to Fixora is the size that is sent', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const sent: Buffer[] = [];
+    let told: unknown;
+    await mock(page, {
+      request: async (route) => {
+        told = route.request().postDataJSON();
+        await answer(route, 201, slot());
+      },
+      storage: async (route) => {
+        sent.push(route.request().postDataBuffer() ?? Buffer.alloc(0));
+        await route.fulfill({
+          status: 200,
+          headers: { 'access-control-allow-origin': TECHNICIAN_WEB_ORIGIN },
+        });
+      },
+    });
+    expect(photo.buffer.includes(PLANTED)).toBe(true);
+    await openAndPick(page);
+    await expect(page.getByTestId('evidence-picked')).toContainText('JPEG, 4 KB');
+    await page.getByTestId('evidence-send').click();
+    await expect(page.getByTestId('evidence-result')).toContainText('Fixora confirmed');
+    expect(told).toEqual({ evidence_kind: 'AFTER', content_type: 'image/jpeg', size_bytes: 4096 });
+    expect(sent).toHaveLength(1);
+    const bytes = Buffer.concat(sent);
+    expect(bytes.length).toBe(4096);
+    expect(bytes.includes(PLANTED)).toBe(false);
+    // and it is still the picture
+    const size = await page.evaluate(async (base64) => {
+      const image = new Image();
+      image.src = `data:image/jpeg;base64,${base64}`;
+      await image.decode();
+      return [image.naturalWidth, image.naturalHeight];
+    }, bytes.toString('base64'));
+    expect(size).toEqual([16, 12]);
+  });
+
+  test('a photo whose details cannot be taken out is not added, and the next one is', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const counts = await mock(page);
+    await openAndPick(page);
+    await expect(page.getByTestId('evidence-picked')).toBeVisible();
+    await page
+      .getByTestId('evidence-file')
+      .setInputFiles({ ...photo, buffer: Buffer.from('not a picture') });
+    const result = page.getByTestId('evidence-result');
+    await expect(result).toContainText('This photo cannot be used');
+    await expect(result).toContainText('so it was not added');
+    await expect(result).toBeFocused();
+    // the photo before it is not sent in its place
+    await expect(page.getByTestId('evidence-picked')).toHaveCount(0);
+    await expect(page.getByTestId('evidence-kind-AFTER')).toBeChecked();
+    expect(counts).toEqual({ puts: 0, posts: [] });
+    await checkAccessibility();
+    await page.getByTestId('evidence-file').setInputFiles(photo);
+    await expect(page.getByTestId('evidence-picked')).toBeVisible();
+    await expect(result).toHaveCount(0);
+  });
+
+  test('while a photo is made ready the page says so; the photo chosen last is the one that stays', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page);
+    await page.goto(`/jobs/${REQUEST}/evidence`);
+    await expect(page.getByTestId('evidence-form')).toBeVisible();
+    const slow = await slowPhoto(page);
+    await page.getByTestId('evidence-file').setInputFiles(slow.file);
+    await expect(page.getByTestId('evidence-preparing')).toContainText('Getting the photo ready');
+    await expect(page.getByTestId('evidence-live')).toContainText('Getting the photo ready');
+    await expect(page.getByTestId('evidence-send')).toHaveCount(0);
+    await page.getByTestId('evidence-file').setInputFiles(photo);
+    await expect(page.getByTestId('evidence-picked')).toContainText('JPEG, 4 KB');
+    await expect(page.getByTestId('evidence-preparing')).toHaveCount(0);
+    await slow.release();
+    await page.waitForTimeout(500); // the first one would have taken its place by now
+    await expect(page.getByTestId('evidence-picked')).toContainText('JPEG, 4 KB');
+    // on its own the same photo is drawn again, as a JPEG, and taken
+    await page.getByTestId('evidence-file').setInputFiles(slow.file);
+    await expect(page.getByTestId('evidence-picked')).toContainText('JPEG');
+    await expect(page.getByTestId('evidence-picked')).not.toContainText('4 KB');
+  });
+
+  test('a photo still being made ready when the job gets another work order is not added', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let current = WORK_ORDER;
+    const counts = await mock(page, { current: () => current });
+    await page.goto(`/jobs/${REQUEST}/evidence`);
+    await expect(page.getByTestId('evidence-form')).toBeVisible();
+    const slow = await slowPhoto(page);
+    await page.getByTestId('evidence-file').setInputFiles(slow.file);
+    await expect(page.getByTestId('evidence-preparing')).toBeVisible();
+    current = WORK_ORDER_2;
+    await page.getByTestId('evidence-refresh').click();
+    await expect(page.getByTestId('evidence-result')).toContainText(
+      'This job now has another work order',
+    );
+    await slow.release();
+    await expect(page.getByTestId('evidence-preparing')).toHaveCount(0);
+    await page.waitForTimeout(300);
+    await expect(page.getByTestId('evidence-picked')).toHaveCount(0);
+    expect(counts.posts).toEqual([]);
   });
 
   test('the camera gives no photo: an explanation, the file choice still offered, nothing else changed', async ({

@@ -8,6 +8,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import { phonePhoto } from '../harness/phone-photo.js';
 
 /**
  * FIX-TECH-019 Part 2 (plan `docs/implementation/FIX-TECH-019-part2-plan.md` section 3): workflow
@@ -193,7 +194,7 @@ function expectOnly(report: Report | undefined, route: string, code: string): vo
   expect(JSON.stringify(report)).not.toContain(WORK_ORDER);
 }
 
-const photo = { name: 'after.jpg', mimeType: 'image/jpeg', buffer: Buffer.alloc(4096, 0xff) };
+const photo = phonePhoto();
 
 test.describe('FIX-TECH-019 Part 2: workflow abandonment (mocked states)', () => {
   test('evidence: leaving with nothing chosen reports nothing', async ({ page, signInAs }) => {
