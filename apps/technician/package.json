@@ -19,6 +19,7 @@
     "@fixora/design-system": "workspace:*",
     "@fixora/money": "workspace:*",
     "@fixora/platform-config": "workspace:*",
+    "@fixora/platform-observability": "workspace:*",
     "@fixora/shared-types": "workspace:*",
     "next": "catalog:",
     "react": "catalog:",

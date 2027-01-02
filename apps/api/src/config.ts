@@ -1,6 +1,8 @@
 import { type MediaLimits, mediaLimitsFromValues } from '@fixora/domain-diagnosis-ai/application';
 import {
   type AppEnvironment,
+  type ConfigCode,
+  ConfigError,
   type SectionValues,
   defineSection,
   field,
@@ -8,7 +10,7 @@ import {
 import { MAX_LEASE_MS } from '@fixora/platform-idempotency';
 import { LOG_LEVELS, type LogLevel } from '@fixora/platform-observability';
 
-import { type CorsPolicy, parseCorsOrigins } from './http/cors.js';
+import { CORS_OWNER, type CorsPolicy, parseCorsOrigins } from './http/cors.js';
 import { EXCLUSIVE_LEASE_DEADLINES } from './http/lease.js';
 import type { StreamSettings } from './http/stream.js';
 
@@ -75,7 +77,7 @@ export const apiSection = defineSection('api', {
   API_CORS_ALLOWED_ORIGINS: field.string({
     description:
       'The browser origins that may call /api/v1 (FIX-SEC-002): the literal none, or a comma-separated list of exact origins (scheme://host[:port]); https only, except a loopback http origin when APP_ENV is development; never * or null. Required with no default',
-    owner: 'FIX-SEC-002',
+    owner: CORS_OWNER,
   }),
   ORGANIZATION_INVITATION_LIFETIME_MS: field
     .integer({
@@ -179,6 +181,28 @@ export const apiSection = defineSection('api', {
 export type ApiConfig = SectionValues<typeof apiSection.fields>;
 
 /**
+ * Refuses a setting of this section that its own field cannot judge: a rule between settings, or the
+ * inside of a value. A start that fails with it prints each finding with the setting's name and the
+ * owner its field names, as for any other configuration error. `message` says the rule, names only,
+ * and never a value.
+ */
+export function refuseSettings(
+  keys: readonly (keyof typeof apiSection.fields)[],
+  message: string,
+  code: ConfigCode = 'CONFIG_INVALID',
+): never {
+  throw new ConfigError(
+    keys.map((key) => ({
+      code,
+      section: apiSection.name,
+      key,
+      message,
+      owner: apiSection.fields[key].spec.owner,
+    })),
+  );
+}
+
+/**
  * The credential document limits as the API reads them (OD-SUP-002-01). The shape is the Supply
  * application's `EvidenceLimits`, declared here so this module reaches one domain only
  * (ARCH_ROUTE_SINGLE_APPLICATION); the composition hands it over structurally.
@@ -244,12 +268,19 @@ function streamSettingsFrom(config: ApiConfig): StreamSettings | undefined {
     config.API_SSE_MAX_LIFETIME_MS === undefined ||
     config.API_SSE_MAX_STREAMS === undefined
   ) {
-    throw new TypeError(
-      'API_SSE_HEARTBEAT_MS, API_SSE_MAX_LIFETIME_MS and API_SSE_MAX_STREAMS are set together or not at all',
+    const keys = [
+      'API_SSE_HEARTBEAT_MS',
+      'API_SSE_MAX_LIFETIME_MS',
+      'API_SSE_MAX_STREAMS',
+    ] as const;
+    refuseSettings(
+      keys.filter((key) => config[key] === undefined),
+      `is missing: ${keys.join(', ')} are set together or not at all`,
+      'CONFIG_MISSING',
     );
   }
   if (config.API_SSE_HEARTBEAT_MS >= config.API_SSE_MAX_LIFETIME_MS) {
-    throw new TypeError('API_SSE_HEARTBEAT_MS must be shorter than API_SSE_MAX_LIFETIME_MS');
+    refuseSettings(['API_SSE_HEARTBEAT_MS'], 'must be shorter than API_SSE_MAX_LIFETIME_MS');
   }
   return Object.freeze({
     heartbeatMs: config.API_SSE_HEARTBEAT_MS,
@@ -267,20 +298,25 @@ function streamSettingsFrom(config: ApiConfig): StreamSettings | undefined {
 function limitPairFrom(
   types: string | undefined,
   size: number | undefined,
-  typesKey: string,
-  sizeKey: string,
+  typesKey: keyof typeof apiSection.fields,
+  sizeKey: keyof typeof apiSection.fields,
 ): EvidenceLimitsSettings | null {
   if (types === undefined && size === undefined) return null;
   if (types === undefined || size === undefined) {
-    throw new TypeError(`${typesKey} and ${sizeKey} are set together or not at all`);
+    refuseSettings(
+      [types === undefined ? typesKey : sizeKey],
+      `is missing: ${typesKey} and ${sizeKey} are set together or not at all`,
+      'CONFIG_MISSING',
+    );
   }
   const list = types.split(',').map((type) => type.trim());
   if (
     !list.every((type) => EVIDENCE_CONTENT_TYPE.test(type)) ||
     new Set(list).size !== list.length
   ) {
-    throw new TypeError(
-      `${typesKey} must be a comma-separated list of distinct lower-case type/subtype values`,
+    refuseSettings(
+      [typesKey],
+      'must be a comma-separated list of distinct lower-case type/subtype values',
     );
   }
   return Object.freeze({ allowedContentTypes: Object.freeze(list), maxSizeBytes: size });
@@ -308,8 +344,37 @@ const workOrderEvidenceLimitsFrom = (config: ApiConfig): EvidenceLimitsSettings 
 const EVIDENCE_CONTENT_TYPE =
   /^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$/;
 
-/** The media limits: all four DIAGNOSIS_MEDIA_* keys or none; a refusal names the keys. */
+const MEDIA_KEYS = [
+  'DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES',
+  'DIAGNOSIS_MEDIA_MAX_SIZE_BYTES',
+  'DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE',
+  'DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS',
+] as const;
+
+/** The media limits: all four DIAGNOSIS_MEDIA_* keys or none; a refusal names the key. */
 function mediaLimitsFrom(config: ApiConfig): MediaLimits | null {
+  const missing = MEDIA_KEYS.filter((key) => config[key] === undefined);
+  if (missing.length > 0 && missing.length < MEDIA_KEYS.length) {
+    refuseSettings(
+      missing,
+      `is missing: ${MEDIA_KEYS.join(', ')} are set together or not at all`,
+      'CONFIG_MISSING',
+    );
+  }
+  const photo = config.DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES;
+  const general = config.DIAGNOSIS_MEDIA_MAX_SIZE_BYTES;
+  if (photo !== undefined && general === undefined) {
+    refuseSettings(
+      ['DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES'],
+      `is set alone: it stands only beside ${MEDIA_KEYS.join(', ')}`,
+    );
+  }
+  if (photo !== undefined && general !== undefined && photo > general) {
+    refuseSettings(
+      ['DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES'],
+      'must be at most DIAGNOSIS_MEDIA_MAX_SIZE_BYTES',
+    );
+  }
   try {
     return mediaLimitsFromValues({
       allowedContentTypes: config.DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES,
@@ -318,10 +383,11 @@ function mediaLimitsFrom(config: ApiConfig): MediaLimits | null {
       maxDurationSeconds: config.DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS,
       maxPhotoSizeBytes: config.DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES,
     });
-  } catch (error) {
-    throw new TypeError(
-      `DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES, DIAGNOSIS_MEDIA_MAX_SIZE_BYTES, DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE, DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS and DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES: ${error instanceof Error ? error.message : 'invalid'}`,
-      { cause: error },
+  } catch {
+    // the numbers are judged by their own fields and above, so only the list can be refused here
+    return refuseSettings(
+      ['DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES'],
+      'must be a comma-separated list of distinct lower-case type/subtype values',
     );
   }
 }
@@ -333,8 +399,9 @@ const TEST_DATA_ENVIRONMENTS: readonly AppEnvironment[] = Object.freeze(['develo
 function customerDisclosureFrom(config: ApiConfig, environment: AppEnvironment): boolean {
   if (config.TECHNICIAN_CUSTOMER_DISCLOSURE === 'off') return false;
   if (!TEST_DATA_ENVIRONMENTS.includes(environment)) {
-    throw new TypeError(
-      'TECHNICIAN_CUSTOMER_DISCLOSURE must be off in this environment until the answer of counsel is recorded (OD-W4-09)',
+    refuseSettings(
+      ['TECHNICIAN_CUSTOMER_DISCLOSURE'],
+      'must be off in this environment until the answer of counsel is recorded (OD-W4-09)',
     );
   }
   return true;
@@ -343,11 +410,11 @@ function customerDisclosureFrom(config: ApiConfig, environment: AppEnvironment):
 /**
  * The server's settings from the loaded section; the section's bounds are the one validation, beside
  * the cross-field rules and the origin list, whose `http` loopback exception depends on the runtime
- * `APP_ENV` (FIX-SEC-002, decision D8). A refusal is a `TypeError` that names the key, never a value.
+ * `APP_ENV` (FIX-SEC-002, decision D8). A refusal is a `ConfigError` that names the key, never a value.
  */
 export function apiSettingsFrom(config: ApiConfig, environment: AppEnvironment): ApiSettings {
   if (config.API_HEALTH_CHECK_TIMEOUT_MS >= config.API_REQUEST_TIMEOUT_MS) {
-    throw new TypeError('API_HEALTH_CHECK_TIMEOUT_MS must be shorter than API_REQUEST_TIMEOUT_MS');
+    refuseSettings(['API_HEALTH_CHECK_TIMEOUT_MS'], 'must be shorter than API_REQUEST_TIMEOUT_MS');
   }
   const settings: ApiSettings = {
     port: config.PORT,

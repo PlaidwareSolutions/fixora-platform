@@ -22,8 +22,10 @@ import {
 } from '@fixora/platform-outbox';
 import {
   DEFAULT_EVENT_QUEUE,
+  EVENT_JOB_STALLED,
   EVENT_REDISPATCH_EXPIRED,
   type EventQueuePublisher,
+  type FailedQueueJob,
   type QueueName,
 } from '@fixora/platform-queues';
 import type { JobRunContext, JobRunResult, ScheduledJob } from '@fixora/platform-scheduler';
@@ -39,6 +41,10 @@ import { isRecord } from '@fixora/shared-types';
  * are owed and Redis no longer holds the job (`hasJob`), the stored envelope is published again
  * through the normal path with the event id as the job id, so the consumers apply it under
  * `consumeOnce`; a job that is still in Redis (waiting, delayed, active, or retained) is left alone.
+ * One that **ended as failed** there is never delivered again. The worker that had it writes the
+ * failure record; where that did not happen within `SET_ASIDE_GRACE_MS`, the sweep writes it for each
+ * consumer or delivery still owed, under the same key, so a late writer and a second sweep change
+ * the one row.
  * An event may be routed to more than one queue (G-OPS-004-7: the two Diagnosis events go to the main
  * worker and to the AI worker). Each queue is judged alone: the AI worker's half is a
  * `RemoteDelivery`, done when its finished marker exists and owned while one of its failure records
@@ -59,6 +65,9 @@ export const EVENT_REDISPATCH_SETTINGS = Object.freeze({
   runBoundMs: 30_000,
   pageSize: 200,
 });
+
+/** How long after its end a failed job's own worker has to write the record. */
+export const SET_ASIDE_GRACE_MS = 60_000;
 
 export const EVENTS_REDISPATCHED = defineCounter({
   name: 'events.redispatch.redispatched',
@@ -103,7 +112,10 @@ export interface RedispatchSettings {
 
 export interface RedispatchJobOptions {
   readonly database: Pick<Database, 'transaction'>;
-  readonly publisher: Pick<EventQueuePublisher, 'publish' | 'hasJob' | 'isAvailable'>;
+  readonly publisher: Pick<
+    EventQueuePublisher,
+    'publish' | 'hasJob' | 'findFailedJob' | 'isAvailable'
+  >;
   readonly consumers: readonly EventConsumer[];
   /** The deliveries other deployables make from their own queues (the AI worker's). */
   readonly remoteDeliveries: readonly RemoteDelivery[];
@@ -196,8 +208,49 @@ export function createRedispatchJob(options: RedispatchJobOptions): ScheduledJob
     ...options.remoteDeliveries.filter((d) => d.eventType === event.envelope.event_type),
   ];
 
+  /** The record a failed job's own worker did not write, one for each reader still owed the event. */
+  async function recordSetAside(
+    event: WatchedEvent,
+    owed: readonly Reader[],
+    job: FailedQueueJob,
+  ): Promise<void> {
+    const { event_id, event_type, aggregate_type, aggregate_id, correlation_id } = event.envelope;
+    const code = job.stalled ? EVENT_JOB_STALLED.code : 'UNKNOWN';
+    await database.transaction(async (tx) => {
+      for (const { failureJobTypes } of owed) {
+        const [jobType] = failureJobTypes;
+        if (jobType === undefined) continue;
+        await recordJobFailure(tx, {
+          jobType,
+          jobId: event_id,
+          entityType: aggregate_type,
+          entityId: aggregate_id,
+          code,
+          attemptCount: job.attempts,
+          failedAt: job.failedAt,
+          correlationId: correlation_id,
+        });
+      }
+    });
+    logger.warn('a job that had ended without its record was recorded', {
+      event_id,
+      event_type,
+      consumers: owed.map((c) => c.name),
+      correlation_id,
+      outcome: 'set_aside',
+      error_code: code,
+    });
+  }
+
   async function run(context: JobRunContext): Promise<JobRunResult> {
-    const totals = { scanned: 0, settled: 0, redispatched: 0, expired: 0, in_flight: 0 };
+    const totals = {
+      scanned: 0,
+      settled: 0,
+      redispatched: 0,
+      expired: 0,
+      in_flight: 0,
+      set_aside: 0,
+    };
     const summary = (extra?: string) => ({
       ...totals,
       ...(extra === undefined ? {} : { stopped: extra }),
@@ -299,7 +352,18 @@ export function createRedispatchJob(options: RedispatchJobOptions): ScheduledJob
           if (stop()) return { outcome: 'interrupted', summary: summary('bound') };
           for (const queue of new Set(owed.map((c) => c.queue))) {
             if (await publisher.hasJob(event.envelope, queue)) {
-              totals.in_flight += 1;
+              const failed = await publisher.findFailedJob(event.envelope, queue);
+              if (
+                failed !== undefined &&
+                failed.failedAt.getTime() <= now.getTime() - SET_ASIDE_GRACE_MS
+              ) {
+                await recordSetAside(
+                  event,
+                  owed.filter((c) => c.queue === queue),
+                  failed,
+                );
+                totals.set_aside += 1;
+              } else totals.in_flight += 1;
               continue;
             }
             await publisher.publish(event.envelope, queue);

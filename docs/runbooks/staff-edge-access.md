@@ -85,7 +85,7 @@ Cloudflare's [path override](https://developers.cloudflare.com/cloudflare-one/ac
 
 - **Railway shows a staff host's certificate as "issuing" for more than an hour, or as failed.** Access is in front of the certificate check: see "The certificate of a staff host".
 
-- **Every staff request is `403`.** The service has no `STAFF_EDGE_ACCESS_*` keys (a deployed service without them is closed), or they are not a valid pair. The service's log carries one `staff_edge_access_misconfigured` line naming the keys, never a value.
+- **Every staff request is `403`.** The service has no `STAFF_EDGE_ACCESS_*` keys (a deployed service without them is closed), or they are not a valid pair. The service's log carries one `staff_edge_access_misconfigured` line; its `config_findings` name the keys, never a value.
 - **`503` on staff requests.** The service could not read the team's signing keys (`https://<team>.cloudflareaccess.com/cdn-cgi/access/certs`): the network or the team domain. It tries again after five seconds.
 - **`403` for a signed-in person.** The assertion is for another application (the audience tag differs) or has expired; `staff_edge_access_refused` lines count the reasons (`audience`, `issuer`, `expired`, `signature`...), never the assertion.
 - **One tag for all four hosts** (gap G-SEC-005-9): an assertion for any of them is accepted by the other three. To separate them, create one Access application per host and give each service its own tag in its manifest.

@@ -196,6 +196,96 @@ describe('the api configuration section', () => {
     ).toThrow(ConfigError);
   });
 
+  test.each<[string, string, Record<string, string>, string[]]>([
+    [
+      'one stream setting of three',
+      'FIX-API-006',
+      { API_SSE_MAX_STREAMS: '7' },
+      ['CONFIG_MISSING API_SSE_HEARTBEAT_MS', 'CONFIG_MISSING API_SSE_MAX_LIFETIME_MS'],
+    ],
+    [
+      'a heartbeat that is too long',
+      'FIX-API-006',
+      {
+        API_SSE_HEARTBEAT_MS: '60000',
+        API_SSE_MAX_LIFETIME_MS: '30000',
+        API_SSE_MAX_STREAMS: '1',
+      },
+      ['CONFIG_INVALID API_SSE_HEARTBEAT_MS'],
+    ],
+    [
+      'a readiness bound that is too long',
+      'FIX-OBS-001',
+      { API_HEALTH_CHECK_TIMEOUT_MS: '30000' },
+      ['CONFIG_INVALID API_HEALTH_CHECK_TIMEOUT_MS'],
+    ],
+    [
+      'two media settings of four',
+      'FIX-VS-002',
+      { DIAGNOSIS_MEDIA_MAX_SIZE_BYTES: '7777', DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE: '7777' },
+      [
+        'CONFIG_MISSING DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES',
+        'CONFIG_MISSING DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS',
+      ],
+    ],
+    [
+      'a photo size alone',
+      'FIX-VS-002',
+      { DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES: '7777' },
+      ['CONFIG_INVALID DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES'],
+    ],
+    [
+      'a photo size above the general one',
+      'FIX-VS-002',
+      {
+        DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES: 'image/jpeg',
+        DIAGNOSIS_MEDIA_MAX_SIZE_BYTES: '7777',
+        DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE: '1',
+        DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS: '60',
+        DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES: '30000',
+      },
+      ['CONFIG_INVALID DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES'],
+    ],
+    [
+      'a size without the types',
+      'FIX-VS-003',
+      { SUPPLY_EVIDENCE_MAX_SIZE_BYTES: '7777' },
+      ['CONFIG_MISSING SUPPLY_EVIDENCE_ALLOWED_CONTENT_TYPES'],
+    ],
+    [
+      'types without the size',
+      'FIX-SVC-002',
+      { SERVICE_EVIDENCE_ALLOWED_CONTENT_TYPES: 'image/planted' },
+      ['CONFIG_MISSING SERVICE_EVIDENCE_MAX_SIZE_BYTES'],
+    ],
+    [
+      'an origin that is none',
+      'FIX-SEC-002',
+      { API_CORS_ALLOWED_ORIGINS: 'https://planted.invalid/x' },
+      ['CONFIG_INVALID API_CORS_ALLOWED_ORIGINS'],
+    ],
+  ])(
+    '%s is a finding that names the setting and its owner, never a value',
+    (_label, owner, extra, expected) => {
+      let thrown: unknown;
+      try {
+        apiSettingsFrom(
+          loadServerConfig({ source: { ...complete, ...extra }, sections: [apiSection] }).config
+            .api,
+          'development',
+        );
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(ConfigError);
+      const { findings } = thrown as ConfigError;
+      expect(findings.map(({ code, key }) => `${code} ${key}`)).toEqual(expected);
+      expect(findings.every(({ section }) => section === 'api')).toBe(true);
+      for (const { key, owner: printed } of findings) expect(printed, key).toBe(owner);
+      expect(JSON.stringify(findings)).not.toMatch(/7777|planted|60000|30000/);
+    },
+  );
+
   test('the readiness bound must be shorter than the request deadline (FIX-OBS-001 D4)', () => {
     expect(() =>
       apiSettingsFrom(
@@ -245,12 +335,15 @@ describe('the api configuration section', () => {
       } catch (error) {
         thrown = error;
       }
-      expect(thrown, label).toBeInstanceOf(TypeError);
-      const message = (thrown as TypeError).message;
+      expect(thrown, label).toBeInstanceOf(ConfigError);
+      const message = (thrown as ConfigError).message;
       expect(message, label).toContain('API_CORS_ALLOWED_ORIGINS');
       expect(message, label).not.toContain('fixora.invalid');
       expect(message, label).not.toContain('pass');
     }
+    // the finding says which entry, so a list of many is not searched by hand
+    const wrong = () => load('https://app.fixora.invalid, https://ops.fixora.invalid/');
+    expect(wrong).toThrow(/item 2 is not an exact serialised origin/);
     // http on loopback is a development convenience only
     expect(() => load('http://localhost:3000', 'staging')).toThrow(/https/);
     expect([...load('https://localhost:3000', 'staging').origins]).toEqual([
@@ -291,13 +384,14 @@ describe('the switch of the address for the assigned technician (OD-W4-09)', () 
       try {
         return settingOf('test-data', environment);
       } catch (error) {
-        expect(error).toBeInstanceOf(TypeError);
-        expect((error as TypeError).message).toContain(KEY);
+        expect(error).toBeInstanceOf(ConfigError);
+        expect((error as ConfigError).message).toContain(KEY);
+        expect((error as ConfigError).findings[0]?.owner).toBe('FIX-TECH-004');
         return false;
       }
     });
     expect(accepted).toEqual(['development', 'staging']);
-    expect(() => settingOf('test-data', 'production')).toThrow(TypeError);
+    expect(() => settingOf('test-data', 'production')).toThrow(ConfigError);
   });
 
   test('an unknown word is refused, never read as off or on', () => {
@@ -363,8 +457,8 @@ describe('the governed media limits (OD-W2-02, FIX-VS-002 F-1)', () => {
     ],
   ])('refuses %s, naming the keys and no value', (_name, extra) => {
     const run = () => settingsOf(extra);
-    expect(run).toThrow(TypeError);
-    expect(run).toThrow(/DIAGNOSIS_MEDIA_MAX_SIZE_BYTES/);
+    expect(run).toThrow(ConfigError);
+    expect(run).toThrow(/DIAGNOSIS_MEDIA_/);
     expect(run).not.toThrow(/1000|Image/);
   });
 
@@ -425,7 +519,7 @@ describe('the governed credential document limits (OD-SUP-002-01, FIX-VS-003)', 
     ],
   ])('refuses %s, naming the keys and no value', (_name, extra) => {
     const run = () => settingsOf(extra);
-    expect(run).toThrow(TypeError);
+    expect(run).toThrow(ConfigError);
     expect(run).toThrow(/SUPPLY_EVIDENCE_/);
     expect(run).not.toThrow(/1000|Application/);
   });
@@ -482,7 +576,7 @@ describe('the governed work-order evidence limits (OD-SVC-001-01, FIX-SVC-002)',
     ],
   ])('refuses %s, naming the keys and no value', (_name, extra) => {
     const run = () => settingsOf(extra);
-    expect(run).toThrow(TypeError);
+    expect(run).toThrow(ConfigError);
     expect(run).toThrow(/SERVICE_EVIDENCE_/);
     expect(run).not.toThrow(/1000|Image/);
   });
