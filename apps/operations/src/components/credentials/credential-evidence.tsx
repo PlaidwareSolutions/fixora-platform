@@ -37,7 +37,7 @@ export type State =
 const MAX_TIMER_MS = 2_147_483_647;
 
 const TYPED_FIELDS = [
-  ['license_number', 'Licence number'],
+  ['license_number', 'License number'],
   ['issuing_authority', 'Issuing authority'],
   ['jurisdiction', 'Jurisdiction'],
   ['carrier_name', 'Insurance carrier'],
@@ -53,7 +53,7 @@ export function TypedDetail({ detail }: { readonly detail: Answer['typed_detail'
   if (shown.length === 0) {
     return (
       <p data-testid="typed-detail-none">
-        No licence or policy detail is shown: the company typed none for this kind of credential, or
+        No license or policy detail is shown: the company typed none for this kind of credential, or
         no document is confirmed yet.
       </p>
     );
