@@ -672,3 +672,23 @@ The text above is unchanged and reads together with it. Plan: `docs/implementati
 - **Section 8, `ListOpenDispatchExceptions` and `GetDispatchRequest`.** Such a request is listed and read with the reason ASSIGNED_TIMES_PASSED. A reason recorded because the assigned technician may not do the job any more comes before it. The list keeps its limit of 50. When more requests qualify, one that is listed only under this rule gives way to every other, so that it never hides one; within the limit the order stays oldest first.
 - **Section 8, `GetServiceRequest`.** The household's read carries the field times_passed (true) while the rule holds, and no such field otherwise.
 - **What is not decided here.** New times on the same request (OD-FUL-007-01) and how soon staff must act.
+
+# Amendment 2027-01-01: the times have passed while a request waits for a person (reads only)
+
+**Recorded under the owner's standing delegation for specification amendments (2026-11-03), as a lead decision under the part-owner's standing instruction to take the recommended option. It extends the amendment above; one optional field is added to a staff read, and no command, state, event, error code, reason code, permission or migration. Plan: `docs/implementation/times-passed-while-waiting-plan.md`.**
+
+- **The rule, extended.** It also holds for a request in MANUAL_DISPATCH when the last of the homeowner's times ended at or before now, by the server's clock. No time on record is not "over".
+- **Section 8, `GetServiceRequest`.** The field times_passed is also sent in MANUAL_DISPATCH.
+- **Section 8, `ListOpenDispatchExceptions` and `GetDispatchRequest`.** Both carry the same field, for every request under the rule, beside the recorded reason, which does not change in MANUAL_DISPATCH. The place of such a request in the list does not change either: it waits for a person.
+- **What does not change.** NO_WINDOWS stays the reason the automation records when it hands a request over. `AssignTechnician` still accepts a request whose times are over.
+- **What the fact does not say.** It speaks of the times alone, also when work on the request was started or completed before it came back to a person. Whoever shows the homeowner a way on from it in MANUAL_DISPATCH first reads from Service Execution that no work was started.
+
+# Amendment 2027-01-01: cancelling a request after its visit was ended (G-FUL-002-1; sections 7, 8 and 13)
+
+**Recorded under the owner's standing delegation for specification amendments (2026-11-03). It states the whole rule; where an earlier amendment says otherwise, this one holds. No command, state, event, error code, permission or migration is added. Plan: `docs/implementation/G-FUL-002-1-cancel-after-ended-visit-plan.md`.**
+
+- **Section 7, CancelServiceRequest.** It is refused while a visit is under way (VISIT_UNDER_WAY), and when work was started or completed for any assignment of the request (WORK_STARTED, WORK_COMPLETED): FULFILLMENT_PRECONDITION_NOT_MET with next_step CONTACT_FIXORA. When the state of the work cannot be read or is not known, it is refused with FULFILLMENT_PORT_UNAVAILABLE. Nothing is written. Without a work order, and while none was started, it is free.
+- **Where the fact comes from.** Service Execution owns it. The API route reads it and hands it over, as for the staff close (ADR-0011 S4). This domain declares no new port and reads no table of another domain.
+- **Section 8, `GetServiceRequest`.** The reasons for cancelling are empty whenever the command would refuse. The work is asked for only for the person who may cancel, and only when nothing else refuses.
+- **Section 13, Concurrency.** The work is read again as the last step of the command: a start that was committed meanwhile refuses the cancellation. A start that commits in the instant after that read stands beside the cancellation, and Service Execution tells staff, as for the other endings.
+- **What is not decided here.** How a request ends after started work once its visit was ended.

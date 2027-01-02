@@ -10,7 +10,7 @@ import {
   appRejection,
   useTestDatabase,
 } from '../../infrastructure/repositories/fulfillment.test-support.js';
-import { NOW, BOOKED_BLOCKS, FIXTURE_REGION } from './application.test-support.js';
+import { NO_WORK, NOW, BOOKED_BLOCKS, FIXTURE_REGION } from './application.test-support.js';
 import { SYSTEM_MATCHING } from './part-b.test-support.js';
 import { fingerprint, proofWorld } from './proving.test-support.js';
 
@@ -191,6 +191,7 @@ describe('FIX-FUL-005: audit of manual dispatch and every manual action', () => 
         operationId: randomUUID(),
         requestId,
         reasonCode: 'NO_LONGER_NEEDED',
+        readWork: NO_WORK,
       }),
     );
     const [row] = await audit(requestId);
@@ -319,6 +320,7 @@ describe('FIX-FUL-005: audit of manual dispatch and every manual action', () => 
         operationId: randomUUID(),
         requestId: cancelled,
         reasonCode: 'NO_LONGER_NEEDED',
+        readWork: NO_WORK,
       }),
     );
     const secrets: string[] = [];

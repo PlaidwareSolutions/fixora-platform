@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { useTestDatabase } from '../../infrastructure/repositories/fulfillment.test-support.js';
 import { matchCandidateRepository } from '../../infrastructure/repositories/match-candidate-repository.js';
-import { NOW, at, BOOKED_BLOCKS, FIXTURE_REGION } from './application.test-support.js';
+import { NO_WORK, NOW, at, BOOKED_BLOCKS, FIXTURE_REGION } from './application.test-support.js';
 import { SYSTEM_MATCHING } from './part-b.test-support.js';
 import {
   A_END,
@@ -227,6 +227,7 @@ describe('FIX-FUL-005: every command against every actor kind (command layer)', 
             operationId: op(),
             requestId: ctx.requestId,
             reasonCode: 'NO_LONGER_NEEDED',
+            readWork: NO_WORK,
           }),
         ),
       expect: {
@@ -450,6 +451,7 @@ describe('FIX-FUL-005: every command against every actor kind (command layer)', 
         const { question } = await app.queries.getServiceRequest(ctx.requestId, {
           userId: ctx.requester,
           mayCancel: true,
+          readWork: NO_WORK,
         });
         return inTx((tx) =>
           app.commands.answerHomeownerQuestion(tx, {

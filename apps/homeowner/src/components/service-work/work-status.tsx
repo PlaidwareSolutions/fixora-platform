@@ -29,7 +29,8 @@ export const WORK_COPY: Readonly<
   },
   in_progress: {
     title: 'Work in progress',
-    text: 'Your technician marked the work as started.',
+    // the answer about the work names no technician, so the page does not say whose work it is
+    text: 'A technician marked the work as started.',
     support: false,
   },
   change_waiting: {

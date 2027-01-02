@@ -510,13 +510,13 @@ describe('G-FUL-002-1: staff end a visit, with the real work order', { timeout: 
       return (read.data.allowed_actions as { cancel: { reason_codes: string[] } }).cancel
         .reason_codes;
     };
-    const refusedAndPointedToStaff = async (j: Job) => {
+    const refusedAndPointedToStaff = async (j: Job, precondition = 'VISIT_UNDER_WAY') => {
       const before = await request(j);
       expect(await offered(j)).toEqual([]);
       const answer = await cancel(j);
       expect([answer.status, answer.code]).toEqual([409, 'FULFILLMENT_PRECONDITION_NOT_MET']);
       expect((answer.body as { error: { details: unknown } }).error.details).toEqual({
-        precondition: 'VISIT_UNDER_WAY',
+        precondition,
         next_step: 'CONTACT_FIXORA',
       });
       expect(await request(j)).toEqual(before);
@@ -555,6 +555,120 @@ describe('G-FUL-002-1: staff end a visit, with the real work order', { timeout: 
         expect((await workOrder(j)).state).toBe('CANCELLED');
       },
     );
+
+    /** Staff give the request to a second technician; `true`: their own work order exists too. */
+    const secondTechnician = async (j: Job, withWorkOrder: boolean): Promise<string> => {
+      const person = await world.member(company.id, 'technician');
+      const [technicianId, candidateId, assignmentId] = [randomUUID(), randomUUID(), randomUUID()];
+      await sql(
+        "INSERT INTO supply.technicians (id, contractor_id, user_id, status) VALUES ($1, $2, $3, 'ACTIVE')",
+        [technicianId, company.id, person.userId],
+      );
+      await sql(
+        `INSERT INTO fulfillment.match_candidates (id, service_request_id, technician_id, eligibility_result, eligibility_evaluated_at)
+         VALUES ($1, $2, $3, 'ELIGIBLE', now())`,
+        [candidateId, j.requestId, technicianId],
+      );
+      await sql(
+        `INSERT INTO fulfillment.assignments (id, match_candidate_id, service_request_id, technician_id, assigned_at)
+         VALUES ($1, $2, $3, $4, now())`,
+        [assignmentId, candidateId, j.requestId, technicianId],
+      );
+      await sql(
+        "UPDATE fulfillment.service_requests SET state = 'ASSIGNED', version = version + 1 WHERE id = $1",
+        [j.requestId],
+      );
+      if (withWorkOrder) {
+        done(
+          await call('createWorkOrder', 'POST', '/manage/work-orders', staff.principal, {
+            assignment_id: assignmentId,
+          }),
+        );
+      }
+      return assignmentId;
+    };
+
+    test('G-FUL-002-1: the rule holds in every state of the request and of its work orders', async () => {
+      const j = await readyToStart();
+      done(await start(j));
+      await refusedAndPointedToStaff(j);
+      done(await end(j, 'REPLACE', { seen: true }));
+      expect([(await request(j)).state, (await workOrder(j)).state]).toEqual([
+        'MANUAL_DISPATCH',
+        'IN_PROGRESS',
+      ]);
+      await refusedAndPointedToStaff(j, 'WORK_STARTED');
+      // the second technician has the job while the first work order is still open
+      await secondTechnician(j, false);
+      await refusedAndPointedToStaff(j, 'WORK_STARTED');
+      await closeWorkOrder(j);
+      await refusedAndPointedToStaff(j, 'WORK_STARTED');
+
+      // the second one has a work order of their own, and it has not started
+      const other = await readyToStart();
+      done(await start(other));
+      done(await end(other, 'REPLACE', { seen: true }));
+      await closeWorkOrder(other);
+      await secondTechnician(other, true);
+      await refusedAndPointedToStaff(other, 'WORK_STARTED');
+    });
+
+    test('G-FUL-002-1: the rule holds for completed work', async () => {
+      const j = await readyToStart();
+      done(await start(j));
+      done(await end(j, 'REPLACE', { seen: true }));
+      await sql("UPDATE service.work_orders SET state = 'COMPLETED' WHERE id = $1", [
+        j.workOrderId,
+      ]);
+      await refusedAndPointedToStaff(j, 'WORK_COMPLETED');
+    });
+
+    test('a work order that was never started keeps it free, also with a second technician', async () => {
+      const waits = await readyToStart();
+      done(await end(waits, 'REPLACE'));
+      const replaced = await readyToStart();
+      done(await end(replaced, 'REPLACE'));
+      await secondTechnician(replaced, true);
+      for (const j of [waits, replaced]) {
+        expect(await offered(j)).toContain('NO_LONGER_NEEDED');
+        done(await cancel(j));
+        expect((await request(j)).state).toBe('CANCELLED');
+      }
+    });
+
+    test('G-FUL-002-1: a work order that does not tell whether work started: nothing is offered, the command says "not known"', async () => {
+      const j = await readyToStart();
+      done(await end(j, 'REPLACE'));
+      await closeWorkOrder(j, 'NOT_STARTED');
+      // the row as migration 0164 left an old one
+      await sql('ALTER TABLE service.work_orders DISABLE TRIGGER USER');
+      await sql("UPDATE service.work_orders SET work_start = 'NOT_KNOWN' WHERE id = $1", [
+        j.workOrderId,
+      ]);
+      await sql('ALTER TABLE service.work_orders ENABLE TRIGGER USER');
+      const before = await request(j);
+      expect(await offered(j)).toEqual([]);
+      expect(brief(await cancel(j))).toEqual([503, 'FULFILLMENT_PORT_UNAVAILABLE', undefined]);
+      expect(await request(j)).toEqual(before);
+    });
+
+    test('G-FUL-002-1: a start that commits while a cancellation is being written', async () => {
+      const j = await readyToStart();
+      // rows no command leaves, so that only the work decides
+      await sql(
+        "UPDATE fulfillment.appointments SET state = 'CONFIRMED', en_route_at = NULL, arrived_at = NULL WHERE assignment_id = $1",
+        [j.assignmentId],
+      );
+      const before = await request(j);
+      const [cancelling, started] = await whileWaiting(
+        { table: 'fulfillment.service_requests', id: j.requestId },
+        () => cancel(j),
+        () => start(j),
+      );
+      done(started);
+      expect(brief(cancelling)).toEqual([409, 'FULFILLMENT_PRECONDITION_NOT_MET', 'WORK_STARTED']);
+      expect(await request(j)).toEqual(before);
+    });
 
     test('staff confirmed "stop" after a rejected change: staff find the open visit and close the job', async () => {
       const j = await stopped();

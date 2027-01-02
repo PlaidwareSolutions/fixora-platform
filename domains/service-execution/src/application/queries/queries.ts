@@ -17,6 +17,7 @@ import {
   type TechnicianFindingsDto,
   type WorkOrderDto,
   type RejectionPathViewDto,
+  type HomeownerWorkOrderListDto,
   type WorkOrderListDto,
   type WorkTasksDto,
   toRejectionPathChoiceDto,
@@ -26,6 +27,7 @@ import {
   toScopeVersionDto,
   toServiceOutcomeDto,
   toTechnicianFindingDto,
+  toHomeownerWorkOrderDto,
   toWorkOrderDto,
   toWorkTaskDto,
 } from '../../domain/aggregates/dto.js';
@@ -771,17 +773,37 @@ export async function getRejectionPath(
   });
 }
 
-/** A-3: the work orders of a service request, oldest first (homeowner by property grant, staff). */
+async function workOrdersOfRequest(
+  runtime: ServiceRuntime,
+  tx: Transaction,
+  serviceRequestId: string,
+): Promise<readonly WorkOrder[]> {
+  if (!isUuid(serviceRequestId)) throw requestInvalid(['request_id']);
+  const workOrders = await runtime.workOrders.listWorkOrdersForServiceRequest(tx, serviceRequestId);
+  return workOrders.slice(0, LIST_LIMIT);
+}
+
+/** A-3: the work orders of a service request, oldest first, for staff. */
 export async function listWorkOrdersForServiceRequest(
   runtime: ServiceRuntime,
   tx: Transaction,
   serviceRequestId: string,
 ): Promise<WorkOrderListDto> {
-  if (!isUuid(serviceRequestId)) throw requestInvalid(['request_id']);
-  const workOrders = await runtime.workOrders.listWorkOrdersForServiceRequest(tx, serviceRequestId);
-  return Object.freeze({
-    work_orders: Object.freeze(workOrders.slice(0, LIST_LIMIT).map(toWorkOrderDto)),
-  });
+  const workOrders = await workOrdersOfRequest(runtime, tx, serviceRequestId);
+  return Object.freeze({ work_orders: Object.freeze(workOrders.map(toWorkOrderDto)) });
+}
+
+/**
+ * The same list for the homeowner (by property grant), with whether work on each was ever started: a
+ * cancelled one does not tell by its state, and the page may not advise a new request then.
+ */
+export async function listWorkOrdersForHomeowner(
+  runtime: ServiceRuntime,
+  tx: Transaction,
+  serviceRequestId: string,
+): Promise<HomeownerWorkOrderListDto> {
+  const workOrders = await workOrdersOfRequest(runtime, tx, serviceRequestId);
+  return Object.freeze({ work_orders: Object.freeze(workOrders.map(toHomeownerWorkOrderDto)) });
 }
 
 /**

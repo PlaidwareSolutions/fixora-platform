@@ -16,19 +16,26 @@ import { createIntentBook } from '../onboarding-property/intent-book';
 import type { ActionState } from './use-appointment-action';
 
 /** Why the server did not cancel the request: by stable code, never by message. */
-export type CancelRefusal = 'under_way' | 'changed' | 'unclear';
+export type CancelRefusal = 'under_way' | 'work_started' | 'changed' | 'unclear';
 
 /**
  * `under_way`: the technician has set out, so only a person at Fixora can end the visit (G-FUL-002-1).
+ * `work_started`: work on the request was started, or is done, by whichever technician.
  * `unclear`: no answer says whether it was done. Anything else is a refusal, and nothing was changed.
  */
 export function cancelRefusalOf(failure: ApiFailure): CancelRefusal {
   if (isOutcomeUnknown(failure) || !isDefinitiveRefusal(failure)) return 'unclear';
-  return failure.kind === 'api' &&
-    failure.code === 'FULFILLMENT_PRECONDITION_NOT_MET' &&
-    failure.details.precondition === 'VISIT_UNDER_WAY'
-    ? 'under_way'
-    : 'changed';
+  if (failure.kind !== 'api' || failure.code !== 'FULFILLMENT_PRECONDITION_NOT_MET')
+    return 'changed';
+  switch (failure.details.precondition) {
+    case 'VISIT_UNDER_WAY':
+      return 'under_way';
+    case 'WORK_STARTED':
+    case 'WORK_COMPLETED':
+      return 'work_started';
+    default:
+      return 'changed';
+  }
 }
 
 /**

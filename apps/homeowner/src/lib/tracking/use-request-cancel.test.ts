@@ -14,6 +14,17 @@ describe('why a whole request was not cancelled (G-FUL-002-1 step 1b)', () => {
       'under_way',
     ],
     [
+      'work was started',
+      api('FULFILLMENT_PRECONDITION_NOT_MET', 409, { precondition: 'WORK_STARTED' }),
+      'work_started',
+    ],
+    [
+      'work is done',
+      api('FULFILLMENT_PRECONDITION_NOT_MET', 409, { precondition: 'WORK_COMPLETED' }),
+      'work_started',
+    ],
+    ['the work cannot be read', api('FULFILLMENT_PORT_UNAVAILABLE', 503), 'unclear'],
+    [
       'another precondition',
       api('FULFILLMENT_PRECONDITION_NOT_MET', 409, { precondition: 'X' }),
       'changed',

@@ -345,6 +345,7 @@ describe('FIX-SVC-005: the command-level authorization matrix (21 commands, 10 q
     'listMyWorkOrders',
     'getRejectionPath',
     'listWorkOrdersForServiceRequest',
+    'listWorkOrdersForHomeowner',
     'listPendingScopeChanges',
     // G-TECH-009-1
     'listUnconfirmedRejectionPaths',
@@ -1051,11 +1052,11 @@ describe('FIX-SVC-005: the command-level authorization matrix (21 commands, 10 q
       expect(await ids(p.technicianUserId, p.contractorId)).toEqual([s.workOrderId]);
       expect(await ids(colleagueUser, p.contractorId)).toEqual([]);
       expect(await ids(p.technicianUserId, randomUUID())).toEqual([]);
-      expect(
-        (await app.queries.listWorkOrdersForServiceRequest(p.requestId)).work_orders.map(
-          (w) => w.id,
-        ),
-      ).toEqual([s.workOrderId]);
+      for (const list of ['listWorkOrdersForServiceRequest', 'listWorkOrdersForHomeowner'] as const)
+        expect(
+          (await app.queries[list](p.requestId)).work_orders.map((w) => w.id),
+          list,
+        ).toEqual([s.workOrderId]);
       const pending = await app.queries.listPendingScopeChanges();
       expect(pending.pending.map((item) => item.work_order.id)).toContain(s.workOrderId);
       // G-TECH-009-1: the awaiting rejection paths carry no viewer either (route-authorised)

@@ -106,6 +106,7 @@ import {
   listMyWorkOrders,
   listPendingScopeChanges,
   listUnconfirmedRejectionPaths,
+  listWorkOrdersForHomeowner,
   listWorkOrdersForServiceRequest,
   forRequestCreator,
   withDecisionRights,
@@ -415,6 +416,9 @@ export interface ServiceApplication {
     readonly listWorkOrdersForServiceRequest: (
       serviceRequestId: string,
     ) => ReturnType<typeof listWorkOrdersForServiceRequest>;
+    readonly listWorkOrdersForHomeowner: (
+      serviceRequestId: string,
+    ) => ReturnType<typeof listWorkOrdersForHomeowner>;
     /** FIX-SVC-005 F-4 (OD-W5-06 option A): the pending changes, for the person (staff). */
     readonly listPendingScopeChanges: (after?: string) => Promise<PendingScopeChangeListDto>;
     /** G-TECH-009-1 (OD-W5-06 option A): the recorded paths awaiting a person (staff). */
@@ -588,6 +592,8 @@ export function composeServiceApplication(deps: ServiceApplicationDeps): Service
     getRejectionPath: (viewer, id) => read((tx) => getRejectionPath(runtime, tx, viewer, id)),
     listWorkOrdersForServiceRequest: (serviceRequestId) =>
       read((tx) => listWorkOrdersForServiceRequest(runtime, tx, serviceRequestId)),
+    listWorkOrdersForHomeowner: (serviceRequestId) =>
+      read((tx) => listWorkOrdersForHomeowner(runtime, tx, serviceRequestId)),
     // review m4: the page in the transaction, each row's liveness after it closed
     listPendingScopeChanges: async (after) =>
       withLiveness(runtime, await read((tx) => listPendingScopeChanges(runtime, tx, after))),

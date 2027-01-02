@@ -48,11 +48,14 @@ If the homeowner reports a gas smell, smoke, fire, water near electricity or any
 
 A technician has this job, but no visit was set before the homeowner's last time ended. No visit can be set on this request any more, by anybody.
 
-- **Do not assign a technician again,** not even after a takeover: the next one cannot set a visit either. The page says so when you take the request over. Afterwards it shows only that staff took it over, so write the reason down in the case.
+- **Do not assign a technician again,** not even after a takeover: the next one cannot set a visit either. After a takeover the page of the request keeps saying so, by the assign form. The form still works: do not use it.
 - **Promise no time.** New times need a new request. The homeowner's page tells them so: they cancel this request and send a new one from their diagnosis result.
 - **Fixora holds no phone number of the homeowner,** so you cannot call them from the record. If they contact you, say what their page says.
 - **If they ask you to close it,** use "Take over the request" first. Then it waits for a person, and step 5 applies. While a technician has the job you cannot close it.
 - The entry leaves the list by itself when the homeowner cancels.
+- **The same note can stand beside another reason,** for example "No eligible technician was found": the times ran out while the request waited for you. Everything here applies, and there is nobody to take it over from.
+- **Nobody is asked in the app if Fixora should keep looking.** Looking further cannot help this request, so the page offers no such question. One that was asked before does not hold you up: when they ask you to close the request, record that, and the question is over.
+- **Look at the work orders before anything else.** If your account may not see them, the page says so: ask a colleague who may, and advise the homeowner nothing until you know. If none shows started or completed work, the points above apply. A cancelled one does not tell, because staff also close started work that way: if you are not sure, ask the lead. If work has started or is completed, Fixora refuses to close the request, and the homeowner's page does not tell them to send a new one, so do not tell them either. Then assign nobody, and tell the lead. For started work, do steps 2, 3 and 5 of "After the work started" in `docs/runbooks/staff-script.md`. Step 1 is not needed, because no visit is open. Leave out step 4, which assigns somebody, and the last paragraph there, which says that the homeowner cancels and books again.
 
 ## What you must not do
 

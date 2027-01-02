@@ -124,7 +124,7 @@ export interface HomeownerServiceRequestDto extends ServiceRequestDto {
   readonly closed_by_staff?: { readonly reason_code: string | null };
   /** G-ID-009-4: staff ask if Fixora should go on looking. Only for who may answer, only while open. */
   readonly question?: { readonly question_id: string; readonly asked_at: string };
-  /** A technician has the job, no visit is booked and every time the homeowner gave is over; else absent. */
+  /** Every time the homeowner gave is over and no visit stands, so none can be set; else absent. */
   readonly times_passed?: true;
 }
 

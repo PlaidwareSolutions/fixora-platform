@@ -1127,26 +1127,27 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
       409,
       'SERVICE_INVALID_STATE_TRANSITION',
     ]);
-    expect(
-      (
-        await call(
-          'listWorkOrdersForServiceRequestAsStaff',
-          'GET',
-          `/manage/service-requests/${main.requestId}/work-orders`,
-          staff.principal,
-        )
-      ).status,
-    ).toBe(200);
-    expect(
-      (
-        await call(
-          'listWorkOrdersForServiceRequest',
-          'GET',
-          `/service-requests/${main.requestId}/work-orders`,
-          owner.principal,
-        )
-      ).status,
-    ).toBe(200);
+    const forStaff = await call(
+      'listWorkOrdersForServiceRequestAsStaff',
+      'GET',
+      `/manage/service-requests/${main.requestId}/work-orders`,
+      staff.principal,
+    );
+    expect(forStaff.status).toBe(200);
+    const forOwner = await call(
+      'listWorkOrdersForServiceRequest',
+      'GET',
+      `/service-requests/${main.requestId}/work-orders`,
+      owner.principal,
+    );
+    expect(forOwner.status).toBe(200);
+    // the homeowner's answer adds whether work was ever started; the staff's does not
+    const orders = (answer: typeof forOwner) =>
+      (answer.body as { data: { work_orders: Record<string, unknown>[] } }).data.work_orders;
+    expect(orders(forStaff).filter((one) => 'work_start' in one)).toEqual([]);
+    expect(orders(forOwner)).toEqual(
+      orders(forStaff).map((one) => ({ ...one, work_start: 'STARTED' })),
+    );
     expect(
       (
         await call(

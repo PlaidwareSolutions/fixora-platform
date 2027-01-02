@@ -36,9 +36,9 @@ A technician took the job and every time the homeowner gave is over before a vis
 - Staff cannot close such a request unless the homeowner asked. After a takeover it waits in manual dispatch with the reason of the takeover, where it can still be assigned again although no visit can be set. The message after the takeover and the runbook say not to; a person who opens the request later does not read it there. The message is not shown for a takeover done through a case, or when the page showed another reason.
 - The technician's page compares the times with the clock of the device, so its text can appear early or late by the error of that clock.
 
-## Follow-up, not built here
+## Follow-up
 
-- Keep saying that the times are over while the request waits in MANUAL_DISPATCH, to staff and to the homeowner.
+- Keep saying that the times are over while the request waits in MANUAL_DISPATCH, to staff and to the homeowner: built as `docs/implementation/times-passed-while-waiting-plan.md`. It ends the limit above about a takeover.
 - Consider that `AssignTechnician` refuses when no time of the homeowner is left.
 
 ## Tests

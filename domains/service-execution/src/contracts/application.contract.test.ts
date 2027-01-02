@@ -69,6 +69,8 @@ describe('FIX-SVC-002 application entry', () => {
         ...table(8).map(lower),
         'listMyWorkOrders',
         'listWorkOrdersForServiceRequest',
+        // the same A-3 list for the homeowner, with `work_start` (amendment of 2027-01-01)
+        'listWorkOrdersForHomeowner',
         'getRejectionPath',
         // FIX-SVC-005 F-4 (OD-W5-06 option A: a pending change surfaces to a person)
         'listPendingScopeChanges',

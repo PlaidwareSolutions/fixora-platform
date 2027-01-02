@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { matchCandidateRepository } from '../../infrastructure/repositories/match-candidate-repository.js';
 import { serviceRequestRepository } from '../../infrastructure/repositories/service-request-repository.js';
 import { useTestDatabase } from '../../infrastructure/repositories/fulfillment.test-support.js';
+import { NO_WORK } from './application.test-support.js';
 import { createWorld } from './part-b.test-support.js';
 import {
   DIAGNOSTIC_RESULT_READY_CONSUMER,
@@ -479,6 +480,7 @@ describe('FIX-FUL-004: the Fulfillment event consumers', () => {
           operationId: randomUUID(),
           requestId: seeded.requestId,
           reasonCode: 'NO_LONGER_NEEDED',
+          readWork: NO_WORK,
         }),
       );
       const event = completed({

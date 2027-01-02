@@ -42,6 +42,7 @@ import {
   questionsOf,
 } from '../../domain/value-objects/homeowner-contact.js';
 import { STAFF_CLOSE_REASONS } from '../../domain/value-objects/staff-reasons.js';
+import type { AssignmentWork } from '../../domain/value-objects/visit-work.js';
 import type { JobOfferState, ServiceRequestState } from '../../domain/value-objects/vocabulary.js';
 import { ASSIGNED_TECHNICIAN_UNAVAILABLE } from '../../domain/value-objects/decisions.js';
 import {
@@ -54,6 +55,7 @@ import {
   lastQuestionOf,
 } from '../commands/homeowner-question-commands.js';
 import { technicianAssignmentView, technicianOfferView } from '../commands/offer-commands.js';
+import { requireNoWork } from '../commands/no-work-started.js';
 import { CANCEL_REASONS_PROVISIONAL, homeownerCancellation } from '../commands/request-commands.js';
 import type { FulfillmentRuntime } from '../commands/runtime.js';
 import {
@@ -96,30 +98,31 @@ const JOB_FAILED_REASON_CODE = 'JOB_FAILED';
  */
 export const LIST_LIMIT = 50;
 
-/**
- * The jobs with a technician, no open visit and no homeowner time left, by the server's clock: the
- * scheduling command refuses every window for them. Read when asked, so nothing is stored or cleared.
- */
-const timesPassed = (
-  runtime: FulfillmentRuntime,
-  tx: Transaction,
-  requestId?: string,
-): Promise<readonly { readonly id: string }[]> =>
-  runtime.jobs.listAssignedWithTimesPassed(tx, {
-    states: ASSIGNED_STATES,
-    closedVisitStates: APPOINTMENT_MACHINE.terminal,
-    now: runtime.clock(),
-    limit: LIST_LIMIT,
-    ...(requestId === undefined ? {} : { requestId }),
-  });
+/** Where a request waits for a person: nobody has it and no visit is on it. */
+const WAITING_STATES: readonly ServiceRequestState[] = ['MANUAL_DISPATCH'];
 
+/** What both reads below ask with: the server's clock, and the same states. */
+const jobsWithoutVisit = (runtime: FulfillmentRuntime) => ({
+  assignedStates: ASSIGNED_STATES,
+  closedVisitStates: APPOINTMENT_MACHINE.terminal,
+  now: runtime.clock(),
+});
+
+/**
+ * Whether no open visit and no homeowner time is left: the scheduling command then refuses every window.
+ * Read when asked, so nothing is stored or cleared.
+ */
 const hasTimesPassed = async (
   runtime: FulfillmentRuntime,
   tx: Transaction,
   request: ServiceRequest,
 ): Promise<boolean> =>
-  ASSIGNED_STATES.includes(request.state) &&
-  (await timesPassed(runtime, tx, request.id)).length > 0;
+  [...ASSIGNED_STATES, ...WAITING_STATES].includes(request.state) &&
+  (await runtime.jobs.hasTimesPassed(tx, {
+    ...jobsWithoutVisit(runtime),
+    waitingStates: WAITING_STATES,
+    requestId: request.id,
+  }));
 
 /**
  * `GetServiceRequest` for the household (the route checked the property grant): the request and its
@@ -174,6 +177,29 @@ export interface ServiceRequestViewer {
   readonly userId: string;
   /** The caller holds the permission of the cancel route on this request. */
   readonly mayCancel: boolean;
+  /** What Service Execution says about the work of this request, handed over by the route (ADR-0011 S4). */
+  readonly readWork: () => Promise<readonly AssignmentWork[]>;
+}
+
+/**
+ * The read for a viewer, with the second half of the command's rule: nothing is offered once work started
+ * or when that cannot be known. The work is asked for only where cancelling is offered otherwise, and after
+ * the transaction of the read, so that no connection waits for another one.
+ */
+export async function offerNoCancelAfterStart(
+  runtime: FulfillmentRuntime,
+  found: HomeownerServiceRequestDto,
+  viewer: ServiceRequestViewer,
+): Promise<HomeownerServiceRequestDto> {
+  const reasons = found.allowed_actions?.cancel.reason_codes ?? [];
+  if (reasons.length === 0) return found;
+  try {
+    await requireNoWork(runtime, viewer.readWork);
+    return found;
+  } catch (error) {
+    if (!isAppError(error)) throw error;
+    return Object.freeze({ ...found, allowed_actions: { cancel: { reason_codes: [] } } });
+  }
 }
 
 async function cancelReasonsFor(
@@ -276,6 +302,8 @@ export interface DispatchExceptionDto {
   readonly postal_code: string | null;
   /** The closed reason of the latest recorded decision, or `null`. */
   readonly reason: string | null;
+  /** Every time the homeowner gave is over and no visit stands, so none can be set; else absent. */
+  readonly times_passed?: true;
   readonly version: number;
 }
 
@@ -314,21 +342,25 @@ async function dispatchView(
       (d) =>
         d.decisionCode === 'MANUAL_DISPATCH' || d.decisionCode === ASSIGNED_TECHNICIAN_UNAVAILABLE,
     ) ?? decisions.at(-1);
-  // what the technician may not do comes first: a takeover answers both
-  const passed =
-    latest?.decisionCode !== ASSIGNED_TECHNICIAN_UNAVAILABLE &&
-    (await hasTimesPassed(runtime, tx, request));
+  const passed = await hasTimesPassed(runtime, tx, request);
+  // the reason of a job with a technician, unless its technician may not do it any more: a takeover
+  // answers both. What brought a request to a person stays its reason
+  const byTimes =
+    passed &&
+    ASSIGNED_STATES.includes(request.state) &&
+    latest?.decisionCode !== ASSIGNED_TECHNICIAN_UNAVAILABLE;
   return Object.freeze({
     service_request_id: request.id,
     state: request.state,
     state_changed_at: request.stateChangedAt.toISOString(),
     trade_code: request.tradeCode,
     postal_code: request.postalCode,
-    reason: passed
+    reason: byTimes
       ? ASSIGNED_TIMES_PASSED
       : latest === undefined
         ? null
         : (latest.reasonCodes[0] ?? latest.decisionCode),
+    ...(passed ? { times_passed: true as const } : {}),
     version: request.version,
   });
 }
@@ -368,8 +400,12 @@ export async function listOpenDispatchExceptions(
     );
   }
   // a fourth source: a job whose technician can set no visit any more, because the homeowner's times are
-  // over. No job looks at an assigned request and no event says that time went by
-  const over = await timesPassed(runtime, tx);
+  // over. No job looks at an assigned request and no event says that time went by. A request that waits
+  // for a person is not asked for here: the first source lists it already
+  const over = await runtime.jobs.listWithTimesPassed(tx, {
+    ...jobsWithoutVisit(runtime),
+    limit: LIST_LIMIT,
+  });
   const onlyOver = new Set<string>();
   for (const [stubs, byTimes] of [
     [[...assigned, ...marked], false],

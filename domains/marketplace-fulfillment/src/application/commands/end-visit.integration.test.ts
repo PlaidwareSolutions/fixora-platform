@@ -10,13 +10,13 @@ import { createOutbox } from '@fixora/platform-outbox';
 import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 
-import type { VisitWork } from '../../domain/value-objects/visit-work.js';
+import type { AssignmentWork, VisitWork } from '../../domain/value-objects/visit-work.js';
 import { STAFF_TAKEOVER_REASONS } from '../../domain/value-objects/staff-reasons.js';
 import {
   appRejection,
   useTestDatabase,
 } from '../../infrastructure/repositories/fulfillment.test-support.js';
-import { at } from './application.test-support.js';
+import { NO_WORK, at } from './application.test-support.js';
 import type { EndVisitNextStep } from './end-visit-commands.js';
 import { createWorld } from './part-b.test-support.js';
 
@@ -118,6 +118,7 @@ describe('G-FUL-002-1: staff end a visit that nobody else can end', { timeout: 1
   const versionOf = async (j: Job): Promise<number> =>
     (await world.loadRequest(j.requestId)).version;
 
+  type ReadWork = () => Promise<readonly AssignmentWork[]>;
   interface Call {
     readonly step?: unknown;
     /** `null`: Service Execution cannot be read. By default the job has no work order. */
@@ -393,6 +394,20 @@ describe('G-FUL-002-1: staff end a visit that nobody else can end', { timeout: 1
       // the first read counted; a second one that fails changes nothing
       const done = await end(j, { ...SEEN, workAgain: null });
       expect(done.data.not_checked).toEqual([]);
+    });
+
+    test("CLOSE does not ask for the homeowner's times: it ends the job also when all of them are over", async () => {
+      const [replaced, closed] = [await job('ARRIVED'), await job('ARRIVED')];
+      world.setNow(at('2027-02-01T00:00:00Z'));
+      try {
+        await end(replaced, SEEN);
+        // the times are over: no visit can be set for this one any more
+        expect((await app.queries.getServiceRequest(replaced.requestId)).times_passed).toBe(true);
+        await end(closed, { ...SEEN, step: 'CLOSE' });
+        expect(await rowsOf(closed)).toEqual(CLOSED);
+      } finally {
+        world.resetClock();
+      }
     });
 
     test('the confirmation is a yes or a no; anything else is refused', async () => {
@@ -836,20 +851,25 @@ describe('G-FUL-002-1: staff end a visit that nobody else can end', { timeout: 1
 
   describe("the homeowner's cancellation of the whole request, beside the staff ending", () => {
     const REASONS = ['NO_LONGER_NEEDED', 'FOUND_ANOTHER_PROVIDER', 'SCHEDULING_CONFLICT', 'OTHER'];
-    const cancel = (j: Job) =>
+    const cancel = (j: Job, readWork: ReadWork = NO_WORK, operationId: string = randomUUID()) =>
       inTx((tx) =>
         app.commands.cancelServiceRequest(tx, {
           actor: user(j.requester),
-          operationId: randomUUID(),
+          operationId,
           requestId: j.requestId,
           reasonCode: 'NO_LONGER_NEEDED',
+          readWork,
         }),
       );
-    const offered = async (j: Job, viewer: { userId?: string; mayCancel?: boolean } = {}) =>
+    const offered = async (
+      j: Job,
+      viewer: { userId?: string; mayCancel?: boolean; readWork?: ReadWork } = {},
+    ) =>
       (
         await app.queries.getServiceRequest(j.requestId, {
           userId: viewer.userId ?? j.requester,
           mayCancel: viewer.mayCancel ?? true,
+          readWork: viewer.readWork ?? NO_WORK,
         })
       ).allowed_actions?.cancel.reason_codes;
 
@@ -917,6 +937,79 @@ describe('G-FUL-002-1: staff end a visit that nobody else can end', { timeout: 1
         expect(await offered(j, { userId: randomUUID() }), stage).toEqual([]);
       }
       expect(await offered(await job('EN_ROUTE'))).toEqual([]);
+    });
+
+    /** The answer for the assignment of `j` and, as a second technician has one, for another one too. */
+    const says =
+      (j: Job, work: VisitWork | null): ReadWork =>
+      () =>
+        work === null
+          ? Promise.reject(new Error('service execution is down'))
+          : Promise.resolve([
+              { assignmentId: j.assignmentId, work },
+              { assignmentId: randomUUID(), work: 'NOT_STARTED' },
+            ]);
+    const CASES = [
+      ['STARTED', PRECONDITION, 'WORK_STARTED'],
+      ['STOP_CONFIRMED', PRECONDITION, 'WORK_STARTED'],
+      ['COMPLETED', PRECONDITION, 'WORK_COMPLETED'],
+      ['NOT_KNOWN', UNREADABLE, undefined],
+      ['SOMETHING_NEW' as VisitWork, UNREADABLE, undefined],
+      [null, UNREADABLE, undefined],
+    ] as const;
+
+    test('G-FUL-002-1: the rule for every word about the work, at both reads; a refusal writes nothing', async () => {
+      const ended = await job('ARRIVED');
+      await end(ended, { work: 'STARTED', seen: true });
+      // a second technician has the job, with and without a visit
+      for (const j of [ended, await job('ASSIGNED'), await job('CONFIRMED')]) {
+        const before = await fingerprint(j.requestId);
+        for (const [work, code, precondition] of CASES) {
+          const details = precondition && { precondition, next_step: 'CONTACT_FIXORA' };
+          const expected = expect.objectContaining({
+            code,
+            ...(details && { details }),
+          }) as unknown;
+          expect(await offered(j, { readWork: says(j, work) }), String(work)).toEqual([]);
+          expect(await appRejection(cancel(j, says(j, work))), String(work)).toEqual(expected);
+          // committed while it is being cancelled: the second read refuses it
+          let reads = 0;
+          const later: ReadWork = () => says(j, (reads += 1) === 1 ? 'NOT_STARTED' : work)();
+          expect(await appRejection(cancel(j, later)), String(work)).toEqual(expected);
+          expect(reads).toBe(2);
+          expect(await fingerprint(j.requestId), String(work)).toBe(before);
+        }
+      }
+    });
+
+    test('G-FUL-002-1: without started work it stays free, and the same operation sent again does not ask for the work', async () => {
+      const ended = await job('EN_ROUTE');
+      await end(ended, { work: 'NOT_STARTED' });
+      for (const j of [ended, await job('ASSIGNED'), await job('CONFIRMED')]) {
+        const readWork = says(j, 'NOT_STARTED');
+        expect(await offered(j, { readWork })).toEqual(REASONS);
+        const operationId = randomUUID();
+        expect((await cancel(j, readWork, operationId)).outcome).toBe('changed');
+        expect((await world.loadRequest(j.requestId)).state).toBe('CANCELLED');
+        expect((await cancel(j, says(j, null), operationId)).outcome).toBe('unchanged');
+      }
+    });
+
+    test('the work is read only for the person who may cancel, and only where nothing else refuses', async () => {
+      const asked: string[] = [];
+      const read = (name: string): ReadWork => {
+        return () => {
+          asked.push(name);
+          return Promise.resolve([]);
+        };
+      };
+      const j = await job('CONFIRMED');
+      await offered(j, { userId: randomUUID(), readWork: read('another person') });
+      await offered(j, { mayCancel: false, readWork: read('no permission') });
+      await offered(await job('EN_ROUTE'), { readWork: read('on the way') });
+      expect(asked).toEqual([]);
+      await offered(j, { readWork: read('requester') });
+      expect(asked).toEqual(['requester']);
     });
   });
 });

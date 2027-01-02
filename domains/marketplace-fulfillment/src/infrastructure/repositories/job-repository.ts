@@ -153,22 +153,34 @@ export interface JobRepository {
     },
   ): Promise<readonly RequestStub[]>;
   /**
-   * THE rule of a job whose times are over: its request is in one of `states` with a live assignment,
-   * that assignment has no open visit (none outside `closedVisitStates`), and the last of the homeowner's
-   * times ended at or before `now`. A time that has not ended counts, also when no visit fits into what is
-   * left of it. `requestId` asks it of one request. The staff list, the staff read and the homeowner's
-   * read all ask here.
+   * The jobs whose times are over: a live assignment, no open visit on it (none outside
+   * `closedVisitStates`), and the last of the homeowner's times ended at or before `now`. It starts from
+   * the live assignments, so it does not read the requests that are long over, and a request without an
+   * assignment is never in it.
    */
-  listAssignedWithTimesPassed(
+  listWithTimesPassed(
     tx: Transaction,
     input: {
-      readonly states: readonly ServiceRequestState[];
+      readonly assignedStates: readonly ServiceRequestState[];
       readonly closedVisitStates: readonly AppointmentState[];
       readonly now: Date;
       readonly limit: number;
-      readonly requestId?: string;
     },
   ): Promise<readonly RequestStub[]>;
+  /**
+   * The same of one request, whoever reads it. One in `waitingStates` waits for a person and has no
+   * assignment: only its times count. The time rule is one piece of SQL for both (`TIMES_OVER`).
+   */
+  hasTimesPassed(
+    tx: Transaction,
+    input: {
+      readonly requestId: string;
+      readonly assignedStates: readonly ServiceRequestState[];
+      readonly waitingStates: readonly ServiceRequestState[];
+      readonly closedVisitStates: readonly AppointmentState[];
+      readonly now: Date;
+    },
+  ): Promise<boolean>;
   /**
    * Requests in the given states with a decision carrying the code: the write-once marker of a request a
    * job failed past its limit on and could not send to a person (review item 3).
@@ -203,6 +215,19 @@ export interface JobRepository {
   /** The oldest stored operation key at or before `cutoff` that is still held, or `null`. */
   oldestOverdueOperation(tx: Transaction, cutoff: Date): Promise<Date | null>;
 }
+
+/**
+ * THE time rule, for a request `r` and the instant `$1`: the last of the homeowner's times has ended. A
+ * time that has not ended counts, also when no visit fits into what is left of it. Without any time the
+ * maximum is null, and the request is not over. The staff list and every read of one request use it.
+ */
+const TIMES_OVER = `(SELECT max(w.ends_at) FROM fulfillment.request_availability_windows w
+                WHERE w.service_request_id = r.id) <= $1`;
+
+/** An assignment `a` that holds now, without an open visit (one in none of the states `$2`). */
+const LIVE_WITHOUT_VISIT = `a.ended_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM fulfillment.appointments p
+                           WHERE p.assignment_id = a.id AND NOT p.state = ANY($2::text[]))`;
 
 interface RequestStubRow extends QueryRow {
   readonly id: string;
@@ -434,34 +459,45 @@ export function createJobRepository(): JobRepository {
       return Object.freeze(rows.map(toStub));
     },
 
-    async listAssignedWithTimesPassed(tx, input) {
-      const operation = 'listAssignedWithTimesPassed';
+    async listWithTimesPassed(tx, input) {
+      const operation = 'listWithTimesPassed';
       assertTransaction(tx, operation);
-      assertStates(input.states, operation);
+      assertStates(input.assignedStates, operation);
       assertThat(isDate(input.now), operation, 'now', 'a valid Date');
-      const { requestId = null } = input;
-      assertThat(
-        requestId === null || isUuid(requestId),
-        operation,
-        'requestId',
-        'a lowercase uuid',
-      );
       const limit = assertLimit(input.limit, operation);
-      // no time at all: the maximum is null, and the request is not listed
       const { rows } = await tx.query<RequestStubRow>(
         `SELECT r.id, r.state, r.state_changed_at
-         FROM fulfillment.service_requests r
-         JOIN fulfillment.assignments a ON a.service_request_id = r.id AND a.ended_at IS NULL
-         WHERE r.state = ANY($1::text[])
-           AND ($5::uuid IS NULL OR r.id = $5)
-           AND NOT EXISTS (SELECT 1 FROM fulfillment.appointments p
-                           WHERE p.assignment_id = a.id AND NOT p.state = ANY($2::text[]))
-           AND (SELECT max(w.ends_at) FROM fulfillment.request_availability_windows w
-                WHERE w.service_request_id = r.id) <= $3
+         FROM fulfillment.assignments a
+         JOIN fulfillment.service_requests r ON r.id = a.service_request_id
+         WHERE ${LIVE_WITHOUT_VISIT} AND r.state = ANY($3::text[]) AND ${TIMES_OVER}
          ORDER BY r.state_changed_at, r.id LIMIT $4`,
-        [[...input.states], [...input.closedVisitStates], input.now, limit, requestId],
+        [input.now, [...input.closedVisitStates], [...input.assignedStates], limit],
       );
       return Object.freeze(rows.map(toStub));
+    },
+
+    async hasTimesPassed(tx, input) {
+      const operation = 'hasTimesPassed';
+      assertTransaction(tx, operation);
+      assertStates([...input.assignedStates, ...input.waitingStates], operation);
+      assertThat(isDate(input.now), operation, 'now', 'a valid Date');
+      assertThat(isUuid(input.requestId), operation, 'requestId', 'a lowercase uuid');
+      const { rows } = await tx.query(
+        `SELECT 1 FROM fulfillment.service_requests r
+         WHERE r.id = $5 AND ${TIMES_OVER}
+           AND (r.state = ANY($4::text[])
+                OR r.state = ANY($3::text[])
+                   AND EXISTS (SELECT 1 FROM fulfillment.assignments a
+                               WHERE a.service_request_id = r.id AND ${LIVE_WITHOUT_VISIT}))`,
+        [
+          input.now,
+          [...input.closedVisitStates],
+          [...input.assignedStates],
+          [...input.waitingStates],
+          input.requestId,
+        ],
+      );
+      return rows.length > 0;
     },
 
     async listRequestsWithDecision(tx, input) {

@@ -149,6 +149,76 @@ describe('the actions offered per request state (D-4; AC-1)', () => {
     },
   );
 
+  it('a request that waits for a person: times that are over are said beside its own reason and by the assign form, which stays', () => {
+    const said =
+      'do not assign another one. If no work order shows started, completed or cancelled work, the customer can cancel the request and send a new one. If one does, ask your lead first: a cancelled one does not tell whether work had started. If you cannot see the work orders, ask a colleague who can.';
+    const refuses = 'Fixora refuses to close it once work has started or is completed.';
+    const page = (times_passed?: true) =>
+      body(
+        dispatchWorkbench({
+          request: exception({
+            state: 'MANUAL_DISPATCH',
+            reason: 'STAFF_TAKEOVER',
+            ...(times_passed === undefined ? {} : { times_passed }),
+          }),
+        }),
+      );
+    const over = page(true);
+    expect(over).toContain('Staff took the request over from its technician');
+    expect(over).toContain('<p class="row-note">The customer’s times have passed</p>');
+    expect(over).toContain(said);
+    expect(over).toContain(refuses);
+    expect(over.indexOf('data-testid="times-passed"')).toBeLessThan(over.indexOf('id="assign-'));
+    for (const action of ['assign', 'record-contact', 'close-asked'] as const)
+      expect(has(over, action), action).toBe(true);
+    const ahead = page();
+    expect(ahead).not.toContain(said);
+    expect(ahead).not.toContain('The customer’s times have passed');
+  });
+
+  it('times that are over: the customer is not asked if we should keep looking, and a question asked before does not stop the way on', () => {
+    const page = (over: boolean, question?: CustomerQuestion) =>
+      body(
+        dispatchWorkbench({
+          request: exception({
+            state: 'MANUAL_DISPATCH',
+            ...(over ? { times_passed: true } : {}),
+            ...(question === undefined ? {} : { homeowner_question: question }),
+          }),
+        }),
+      );
+    const open = { asked_at: '2026-11-20T12:00:00.000Z', answered_at: null, open: true };
+    for (const markup of [page(true), page(true, open)]) {
+      expect(has(markup, 'ask-customer')).toBe(false);
+      expect(markup).toContain('they are not asked here if we should keep looking');
+      expect(has(markup, 'record-contact')).toBe(true);
+    }
+    const ends = 'record that below: it ends the question.';
+    expect(page(true, open)).toContain(ends);
+    expect(page(true)).not.toContain(ends);
+    expect(page(true, { ...open, open: false })).not.toContain(ends);
+    expect(has(page(false), 'ask-customer')).toBe(true);
+    expect(page(false)).not.toContain('data-testid="no-question"');
+  });
+
+  it('a refusal of the question is not lost when the times end meanwhile: it stands above the actions', () => {
+    const notice: DispatchRefusal = { id: 'question_open', effect: 'refetch' } as DispatchRefusal;
+    const markup = body(
+      dispatchWorkbench({ request: exception({ state: 'MANUAL_DISPATCH', times_passed: true }) }),
+      { notice, noticeFrom: 'ask-customer' },
+    );
+    expect(markup.match(/data-refusal="question_open"/g)).toHaveLength(1);
+  });
+
+  it('either of the two things the server sends says that the times are over', () => {
+    const reason = 'ASSIGNED_TIMES_PASSED';
+    const says = (fields: Partial<Parameters<typeof exception>[0]>) =>
+      body(
+        dispatchWorkbench({ request: exception({ state: 'MANUAL_DISPATCH', ...fields }) }),
+      ).includes('data-testid="times-passed"');
+    expect([says({ reason }), says({ times_passed: true }), says({})]).toEqual([true, true, false]);
+  });
+
   it('the codes are in the details for support and nowhere else', () => {
     const markup = body(
       dispatchWorkbench({

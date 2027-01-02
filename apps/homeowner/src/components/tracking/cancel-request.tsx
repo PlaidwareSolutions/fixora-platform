@@ -26,6 +26,11 @@ const REFUSED: Readonly<Record<CancelRefusal, { title: string; text: string }>> 
     title: 'This can no longer be cancelled here',
     text: 'Your technician is on the way or has arrived, so only a person at Fixora can stop this visit. Nothing was changed.',
   },
+  // also where the work is done already
+  work_started: {
+    title: 'This can no longer be cancelled here',
+    text: 'Work on this request was started, so you cannot cancel it here. A person at Fixora can help. Nothing was changed.',
+  },
   changed: {
     title: 'We could not cancel this request',
     text: 'It changed in the meantime. Nothing was cancelled.',
@@ -54,14 +59,43 @@ const TERMS: Readonly<Record<Ends, string>> = Object.freeze({
 export type CancelStep = 'closed' | 'ask' | 'form';
 
 /** Why nothing can be cancelled on this page, as far as the server's answers show. */
-export type CancelNone = 'under_way' | 'work_started' | 'not_here';
+export type CancelNone =
+  | 'under_way'
+  | 'work_started'
+  | 'work_began'
+  | 'work_began_visit'
+  | 'start_not_known'
+  | 'start_not_known_visit'
+  | 'not_here';
+/** Work on the request was started: on the visit that goes on now, or that cannot be said. */
+export type Began = 'live' | 'before';
+const START_NOT_KNOWN =
+  'Either we cannot see whether work on it has started, or somebody else asked for the visit. A person at Fixora can help.';
 const NONE: Readonly<Record<CancelNone, string>> = Object.freeze({
   under_way:
     'Your technician is on the way or has arrived, so only a person at Fixora can stop this visit now.',
+  // only beside a visit that goes on: there is nothing to stop after it
   work_started: 'The work has started, so only a person at Fixora can stop it now.',
+  work_began:
+    'Work on this request was started, so you cannot cancel it here. A person at Fixora can help.',
+  // a later visit that has not begun can still be cancelled, in its own card
+  work_began_visit:
+    'You can cancel the planned visit above. Work on this request was started, so you cannot cancel the whole request here. A person at Fixora can help.',
+  // a member who did not make the request reads this too
+  start_not_known: `You cannot cancel this here. ${START_NOT_KNOWN}`,
+  start_not_known_visit: `You can cancel the planned visit above, but not the whole request here. ${START_NOT_KNOWN}`,
   // only the person who made the request can cancel it; others of the household read this page too
   not_here: 'You cannot cancel this here. Ask the person who asked for the visit, or Fixora.',
 });
+
+/** The request waits for a person, and work on it began before. */
+export function WorkBegan() {
+  return (
+    <p className="notice" data-testid="work-began">
+      Work on this request began on an earlier visit. A person at Fixora is looking at it.
+    </p>
+  );
+}
 
 export function CancelRequestView({
   ends,
@@ -74,6 +108,7 @@ export function CancelRequestView({
   sending,
   refusal,
   underWay,
+  began,
   since = 'landed',
   yields = false,
   asked = 0,
@@ -99,6 +134,7 @@ export function CancelRequestView({
   readonly refusal: CancelRefusal | undefined;
   /** The technician is on the way or there, as read: a request that changed cannot be cancelled here any more. */
   readonly underWay: boolean;
+  readonly began?: Began | undefined;
   /** The read that followed the refusal. */
   readonly since?: ReadSince;
   /** The person opened a form of the visit instead: it has the focus. */
@@ -154,10 +190,13 @@ export function CancelRequestView({
               ? withNewest(REFUSED.changed.text, since)
               : REFUSED[refusal].text}
           </p>
-          {refusal === 'changed' && underWay ? (
+          {refusal === 'changed' && (underWay || began !== undefined) ? (
             <p>
-              Your technician is on the way or has arrived, so only a person at Fixora can stop this
-              visit now.
+              {began === undefined
+                ? NONE.under_way
+                : began === 'live'
+                  ? NONE.work_started
+                  : NONE.work_began}
               {reference === undefined ? (
                 <>
                   {' '}
@@ -290,6 +329,7 @@ export function CancelRequest({
   ready,
   none,
   underWay,
+  began,
   reads,
   yields,
   asked = 0,
@@ -307,6 +347,7 @@ export function CancelRequest({
   readonly ready: boolean;
   readonly none: CancelNone | undefined;
   readonly underWay: boolean;
+  readonly began: Began | undefined;
   readonly reads: { readonly failed: boolean; readonly running: boolean };
   /** A form of the visit was opened: this one closes. */
   readonly yields: boolean;
@@ -357,6 +398,7 @@ export function CancelRequest({
       sending={state.phase === 'sending'}
       refusal={refusal}
       underWay={underWay}
+      began={began}
       since={since}
       yields={yields && !back}
       asked={asked}

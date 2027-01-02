@@ -14,7 +14,7 @@ import type {
   CandidatePoolPort,
   PoolRequest,
 } from '../ports/candidate-pool.js';
-import { NOW } from './application.test-support.js';
+import { NO_WORK, NOW } from './application.test-support.js';
 import { SYSTEM_MATCHING } from './part-b.test-support.js';
 import { A_END, A_START, createFixtures, fingerprint, proofWorld } from './proving.test-support.js';
 
@@ -588,6 +588,7 @@ describe('FIX-FUL-005: dependency failure, timeout and unknown answers; retries 
               operationId,
               requestId: c.requestId,
               reasonCode: 'NO_LONGER_NEEDED',
+              readWork: NO_WORK,
             }),
           ),
       },

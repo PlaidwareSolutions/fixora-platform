@@ -2745,6 +2745,7 @@ export type DispatchRequestResponse = {
   readonly trade_code: string;
   readonly postal_code: string | null;
   readonly reason: string | null;
+  readonly times_passed?: true;
   readonly version: number;
   readonly homeowner_contacts?: readonly HomeownerContact[];
   readonly homeowner_wish?: "NOT_SAID" | "ASKED_TO_CLOSE" | "WANTS_TO_GO_ON";
@@ -4282,6 +4283,18 @@ export type WorkOrderResponse = {
 /** Work-order summaries (outline A-3). */
 export type WorkOrderListResponse = {
   readonly work_orders: readonly WorkOrderResponse[];
+};
+
+/** The work orders of a request, as its household reads them: the summaries, and whether work on each was ever started. No technician, time of the start, reason, note or price. */
+export type HomeownerWorkOrderListResponse = {
+  readonly work_orders: ReadonlyArray<{
+    readonly id: string;
+    readonly service_request_id: string;
+    readonly state: string;
+    readonly state_changed_at: string;
+    readonly version: number;
+    readonly work_start?: "NOT_STARTED" | "STARTED" | "NOT_KNOWN";
+  }>;
 };
 
 /** The pending scope changes a person works through, oldest request first (OD-W5-06 option A). No work text. */
@@ -7857,7 +7870,7 @@ export interface OperationTypes {
     readonly params: { readonly requestId: string; };
     readonly query: undefined;
     readonly body: undefined;
-    readonly data: WorkOrderListResponse;
+    readonly data: HomeownerWorkOrderListResponse;
   };
   readonly checkServiceability: {
     readonly params: undefined;

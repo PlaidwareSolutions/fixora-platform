@@ -26,6 +26,7 @@ import type { TransitionSink } from '../ports/transition-sink.js';
  * the test scripts per technician.
  */
 import {
+  NO_WORK,
   ALL,
   FIXTURE,
   HOMEOWNER_WINDOW,
@@ -612,6 +613,7 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
           operationId: randomUUID(),
           requestId: id,
           reasonCode: 'NO_LONGER_NEEDED',
+          readWork: NO_WORK,
         }),
       ),
     ).rejects.toMatchObject({ code: 'FULFILLMENT_ACTOR_NOT_PERMITTED' });
@@ -622,6 +624,7 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
           operationId: randomUUID(),
           requestId: id,
           reasonCode: 'FREE TEXT',
+          readWork: NO_WORK,
         }),
       ),
     ).rejects.toMatchObject({ code: 'FULFILLMENT_REQUEST_INVALID' });
@@ -631,6 +634,7 @@ describe('FIX-FUL-002 Part A: requests, candidates and serial offers', () => {
         operationId: randomUUID(),
         requestId: id,
         reasonCode: 'NO_LONGER_NEEDED',
+        readWork: NO_WORK,
       }),
     );
     expect(cancelled.data.request.state).toBe('CANCELLED');

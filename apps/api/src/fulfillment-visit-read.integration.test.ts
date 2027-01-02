@@ -87,7 +87,7 @@ describe('FIX-FUL-007: the visit read model over HTTP', () => {
       readonly tech?: string;
       readonly appointment?: 'CONFIRMED' | 'EN_ROUTE' | 'ARRIVED' | 'CANCELLED' | null;
       readonly staff?: boolean;
-      readonly state?: 'ASSIGNED' | 'SCHEDULED';
+      readonly state?: 'ASSIGNED' | 'SCHEDULED' | 'MANUAL_DISPATCH';
       readonly requester?: string;
       /** The household's times ended before now. */
       readonly timesOver?: boolean;
@@ -454,7 +454,12 @@ describe('FIX-FUL-007: the visit read model over HTTP', () => {
 
   test('the times of the household are over and no visit is booked: every reader of the request is told, by the clock of the server', async () => {
     const times = async (over: Parameters<typeof seed>[0], caller = ownerPerson()) => {
-      const { requestId } = await seed(over);
+      const { requestId, assignmentId } = await seed(over);
+      if (over?.state === 'MANUAL_DISPATCH')
+        await sql(
+          "UPDATE fulfillment.assignments SET ended_at = assigned_at + interval '1 minute', end_reason = 'STAFF_TAKEOVER' WHERE id = $1",
+          [assignmentId],
+        );
       const read = await get('getServiceRequest', `/service-requests/${requestId}`, caller);
       expect(read.status).toBe(200);
       return Object.hasOwn(read.data, 'times_passed') ? read.data.times_passed : 'absent';
@@ -465,6 +470,11 @@ describe('FIX-FUL-007: the visit read model over HTTP', () => {
     expect(await times({ ...none, timesOver: true }, member)).toBe(true);
     expect(await times({ appointment: 'CANCELLED', timesOver: true })).toBe(true);
     expect(await times({ appointment: 'CONFIRMED', timesOver: true })).toBe('absent');
+    // it waits for a person, with no assignment left: said to both, whoever may cancel
+    const waits = { appointment: null, state: 'MANUAL_DISPATCH' } as const;
+    expect(await times(waits)).toBe('absent');
+    expect(await times({ ...waits, timesOver: true })).toBe(true);
+    expect(await times({ ...waits, timesOver: true }, member)).toBe(true);
   });
 
   describe('ListMyAssignments', () => {

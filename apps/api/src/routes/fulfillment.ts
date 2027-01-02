@@ -717,10 +717,12 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
         // G-FUL-002-1 step 1b: whether THIS viewer may cancel now; the permission of the cancel route is
         // asked on the resource that route authorises on
         const resource = await onRequest(request);
+        const requestId = pathId(request, 'requestId', 'request_id');
         return ok(
-          await queries.getServiceRequest(pathId(request, 'requestId', 'request_id'), {
+          await queries.getServiceRequest(requestId, {
             userId: actingUser(request).userId,
             mayCancel: await holds(request, SERVICE_REQUEST_CANCEL, { resource }),
+            readWork: () => workOfRequests([requestId]),
           }),
         );
       },
@@ -731,8 +733,9 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       operationId: 'cancelServiceRequest',
       permission: SERVICE_REQUEST_CANCEL,
       resource: onRequest,
-      errors: COMMAND_ERRORS,
+      errors: [...COMMAND_ERRORS, error('FULFILLMENT_PORT_UNAVAILABLE')],
       handle: async (request) => {
+        const requestId = pathId(request, 'requestId', 'request_id');
         const body = readBody(request.body, ['reason_code']);
         if (
           typeof body.reason_code !== 'string' ||
@@ -743,8 +746,9 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
         const result = await commands.cancelServiceRequest(transactionOf(request), {
           actor: actingUser(request),
           operationId: crypto.randomUUID(),
-          requestId: pathId(request, 'requestId', 'request_id'),
+          requestId,
           reasonCode: body.reason_code,
+          readWork: () => workOfRequests([requestId]),
         });
         return ok(result.data);
       },

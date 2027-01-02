@@ -13,7 +13,7 @@ import {
   appRejection,
   useTestDatabase,
 } from '../../infrastructure/repositories/fulfillment.test-support.js';
-import { EVERY_ROW, at } from './application.test-support.js';
+import { NO_WORK, EVERY_ROW, at } from './application.test-support.js';
 import { createWorld } from './part-b.test-support.js';
 
 /**
@@ -402,6 +402,7 @@ describe('FIX-FUL-008 GAP-2: the staff takeover', () => {
         operationId: randomUUID(),
         requestId: visit.requestId,
         reasonCode: 'NO_LONGER_NEEDED',
+        readWork: NO_WORK,
       }),
     );
     const [row] = await sql<{ id: string; end_reason: string }>(
@@ -423,6 +424,7 @@ describe('FIX-FUL-008 GAP-2: the staff takeover', () => {
           operationId,
           requestId: visit.requestId,
           reasonCode: 'NO_LONGER_NEEDED',
+          readWork: NO_WORK,
         }),
       );
     const move = (name: 'markTechnicianEnRoute' | 'markTechnicianArrived') =>
@@ -461,6 +463,7 @@ describe('FIX-FUL-008 GAP-2: the staff takeover', () => {
           operationId: randomUUID(),
           requestId: visit.requestId,
           reasonCode: 'NO_LONGER_NEEDED',
+          readWork: NO_WORK,
         }),
       ),
     );
@@ -477,6 +480,7 @@ describe('FIX-FUL-008 GAP-2: the staff takeover', () => {
           operationId,
           requestId: visit.requestId,
           reasonCode: 'NO_LONGER_NEEDED',
+          readWork: NO_WORK,
         }),
       );
     const done = await cancel();

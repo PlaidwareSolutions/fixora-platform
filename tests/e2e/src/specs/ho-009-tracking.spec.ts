@@ -78,6 +78,16 @@ interface Stub {
   current: string | null;
   /** The request's work order, by its state; without one the server lists none. */
   workState?: string;
+  /** More than one work order, oldest first; then `workState` is not read. */
+  workStates?: readonly string[];
+  /** What the server says of the start of each of them, in the same order; without it, as an older server. */
+  workStarts?: readonly ('NOT_STARTED' | 'STARTED' | 'NOT_KNOWN')[];
+  /** Set: reading the work orders fails with this status while it stays so. */
+  workDown?: 403 | 503;
+  /** While set, the read of the work orders waits for it. */
+  workHold?: Promise<void>;
+  /** How often the work orders were read. */
+  workReads?: number;
   /** Set: reading this appointment fails while it stays so. */
   unreadable?: string;
   /** How it fails; 503 when not set. */
@@ -263,23 +273,32 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
     });
   });
   // FIX-HO-011: the request's work orders (none: the request screen stays the Wave 4 view)
-  await page.route(`${API_ORIGIN}/api/v1/service-requests/${REQUEST}/work-orders`, (route) =>
-    answer(route, 200, {
-      data: {
-        work_orders:
-          stub.workState === undefined
-            ? []
-            : [
-                {
-                  id: WORK_ORDER,
-                  service_request_id: REQUEST,
-                  state: stub.workState,
-                  state_changed_at: '2030-01-01T00:00:00.000Z',
-                  version: 1,
-                },
-              ],
-      },
-    }),
+  await page.route(
+    `${API_ORIGIN}/api/v1/service-requests/${REQUEST}/work-orders`,
+    async (route) => {
+      stub.workReads = (stub.workReads ?? 0) + 1;
+      await stub.workHold;
+      if (stub.workDown !== undefined)
+        return answer(
+          route,
+          stub.workDown,
+          error(stub.workDown === 403 ? 'AUTH_FORBIDDEN' : 'INTERNAL_UNEXPECTED'),
+        );
+      return answer(route, 200, {
+        data: {
+          work_orders: (
+            stub.workStates ?? (stub.workState === undefined ? [] : [stub.workState])
+          ).map((state, i) => ({
+            id: i === 0 ? WORK_ORDER : `99999999-9999-4999-8999-99999999999${String(i)}`,
+            service_request_id: REQUEST,
+            state,
+            state_changed_at: '2030-01-01T00:00:00.000Z',
+            version: 1,
+            ...(stub.workStarts === undefined ? {} : { work_start: stub.workStarts[i] }),
+          })),
+        },
+      });
+    },
   );
   await page.route(`${API_ORIGIN}/api/v1/appointments/*`, (route) => {
     const id = route.request().url().split('/').pop() ?? '';
@@ -469,6 +488,193 @@ for (const visit of ['none', 'cancelled'] as const) {
     expect(stub.posted.map(({ path }) => path)).toEqual(['cancel-request']);
   });
 }
+
+test('the times of a request that waits for a person are over: the page says so, and the person can cancel and start again', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    requestState: 'MANUAL_DISPATCH',
+    current: null,
+    requestCancel: ['OTHER'],
+    timesPassed: true,
+  });
+  await open(page);
+  const passed = page.getByTestId('request-times-passed');
+  await expect(page.getByTestId('request-title')).toHaveText('A person is looking at your request');
+  await expect(page.getByTestId('request-text')).toHaveText(
+    'It is waiting for a person at Fixora.',
+  );
+  await expect(passed).toContainText('cancel this request and send a new one');
+  await expect(passed).not.toContainText(/technician|charged/);
+  await checkAccessibility();
+  await page.reload();
+  await expect(passed.getByRole('link', { name: 'Open your result' })).toBeVisible();
+  await page.getByTestId('cancel-request-open').click();
+  await page.getByLabel('Another reason').check();
+  await page.getByTestId('cancel-send').click();
+  await expect(page.getByTestId('request-title')).toHaveText('This request was cancelled');
+  await expect(passed).toHaveCount(0);
+  expect(stub.posted.map(({ path }) => path)).toEqual(['cancel-request']);
+});
+
+const WAITS_OVER = {
+  requestState: 'MANUAL_DISPATCH',
+  current: null,
+  requestCancel: ['OTHER'],
+  timesPassed: true,
+} as const;
+const EARLIER_TEXT =
+  'It is waiting for a person at Fixora. No technician is booked yet and no appointment time is confirmed.';
+
+for (const [name, over] of [
+  // the server offers no cancelling then
+  ['has started', { workState: 'IN_PROGRESS', requestCancel: [] }],
+  ['is completed', { workState: 'COMPLETED', requestCancel: [] }],
+  ['was cancelled, so it may have started', { workState: 'CANCELLED' }],
+  [
+    'was cancelled after its start',
+    { workState: 'CANCELLED', workStarts: ['STARTED'], requestCancel: [] },
+  ],
+  [
+    'was cancelled long ago',
+    { workState: 'CANCELLED', workStarts: ['NOT_KNOWN'], requestCancel: [] },
+  ],
+  ['cannot be read', { workDown: 503 }],
+  ['may not be read', { workDown: 403 }],
+] as const) {
+  test(`the times of a request that waits for a person are over and its work ${name}: nobody is told to cancel and start again`, async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const stub = await install(page, { ...WAITS_OVER, ...over, question: QUESTION });
+    await open(page);
+    // the question stands wherever the note does not
+    await expect(page.getByTestId('keep-looking')).toBeVisible();
+    await expect.poll(() => stub.workReads).toBe(1);
+    // the answer has arrived
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByTestId('request-text')).toHaveText(EARLIER_TEXT);
+    await expect(page.getByTestId('request-times-passed')).toHaveCount(0);
+    expect(await text(page)).not.toContain('send a new one');
+  });
+}
+
+test('the times of a request that waits for a person are over: the note waits for the read of the work, and then stands in place of the question and its thank-you', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  let read = (): void => undefined;
+  const workHold = new Promise<void>((resolve) => {
+    read = resolve;
+  });
+  const stub = await install(page, {
+    ...WAITS_OVER,
+    workState: 'ARRIVED',
+    workHold,
+    question: QUESTION,
+  });
+  await open(page);
+  const passed = page.getByTestId('request-times-passed');
+  const question = page.getByTestId('keep-looking');
+  await expect(page.getByTestId('request-text')).toHaveText(EARLIER_TEXT);
+  await expect(question).toBeVisible();
+  await expect(passed).toHaveCount(0);
+  // answered before the page knew: the thank-you would be untrue beside the note
+  await page.getByTestId('keep-looking-yes').click();
+  await expect(question).toHaveAttribute('data-step', 'thanks');
+  read();
+  await expect(passed).toContainText('cancel this request and send a new one');
+  await expect(question).toHaveCount(0);
+  await expect(page.locator('#request-heading')).toBeFocused();
+  expect(await text(page)).not.toContain('go on looking');
+  // one read for the note and for the way to the payment page
+  expect(stub.workReads).toBe(1);
+  // asked again: still no question, and the way on is there
+  stub.question = QUESTION;
+  await page.reload();
+  await expect(passed).toBeVisible();
+  await expect(question).toHaveCount(0);
+  await expect(page.getByTestId('keep-looking-status')).toHaveText('');
+  await expect(page.getByTestId('cancel-request-open')).toBeVisible();
+  await checkAccessibility();
+});
+
+for (const visit of ['none', 'cancelled'] as const) {
+  for (const [name, work] of [
+    ['was cancelled for a second technician', { workStates: ['CANCELLED', 'CREATED'] }],
+    [
+      'was started by the first technician',
+      {
+        workStates: ['CANCELLED', 'CREATED'],
+        workStarts: ['STARTED', 'NOT_STARTED'],
+        requestCancel: [],
+      },
+    ],
+    ['is in progress', { workState: 'IN_PROGRESS', requestCancel: [] }],
+    ['cannot be read', { workDown: 503 }],
+  ] as const) {
+    if (visit === 'cancelled' && name === 'is in progress') continue;
+    test(`the times of a job are over, visit ${visit}, and its work ${name}: no charge is ruled out and nobody is told to start again`, async ({
+      page,
+      signInAs,
+    }) => {
+      await signInAs('homeowner');
+      const stub = await install(page, {
+        requestState: visit === 'none' ? 'ASSIGNED' : 'SCHEDULED',
+        current: visit === 'none' ? null : APPT,
+        appointments: { [APPT]: appointment({ state: 'CANCELLED' }) },
+        requestCancel: ['OTHER'],
+        timesPassed: true,
+        ...work,
+      });
+      await open(page);
+      await expect.poll(() => stub.workReads).toBe(1);
+      await page.waitForLoadState('networkidle');
+      const passed = page.getByTestId('request-times-passed');
+      await expect(passed).toContainText('have passed, and no visit is booked.');
+      await expect(passed).toContainText('Your request is still open.');
+      await expect(passed).not.toContainText(/charged|send a new one/);
+      await expect(passed.getByRole('link', { name: 'Open your result' })).toHaveCount(0);
+      if ('requestCancel' in work) {
+        await expect(page.getByTestId('cancel-none')).toHaveAttribute('data-kind', 'work_began');
+        await expect(page.getByTestId('cancel-request-open')).toHaveCount(0);
+      } else await expect(page.getByTestId('cancel-request-open')).toBeVisible();
+    });
+  }
+}
+
+for (const [requestState, current] of [
+  ['ASSIGNED', null],
+  ['SCHEDULED', APPT],
+  ['MANUAL_DISPATCH', null],
+] as const)
+  test(`the times of a job in ${requestState} are over, the first technician never started: with a cancelled work order too the page says how to start again`, async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await install(page, {
+      requestState,
+      current,
+      appointments: { [APPT]: appointment({ state: 'CANCELLED' }) },
+      requestCancel: ['OTHER'],
+      timesPassed: true,
+      workStates: ['CANCELLED', 'CREATED'],
+      workStarts: ['NOT_STARTED', 'NOT_STARTED'],
+    });
+    await open(page);
+    const passed = page.getByTestId('request-times-passed');
+    await expect(passed).toContainText('cancel this request and send a new one');
+    await expect(passed.getByRole('link', { name: 'Open your result' })).toBeVisible();
+    if (requestState === 'MANUAL_DISPATCH') await expect(passed).not.toContainText('charged');
+    else await expect(passed).toContainText('you are not charged for it');
+  });
 
 test('times that are over, for a member who cannot cancel: who can is named, and no charge is spoken of', async ({
   page,
@@ -1039,8 +1245,10 @@ test('nothing to cancel here: the page says what to do instead, and nothing once
   await expect(page.getByTestId('cancel-open')).toHaveText('Cancel this appointment');
   await expect(none).toHaveCount(0);
   stub.workState = 'IN_PROGRESS';
+  stub.appointments[APPT] = appointment({ state: 'ARRIVED' });
   await page.reload();
   await expect(none).toHaveAttribute('data-kind', 'work_started');
+  await expect(none).toContainText('so only a person at Fixora can stop it now');
   await expect(none).not.toContainText(/on the way|has arrived/);
   stub.workState = 'COMPLETED';
   await page.reload();
@@ -1050,6 +1258,176 @@ test('nothing to cancel here: the page says what to do instead, and nothing once
   await page.reload();
   await expect(page.getByTestId('request-title')).toHaveText('This request was cancelled');
   await expect(none).toHaveCount(0);
+});
+
+const STARTED =
+  'Work on this request was started, so you cannot cancel it here. A person at Fixora can help.';
+const CAN_STOP = 'so only a person at Fixora can stop it now';
+for (const [name, over] of [
+  ['IN_PROGRESS', { workState: 'IN_PROGRESS' }],
+  ['COMPLETED', { workState: 'COMPLETED' }],
+  ['CANCELLED', { workStates: ['CANCELLED'], workStarts: ['STARTED'] as const }],
+] as const)
+  test(`work that was started, its work order ${name}: the page says why nothing can be cancelled here, in every state of the request`, async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const stub = await install(page, {
+      requestState: 'MANUAL_DISPATCH',
+      current: null,
+      requestCancel: [],
+      ...over,
+    });
+    await open(page);
+    const none = page.getByTestId('cancel-none');
+    const noCancel = async () => {
+      await expect(none).toHaveAttribute('data-kind', 'work_began');
+      await expect(none).toContainText(STARTED);
+      await expect(none.getByRole('link', { name: 'Contact support' })).toBeVisible();
+      await expect(page.getByRole('button', { name: /cancel/i })).toHaveCount(0);
+      expect(await text(page)).not.toMatch(/charge|Your technician marked/);
+    };
+    await noCancel();
+    await expect(page.getByTestId('work-began')).toHaveText(
+      'Work on this request began on an earlier visit. A person at Fixora is looking at it.',
+    );
+    await checkAccessibility();
+
+    stub.requestState = 'ASSIGNED';
+    await page.reload();
+    await noCancel();
+    await expect(page.getByTestId('work-began')).toHaveCount(0);
+
+    // a visit that is still to come: there is nothing to stop yet
+    if (name !== 'IN_PROGRESS') return;
+    stub.requestState = 'SCHEDULED';
+    stub.current = APPT;
+    stub.appointments[APPT] = appointment();
+    await page.reload();
+    await page.waitForLoadState('networkidle');
+    await noCancel();
+    await expect(none).not.toContainText(CAN_STOP);
+    // the technician starts there: now there is
+    stub.appointments[APPT] = appointment({ state: 'ARRIVED' });
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(none).toHaveAttribute('data-kind', 'work_started');
+  });
+
+test('a planned visit can be cancelled where the whole request cannot, and the page says so', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    requestCancel: [],
+    workStates: ['CANCELLED', 'CREATED'],
+    workStarts: ['STARTED', 'NOT_STARTED'],
+  });
+  await open(page);
+  const none = page.getByTestId('cancel-none');
+  await expect(page.getByTestId('cancel-open')).toHaveText('Cancel this appointment');
+  await expect(none).toHaveAttribute('data-kind', 'work_began_visit');
+  await expect(none).toContainText('you cannot cancel the whole request here');
+  await expect(page.getByTestId('cancel-request-open')).toHaveCount(0);
+  await checkAccessibility();
+  stub.workStarts = ['NOT_KNOWN', 'NOT_STARTED'];
+  await page.reload();
+  await expect(page.getByTestId('cancel-open')).toHaveText('Cancel this appointment');
+  await expect(none).toHaveAttribute('data-kind', 'start_not_known_visit');
+  await expect(none).toContainText('but not the whole request here');
+});
+
+for (const [name, over] of [
+  ['is not recorded', { workState: 'CANCELLED', workStarts: ['NOT_KNOWN'] as const }],
+  ['cannot be read', { workDown: 503 as const }],
+] as const)
+  test(`whether work began ${name}: the page says it cannot be cancelled here, never that it has started`, async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const stub = await install(page, {
+      requestState: 'MANUAL_DISPATCH',
+      current: null,
+      requestCancel: [],
+      ...over,
+    });
+    await open(page);
+    const none = page.getByTestId('cancel-none');
+    await expect(none).toHaveAttribute('data-kind', 'start_not_known');
+    await expect(none).toContainText(
+      'Either we cannot see whether work on it has started, or somebody else asked for the visit.',
+    );
+    await expect(none.getByRole('link', { name: 'Contact support' })).toBeVisible();
+    await expect(page.getByTestId('work-began')).toHaveCount(0);
+    // known after all: the page says so without a reload
+    delete stub.workDown;
+    stub.workState = 'IN_PROGRESS';
+    delete stub.workStarts;
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(none).toHaveAttribute('data-kind', 'work_began');
+    await expect(page.getByTestId('work-began')).toBeVisible();
+  });
+
+test('"never started" is not believed once the work can no longer be read', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { ...WAITS_OVER, workState: 'ARRIVED' });
+  await open(page);
+  const passed = page.getByTestId('request-times-passed');
+  await expect(passed).toContainText('cancel this request and send a new one');
+  stub.workDown = 503;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(passed).toHaveCount(0);
+  await expect(page.getByTestId('request-text')).toHaveText(EARLIER_TEXT);
+  delete stub.workDown;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(passed).toBeVisible();
+});
+
+test('a cancellation refused because work was started says so, and the page follows', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    requestState: 'MANUAL_DISPATCH',
+    current: null,
+    requestCancel: ['OTHER'],
+    workState: 'ARRIVED',
+    posts: [
+      {
+        status: 409,
+        body: {
+          error: {
+            ...error('FULFILLMENT_PRECONDITION_NOT_MET').error,
+            details: { precondition: 'WORK_STARTED', next_step: 'CONTACT_FIXORA' },
+          },
+        },
+        meanwhile: { requestCancel: [] },
+      },
+    ],
+  });
+  await open(page);
+  await page.getByTestId('cancel-request-open').click();
+  await page.getByLabel('Another reason').check();
+  stub.workState = 'IN_PROGRESS';
+  await page.getByTestId('cancel-send').click();
+  const refused = page.getByTestId('cancel-request-refused');
+  await expect(refused).toHaveAttribute('data-kind', 'work_started');
+  await expect(refused).toContainText('Nothing was changed.');
+  await expect(refused.getByRole('link', { name: 'Contact support' })).toBeVisible();
+  await expect(page.getByTestId('work-began')).toBeVisible();
+  await checkAccessibility();
+  await refused.getByRole('button', { name: 'Back to your request' }).click();
+  await expect(page.getByTestId('cancel-none')).toContainText(STARTED);
+  await expect(page.locator('#request-heading')).toBeFocused();
 });
 
 test('the one "Cancel" stays the same while a new time is sent and after it was refused', async ({
@@ -1528,12 +1906,12 @@ test('a new visit after a cancelled one is never headed "No visit is planned now
   await expect(title).toHaveText('Your appointment is scheduled');
 });
 
-for (const [workState, title, underWay] of [
+for (const [workState, title, started] of [
   ['IN_PROGRESS', "Your technician's visit", true],
   ['COMPLETED', "Your technician's visit is over", false],
   ['CANCELLED', "Your technician's visit", false],
 ] as const) {
-  test(`a refused cancel while the work is ${workState}: "on the way or has arrived" is said ${underWay ? '' : 'never '}then`, async ({
+  test(`a refused cancel while the work is ${workState}: "on the way or has arrived" is never said then${started ? ', but that work was started' : ''}`, async ({
     page,
     signInAs,
   }) => {
@@ -1550,7 +1928,8 @@ for (const [workState, title, underWay] of [
     await page.getByTestId('cancel-send').click();
     const refused = page.getByTestId('cancel-request-refused');
     await expect(refused).toHaveAttribute('data-kind', 'changed');
-    await expect(refused.getByText('is on the way or has arrived')).toHaveCount(underWay ? 1 : 0);
+    await expect(refused.getByText(STARTED)).toHaveCount(started ? 1 : 0);
+    await expect(refused).not.toContainText(/on the way|has arrived/);
   });
 }
 

@@ -609,9 +609,7 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
       audience: 'homeowner-request',
       errors: [REQUEST_INVALID],
       handle: async (request) =>
-        ok(
-          await queries.listWorkOrdersForServiceRequest(pathId(request, 'requestId', 'request_id')),
-        ),
+        ok(await queries.listWorkOrdersForHomeowner(pathId(request, 'requestId', 'request_id'))),
     }),
     ...(
       [

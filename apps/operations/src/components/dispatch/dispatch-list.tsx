@@ -10,7 +10,7 @@ import { readableCode } from '../../lib/words';
 import { shortRef } from '../review/labels';
 import { OfflineNotice } from '../offline-notice';
 import { DispatchNotice } from './dispatch-notice';
-import { dispatchReason, requestStateLabel } from './labels';
+import { dispatchReason, requestStateLabel, timesPassedNote } from './labels';
 import { Cell, Empty, Loading, Records, RowHead, When } from '../blocks';
 import { CheckedField, NOT_AN_IDENTIFIER } from '../checked-field';
 import { PageHead, RefreshButton } from '../page-head';
@@ -31,6 +31,7 @@ import { useSecondFactor } from '../use-second-factor';
 const LIST_LIMIT = 50;
 
 function Row({ entry }: { readonly entry: DispatchException }) {
+  const note = timesPassedNote(entry);
   return (
     <tr role="row">
       <RowHead>
@@ -51,6 +52,7 @@ function Row({ entry }: { readonly entry: DispatchException }) {
       <Cell label="ZIP">{entry.postal_code ?? 'Not recorded'}</Cell>
       <Cell label="Recorded reason">
         {entry.reason === null ? 'None recorded' : dispatchReason(entry.reason)}
+        {note === undefined ? null : <p className="row-note">{note}</p>}
       </Cell>
     </tr>
   );

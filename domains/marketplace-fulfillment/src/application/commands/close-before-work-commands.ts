@@ -23,7 +23,7 @@ import {
 import { STAFF_CLOSE_REASONS } from '../../domain/value-objects/staff-reasons.js';
 import type { AssignmentWork } from '../../domain/value-objects/visit-work.js';
 import { UNREACHED_HOMEOWNER_POLICY_NAME } from '../../policies/unreached-homeowner.js';
-import { readFact } from './read-fact.js';
+import { requireNoWork } from './no-work-started.js';
 import {
   type CommandResult,
   type FulfillmentRuntime,
@@ -94,7 +94,6 @@ export interface CloseBeforeWorkInput {
 }
 
 const HOUR_MS = 60 * 60 * 1000;
-const isWorkList = (value: unknown): value is readonly AssignmentWork[] => Array.isArray(value);
 
 /** What staff read about the tries. */
 export async function homeownerContacts(
@@ -243,22 +242,6 @@ async function requireTriedEnough(
   }
   await recordPolicyDecision(runtime, tx, request.id, decision, now);
   return decision.policyVersion;
-}
-
-/** Refuses once work has started, for any assignment the request ever had. */
-async function requireNoWork(
-  runtime: FulfillmentRuntime,
-  readWork: CloseBeforeWorkInput['readWork'],
-): Promise<void> {
-  const work = await readFact(runtime.logger, 'state of the work', readWork, isWorkList);
-  if (work === undefined) throw new AppError(FULFILLMENT_PORT_UNAVAILABLE);
-  if (work.some((one) => one.work === 'COMPLETED')) throw precondition('WORK_COMPLETED');
-  if (work.some((one) => one.work === 'STARTED' || one.work === 'STOP_CONFIRMED')) {
-    throw precondition('WORK_STARTED');
-  }
-  if (work.some((one) => one.work !== 'NOT_STARTED')) {
-    throw new AppError(FULFILLMENT_PORT_UNAVAILABLE);
-  }
 }
 
 export async function closeServiceRequestBeforeWork(

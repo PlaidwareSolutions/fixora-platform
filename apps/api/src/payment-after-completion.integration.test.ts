@@ -591,7 +591,10 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
       reason_code: 'CUSTOMER_REQUEST',
       work_started_seen: true,
     });
-    await cancel(started);
+    // the rule of G-FUL-002-1
+    const refused = await askToCancel(started);
+    expect([refused.status, refused.code]).toEqual([409, 'FULFILLMENT_PRECONDITION_NOT_MET']);
+    expect(JSON.stringify(refused.body)).toContain('WORK_STARTED');
 
     const released = (providerReference: string) =>
       succeed({

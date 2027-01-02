@@ -36,6 +36,8 @@ export type {
   EndedAssignmentStatus,
   EndedAssignmentWorkOrderListDto,
   EvidenceLimitsDto,
+  HomeownerWorkOrderDto,
+  HomeownerWorkOrderListDto,
   InstalledPartDto,
   InstalledPartsDto,
   WorkTasksDto,

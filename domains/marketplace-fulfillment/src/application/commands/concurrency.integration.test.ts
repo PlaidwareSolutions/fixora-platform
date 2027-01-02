@@ -10,7 +10,7 @@ import { appointmentRepository } from '../../infrastructure/repositories/appoint
 import { useTestDatabase } from '../../infrastructure/repositories/fulfillment.test-support.js';
 import { matchCandidateRepository } from '../../infrastructure/repositories/match-candidate-repository.js';
 import { serviceRequestRepository } from '../../infrastructure/repositories/service-request-repository.js';
-import { EVERY_ROW, at } from './application.test-support.js';
+import { NO_WORK, EVERY_ROW, at } from './application.test-support.js';
 import { SYSTEM_EXPIRY, SYSTEM_MATCHING, createWorld } from './part-b.test-support.js';
 
 /**
@@ -403,6 +403,7 @@ describe('FIX-FUL-002 Part B: the concurrency battery', { timeout: 120_000 }, ()
             operationId: randomUUID(),
             requestId: seeded.requestId,
             reasonCode: 'NO_LONGER_NEEDED',
+            readWork: NO_WORK,
           }),
         );
       const results = await bothReadFirst(seeded.requestId, [
@@ -800,6 +801,7 @@ describe('FIX-FUL-002 Part B: the concurrency battery', { timeout: 120_000 }, ()
             operationId: randomUUID(),
             requestId: assigned.requestId,
             reasonCode: 'NO_LONGER_NEEDED',
+            readWork: NO_WORK,
           }),
         );
       await world.visitDayHasCome(visit.data.appointment.id);
