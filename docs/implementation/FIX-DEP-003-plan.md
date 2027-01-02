@@ -90,7 +90,7 @@ Each new rule broken by hand, the named tests then failing (2026-12-01):
 
 | AC | Part 1 |
 | --- | --- |
-| AC-1 The Production manifests exist with `null` IDs and pass the rules; one sharing any ID, reference or secret with Development or Staging is refused (tested) | Met: D-1, D-3, D-7, D-8; `RAILWAY_ISOLATION`, `R2_ISOLATION`, `CLOUDFLARE_ZONE_SHARED` tests |
+| AC-1 The Production manifests exist with `null` IDs and pass the rules; one sharing any ID, reference or secret with Development or Staging is refused (tested) | Met but for the workspace ID, which is not compared (H-6, OD-W11-03): D-1, D-3, D-7, D-8; `RAILWAY_ISOLATION` (since 2027-01-01 also the staff-access audience tag), `R2_ISOLATION`, `CLOUDFLARE_ZONE_SHARED` tests |
 | AC-2 `apply` refuses Production while any ID is `null`, and while each of `region`, `budget`, `providerBackups`, `pitr` is unset (each tested) | Met: D-2 |
 | AC-3 Part 2 only: `verify` reports no drift and every sealed name present | Part 2 |
 | AC-4 Every adapter reads `none` or refusing in Production after `apply` | Enforced in the manifest (D-5); the live read is Part 2's `verify` |

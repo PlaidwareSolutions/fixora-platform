@@ -1839,12 +1839,27 @@ export function sameBudget(a, b) {
 /** A Railway reference to shared (project-wide) variables, `${{shared.KEY}}`, spaces allowed. */
 const SHARED_REFERENCE = /\$\{\{\s*shared\./;
 
+const STAFF_AUDIENCE_KEY = 'STAFF_EDGE_ACCESS_AUDIENCE';
+
+/** Every staff-access audience tag a manifest names, on any service; case and outer space do not make another tag. */
+function staffAudiencesOf(manifest) {
+  const services = Array.isArray(manifest?.services) ? manifest.services : [];
+  return new Set(
+    services
+      .map((service) => service?.variables?.[STAFF_AUDIENCE_KEY])
+      .filter((tag) => typeof tag === 'string' && tag.trim() !== '')
+      .map((tag) => tag.trim().toLowerCase()),
+  );
+}
+
 /**
  * The rules over every manifest of `deploy/railway/` together (FIX-DEP-002 D4, D9); `entries` is
  * `[{ fileName, manifest }]`. `RAILWAY_ISOLATION`: each file's `environment.name` is its file name
  * and one of `RAILWAY_ENVIRONMENTS`, its `requirement` is the one that owns that environment's
  * manifest, no file holds a `shared.` reference, and no project ID, environment ID or project name
- * appears in two files. `RAILWAY_BUDGET`: every environment a shared budget names has a manifest,
+ * appears in two files; and Production's staff-access audience tag is in no other manifest, so a
+ * sign-in to a test environment never opens a Production staff application (Development and Staging
+ * share theirs by decision P3b-D2 of FIX-SEC-005). `RAILWAY_BUDGET`: every environment a shared budget names has a manifest,
  * and each carries the same budget. Findings name the files, never an ID.
  */
 export function checkManifestSet(entries) {
@@ -1889,6 +1904,21 @@ export function checkManifestSet(entries) {
           ),
         );
       }
+    }
+  }
+  const isProduction = ({ fileName, manifest }) =>
+    fileName === `${PRODUCTION}.json` || manifest?.environment?.name === PRODUCTION;
+  for (const own of entries.filter(isProduction)) {
+    const tags = staffAudiencesOf(own.manifest);
+    for (const other of entries.filter((entry) => !isProduction(entry))) {
+      if (![...staffAudiencesOf(other.manifest)].some((tag) => tags.has(tag))) continue;
+      findings.push(
+        finding(
+          'RAILWAY_ISOLATION',
+          [own.fileName, other.fileName].sort().join(', '),
+          `name the same ${STAFF_AUDIENCE_KEY}: a test environment's staff sign-in would pass the Production check`,
+        ),
+      );
     }
   }
   const compared = new Set();

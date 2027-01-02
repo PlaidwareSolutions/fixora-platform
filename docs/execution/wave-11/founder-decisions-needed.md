@@ -285,7 +285,7 @@ Carried from earlier registers and relevant here (references only, section 3).
 - **Options.** (A) Before any real user: alerts on readiness failure, outbox backlog and oldest age, dead-lettered jobs, failed payments and notifications (FIX-OBS-003 metrics), error-rate spikes, backup failure; each alert naming its runbook. (B) Logs only. (C) A with dashboards first.
 - **Engineering recommendation.** A; no vendor implied.
 - **Placeholder until decided (fails closed).** A as a checklist line; blocking until a sink exists.
-- **A value for the owner (2026-12-31, G-PROD-006-5).** After how many minutes staff see that an expected payment report is missing: `PAYMENT_REPORT_WAIT_MINUTES`, 10 minutes to 3 days. 60 is a demo value, used until the owner decides.
+- **A value for the owner (2026-12-31, G-PROD-006-5).** After how many minutes staff see that expected payment reports stay away: `PAYMENT_REPORT_WAIT_MINUTES`, 10 minutes to 3 days. 60 is a demo value, used until the owner decides.
 
 ### OD-W11-23 Migration credential and Production release step (mechanics; carries M8, M5) — Adopt recommended
 
