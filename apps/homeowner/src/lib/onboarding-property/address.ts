@@ -55,7 +55,8 @@ export function validateAddress(fields: AddressFields): AddressErrors {
   const city = fields.city.trim();
   if (city === '') errors.city = 'Enter the city.';
   else if (city.length > MAX_ADDRESS_TEXT) errors.city = 'That is too long.';
-  if (!REGION.test(fields.region.trim())) errors.region = 'Enter the two-letter state.';
+  if (!REGION.test(fields.region.trim()))
+    errors.region = 'Enter the state as two letters, for example TX.';
   if (!ZIP.test(fields.postal.trim())) errors.postal = 'Enter a five-digit ZIP code.';
   return errors;
 }

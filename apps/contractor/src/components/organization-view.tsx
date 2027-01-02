@@ -98,8 +98,9 @@ export function OrganizationView({
           <span className="icon-chip" data-icon="building" aria-hidden="true" />
           <h1 id="no-org-heading">You are not part of a company yet</h1>
           <p>
-            There is nothing to show until your account belongs to a service company on Fixora. Ask
-            your company administrator to invite you, or{' '}
+            There is nothing to show until your account belongs to a service company on Fixora. If
+            you got an invitation link, open it and sign in there with this same email address.
+            Otherwise, ask your company administrator to invite you, or{' '}
             <Link className="in-text" href={ROUTES.support}>
               contact Fixora support
             </Link>

@@ -13,7 +13,14 @@ import { TryAgain } from './try-again';
  * reference on an unexpected failure. Copy is presentation only; the state comes from the code.
  */
 
-export type ViewState = ClientState | 'loading' | 'empty' | 'sign_in_unavailable' | 'code_expired';
+export type ViewState =
+  | ClientState
+  | 'loading'
+  | 'empty'
+  | 'sign_in_unavailable'
+  | 'code_expired'
+  | 'code_wrong'
+  | 'password_refused';
 
 const COPY: Readonly<Record<ViewState, { readonly title: string; readonly body: string }>> = {
   loading: { title: 'Loading', body: 'One moment.' },
@@ -22,6 +29,15 @@ const COPY: Readonly<Record<ViewState, { readonly title: string; readonly body: 
     title: 'That code or link has expired',
     body: 'Ask for a new one and try again.',
   },
+  code_wrong: {
+    title: 'That code is not right',
+    body: 'Type the code from our newest email to you, or ask for a new one.',
+  },
+  // the same words for an address without an account: it never says which of the two is wrong
+  password_refused: {
+    title: 'We could not sign you in',
+    body: 'Check your email address and your password. You can also sign in with a code we email you.',
+  },
   sign_in_unavailable: { title: 'Sign-in is not available yet', body: 'Please come back later.' },
   session_expired: {
     title: 'Your session has ended',
@@ -29,7 +45,7 @@ const COPY: Readonly<Record<ViewState, { readonly title: string; readonly body: 
   },
   not_registered: {
     title: 'Finish setting up your account',
-    body: 'Your account is not set up yet.',
+    body: 'A few steps are left before you can use this page.',
   },
   provider_unavailable: {
     title: 'Sign-in is temporarily unavailable',
@@ -96,6 +112,8 @@ const ICON: Readonly<Partial<Record<ViewState, string>>> = {
   loading: 'sync',
   empty: 'inbox',
   code_expired: 'link',
+  code_wrong: 'key',
+  password_refused: 'key',
   sign_in_unavailable: 'lock',
   session_expired: 'key',
   provider_unavailable: 'lock',
@@ -171,6 +189,14 @@ export function StateView({
       ) : null}
       {onRetry !== undefined && !signInAbove && (alwaysRetry || RETRYABLE.has(state)) ? (
         <TryAgain inRegion onRetry={onRetry} />
+      ) : null}
+      {state === 'not_registered' ? (
+        // the start page leads to the terms and the household, whichever is left
+        <p>
+          <Link href={ROUTES.home} className="button">
+            Finish setting up
+          </Link>
+        </p>
       ) : null}
       {state !== 'loading' && reference !== undefined ? (
         <p>

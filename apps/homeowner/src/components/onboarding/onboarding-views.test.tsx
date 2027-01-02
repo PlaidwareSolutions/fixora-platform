@@ -118,7 +118,11 @@ describe('the out-of-area view (AC-02, AC-03)', () => {
 });
 
 describe('the created view and the access states (AC-01, AC-11, AC-14)', () => {
-  const view = (market: string | null, access: 'waiting' | 'ready' | 'pending') =>
+  const view = (
+    market: string | null,
+    access: 'waiting' | 'ready' | 'pending',
+    diagnoseHref?: string,
+  ) =>
     html(
       <CreatedView
         property={property(market)}
@@ -126,8 +130,17 @@ describe('the created view and the access states (AC-01, AC-11, AC-14)', () => {
         onRecheck={noop}
         equipmentHref="/e"
         doneHref="/d"
+        diagnoseHref={diagnoseHref}
       />,
     );
+  it('goes on to the diagnosis the person came for, only where Fixora serves the home', () => {
+    expect(view('Some market', 'ready', '/go')).toContain(
+      '<a class="button" href="/go">Start the diagnosis</a>',
+    );
+    expect(view('Some market', 'ready')).not.toContain('Start the diagnosis');
+    expect(view(null, 'ready', '/go')).not.toContain('Start the diagnosis');
+    expect(view('Some market', 'waiting', '/go')).not.toContain('Start the diagnosis');
+  });
   it('names the market the server returned and links on once ready', () => {
     const markup = view('Some market', 'ready');
     expect(markup).toContain('Some market');

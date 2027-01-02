@@ -300,6 +300,9 @@ export function SentView({ statusLabel }: { readonly statusLabel: string }) {
         </span>
       </p>
       <p>
+        <Link href={ROUTES.services}>See your open services</Link>
+      </p>
+      <p>
         <Link href={ROUTES.home}>Back to home</Link>
       </p>
     </section>

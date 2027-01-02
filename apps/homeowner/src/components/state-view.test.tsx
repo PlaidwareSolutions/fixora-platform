@@ -9,6 +9,13 @@ const html = (props: Parameters<typeof StateView>[0]): string =>
   renderToStaticMarkup(<StateView {...props} />);
 
 describe('StateView', () => {
+  it('leads a person whose account is not finished to the step that is left', () => {
+    expect(html({ state: 'not_registered' })).toContain(
+      '<a class="button" href="/home">Finish setting up</a>',
+    );
+    expect(html({ state: 'forbidden' })).not.toContain('Finish setting up');
+  });
+
   it('a change that took too long: only the very same one counts once, a page is just read again', () => {
     expect(html({ state: 'timeout' })).toContain('Try again in a moment.');
     const sent = html({ state: 'timeout', change: true });

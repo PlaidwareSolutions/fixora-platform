@@ -110,6 +110,14 @@ describe('waits, stale data and the live region (AC-06, AC-07)', () => {
     expect(ready).not.toContain('status-refresh');
   });
 
+  it('says while it waits that the page can be left, and where the problem is found again', () => {
+    const waiting = html(status({ step: 'WAITING_FOR_PERSON' }));
+    expect(waiting).toContain('data-testid="status-leave"');
+    expect(waiting).toContain('href="/services"');
+    expect(waiting).toContain('href="/account/preferences"');
+    expect(html(status({ step: 'READY' }))).not.toContain('status-leave');
+  });
+
   it('AC-07: one polite region holds the step and every sentence that can appear while polling', () => {
     const markup = html(
       status({

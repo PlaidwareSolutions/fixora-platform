@@ -68,7 +68,7 @@ test('AC-01, AC-02, AC-10: sign-up is email first (code, then password), the acc
 
   // a wrong code is a stable error and keeps the person here, still without a password
   await confirmCode(page, '000000');
-  await expect(page.locator('section.state[role="alert"]')).toBeVisible();
+  await expect(page.locator('section.state[role="alert"]')).toContainText('That code is not right');
   expect(idp.hasPassword(EMAIL)).toBe(false);
   await checkAccessibility();
 

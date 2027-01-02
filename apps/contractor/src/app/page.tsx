@@ -43,6 +43,14 @@ export default function EntryPage() {
           </Link>
         </p>
       )}
+      <p>
+        New here? If you have an invitation link, open it first. If not, ask your company
+        administrator for one, or{' '}
+        <Link className="in-text" href={ROUTES.support}>
+          contact Fixora support
+        </Link>
+        .
+      </p>
     </Front>
   );
 }
