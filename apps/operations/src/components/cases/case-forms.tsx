@@ -187,6 +187,18 @@ export function AssignForm({
           be picked. <SupportReference reference={staff.state.refusal.reference} />
         </p>
       ) : null}
+      {staff.state.phase === 'ready' && staff.state.stale !== undefined ? (
+        <p
+          className="notice"
+          role="status"
+          data-testid="staff-stale"
+          data-refusal={staff.state.stale.id}
+        >
+          {caseCopy(staff.state.stale.id).title}. The staff list could not be read again. The one
+          shown was read earlier and may be out of date.{' '}
+          <SupportReference reference={staff.state.stale.reference} />
+        </p>
+      ) : null}
       <div className="field">
         <label htmlFor="assign-staff">Staff member</label>
         <select

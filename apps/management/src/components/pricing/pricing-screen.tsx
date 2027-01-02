@@ -431,7 +431,7 @@ export function PricingScreen() {
         title="Lowest job prices"
         lead="The least a technician may charge for a job. A lower price is refused, and the technician sees the lowest one."
         guard={`These are example amounts for testing ${PLACEHOLDER_MARK}. Nobody has approved a real price yet, and the live service does not accept these.`}
-        again={{ what: 'the prices', onClick: refresh, disabled: reading }}
+        again={{ what: 'the prices', onClick: refresh, reading }}
         aboutTitle="How a price changes"
         about={
           <>
@@ -470,6 +470,12 @@ export function PricingScreen() {
           }}
           reference={state.stale.reference}
         />
+      ) : null}
+      {state.phase === 'ready' && state.stale === undefined && state.data.marketsUnread ? (
+        <p className="notice" role="status" data-testid="places-unread">
+          The names of the places could not be read just now. The prices themselves are up to date.
+          Refresh to try again.
+        </p>
       ) : null}
       {state.phase === 'ready' && rows.length === 0 ? (
         <Empty icon="wallet" title="No trades yet.">

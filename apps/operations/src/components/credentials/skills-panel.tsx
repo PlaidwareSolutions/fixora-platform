@@ -14,7 +14,11 @@ import {
   skillChoices,
   switchSkill,
 } from '../../lib/credentials/skills';
-import { type SkillsData, useSkills } from '../../lib/credentials/use-credential-data';
+import {
+  type SkillsData,
+  type WorkbenchData,
+  useSkills,
+} from '../../lib/credentials/use-credential-data';
 import { useDraft } from '../../lib/review/use-draft';
 import { ShellContext, useShell } from '../../lib/shell-context';
 import { CheckedField } from '../checked-field';
@@ -108,19 +112,20 @@ function ReviseSkills({
 function Skills({
   context,
   technicianId,
-  version,
+  record,
 }: {
   readonly context: DecisionContext;
   readonly technicianId: string;
-  readonly version: number;
+  readonly record: WorkbenchData;
 }) {
-  const { state, refresh, busy } = useSkills(technicianId, version);
+  const { state, refresh, busy } = useSkills(technicianId, record);
   const shell = useShell();
   if (state.phase === 'loading') return <Loading>Reading the skills.</Loading>;
   if (state.phase === 'failed') return <CredentialNotice refusal={state.refusal} reads="unsaid" />;
   // a set older than the technician just read is on its way out: no change may start from it
   // (after a failed read none is on its way: the panel is switched off, and nobody waits for it)
-  const behind = busy || (state.stale === undefined && state.data.version < version);
+  const behind =
+    busy || (state.stale === undefined && state.data.version < record.technician.version);
   return (
     <ShellContext.Provider
       value={{
@@ -148,7 +153,7 @@ function Skills({
 export function SkillsPanel(props: {
   readonly context: DecisionContext;
   readonly technicianId: string;
-  readonly version: number;
+  readonly record: WorkbenchData;
 }) {
   const { permissions = [] } = useShell();
   if (

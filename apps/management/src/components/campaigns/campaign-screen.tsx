@@ -200,7 +200,11 @@ export function CampaignScreen({ campaignId }: { readonly campaignId: string }) 
         title={campaign === undefined ? 'Campaign' : campaign.display_name}
         tab="Campaign"
         lead="Where it stands, its next step, its versions and its runs."
-        again={{ what: 'the campaign', onClick: refresh, disabled: reading }}
+        again={{
+          what: 'the campaign',
+          onClick: refresh,
+          reading,
+        }}
       />
       <p className="notice" data-testid="marketing-off">
         {MARKETING_OFF_TEXT}

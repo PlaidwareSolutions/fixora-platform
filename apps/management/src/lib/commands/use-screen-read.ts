@@ -1,5 +1,6 @@
 'use client';
 
+import { usePageRead } from '@fixora/staff-shell';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../app-context';
@@ -27,9 +28,13 @@ export interface ScreenRead<T, R> {
   readonly reading: boolean;
 }
 
+const whole = (): boolean => false;
+
 export function useScreenRead<T, R extends Refusal<string>>(
   read: (deps: CommandDeps) => Promise<CommandResult<T, R>>,
   report: { readonly name: string; readonly route: string },
+  /** A part that the screen can do without could not be read; that part says so. */
+  incomplete: (data: T) => boolean = whole,
 ): ScreenRead<T, R> {
   const deps = useCommandDeps();
   const { reporter } = useServices();
@@ -85,7 +90,13 @@ export function useScreenRead<T, R extends Refusal<string>>(
     });
   }, [deps, tick, reporter]);
 
-  return { state, refresh, reading: deps !== undefined && answered !== tick };
+  const reading = deps !== undefined && answered !== tick;
+  usePageRead(
+    reading,
+    state.phase === 'failed' ||
+      (state.phase === 'ready' && (state.stale !== undefined || incomplete(state.data))),
+  );
+  return { state, refresh, reading };
 }
 
 /**
