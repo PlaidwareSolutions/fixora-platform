@@ -15,6 +15,9 @@
  *   server draws the first frame with it, so the page never flashes. No person; it survives sign-out.
  * - `fixora.homeowner.tour` (`lib/tour/tour-offer.ts`, `localStorage`): the short tour was opened or
  *   refused on this device. No person; it survives sign-out, as the install offer's flags do.
+ * - `fixora.homeowner.unanswered-homes` (`lib/onboarding-property/unanswered-homes.ts`,
+ *   `sessionStorage`): the request code, household, person and time of a home whose answer was lost. No
+ *   address and no fingerprint of one; removed once answered, at sign-out and when the person changes.
  * - Every draft (diagnosis answers, capture items, forms) lives in component memory: an update can
  *   only lose one by reloading, which happens only when the person chooses it outside a critical
  *   workflow (D5, D6).
