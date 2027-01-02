@@ -705,6 +705,16 @@ describe('FIX-HO-013 D-5, D-6, D-8: the offer, the entry and the notices', () =>
     expect(html).not.toContain('Enter your card<');
   });
 
+  it('the same card again at a new price: the price is said, and the button is not "again"', () => {
+    const html = renderToStaticMarkup(
+      <OfferSection offer="authorize" resend priceChanged busy={false} onStart={noop} />,
+    );
+    expect(html).toContain(COMMAND_WORDS.keptPriceChanged);
+    expect(html).toContain(`>${COMMAND_WORDS.resend}</button>`);
+    expect(html).toContain('Do not enter your card again');
+    expect(html).not.toContain('you already made');
+  });
+
   it('rule 1: after the 202 the notice says nothing is confirmed; after a return, only Fixora decides', () => {
     expect(renderToStaticMarkup(<NoticeView notice={{ kind: 'sent', target }} />)).toContain(
       COMMAND_WORDS.sent,
@@ -760,6 +770,7 @@ describe('FIX-HO-013 H-5: raising the hold', () => {
     standing: 'NEEDED' | 'WAITING' | 'NOT_RAISED' | 'CHECKING',
     offered = true,
     newHold?: NewHoldView,
+    otherCardOffered = true,
   ) =>
     renderToStaticMarkup(
       <HoldRaiseSection
@@ -770,6 +781,7 @@ describe('FIX-HO-013 H-5: raising the hold', () => {
           ...(newHold === undefined ? {} : { newHold }),
         }}
         offered={offered}
+        otherCardOffered={otherCardOffered}
         busy={false}
         onAsk={noop}
         onOtherCard={noop}
@@ -786,6 +798,10 @@ describe('FIX-HO-013 H-5: raising the hold', () => {
     expect(section('WAITING', true, newHold)).not.toContain('<button');
     expect(section('NEEDED', false, newHold)).not.toContain('<button');
     expect(section('NEEDED')).not.toContain('payment-raise-other-card');
+    // an earlier request without an answer: first the page reads, then another card is asked for
+    const held = section('NEEDED', true, newHold, false);
+    expect(held).toContain('payment-raise-ask');
+    expect(held).not.toContain('payment-raise-other-card');
   });
 
   it('a card that was not accepted: another card and support are offered, not the same card again', () => {

@@ -376,3 +376,11 @@ Commerce refuses a card for a work order that was cancelled or closed, and while
 The page says why (`noCardWhy`, `NO_CARD_COPY`) and leads to the change; the pages of the work ask for nothing. The sentences are drafts on the OD-W6-12 list. Tests: `status.test.ts`, `load.test.ts`, `ho-013-payment-live.spec.ts`.
 
 **A page left open follows the news, both ways.** Without a card form it reads every minute and offers the card once the change was answered elsewhere. If it learns of a waiting change, or of the end of the work, while the card form is open or an entered card waits to be sent, the form closes for good and the reason takes its place and its focus: the change may bring another price, so the card is entered anew. Tests: `ho-013-payment-states.spec.ts`, the three "a change ..." cases.
+
+## Dated note (2027-01-01): a try without an answer stays open for its payment and version
+
+- **What is remembered.** While a payment step (the payment itself, its authorization, a raise of the hold) has a try without an answer, the page remembers it by the payment and its version, whatever is sent after it. Another price or another card is another request with another key, and its answer says nothing of the one before. So a refusal, a version conflict or a press without a connection then says that Fixora could not confirm the earlier one, never that nothing was sent. Only an answer under the same key, or another version of the payment, ends it. It lives in the open page only, as before.
+- **A new price after such a try.** The page says that the price has changed since the card was entered, and the button sends the authorization; it no longer says "again", because the new price is what is agreed to.
+- **No answer, then a stale sign-in.** The page asks for the sign-in, says that it could not confirm the try, and reads on by itself once the person is signed in.
+- **A raise without an answer.** "Use another card" is offered once the page was read again.
+- **Limit.** The refusals "payment cannot be taken now" are shown as they are: they say that nothing was charged, which stays true, and the open try is still remembered.

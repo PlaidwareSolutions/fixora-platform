@@ -1,4 +1,10 @@
-import { type ApiClient, type ApiResult, type Intent, isUuid } from '@fixora/api-client';
+import {
+  type ApiClient,
+  type ApiResult,
+  type CommandOutcome,
+  type Intent,
+  isUuid,
+} from '@fixora/api-client';
 import { createSessionController } from '@fixora/auth-client';
 import { describe, expect, it } from 'vitest';
 
@@ -23,6 +29,7 @@ import {
   sendAuthorize,
   settleCommand,
   stillUnsettled,
+  createOpenTries,
 } from './commands';
 import { PAY, V1, WO, paymentBody } from './fixtures.test-support';
 import type { ServicePayment } from './load';
@@ -59,7 +66,7 @@ async function book(answers: ApiResult<unknown>[]) {
   const session = await signedIn();
   const intents = createIntentBook();
   // as `useCommandBook`: with the same key, what was unclear stays so
-  const last = new Map<string, NonNullable<ReturnType<CommandDeps['last']>>>();
+  const last = new Map<string, CommandOutcome<unknown>>();
   const sent: { operation: string; input: Record<string, unknown> }[] = [];
   const api = {
     call: (operation: string, input: Record<string, unknown>) => {
@@ -76,7 +83,7 @@ async function book(answers: ApiResult<unknown>[]) {
     api,
     reread,
     online: () => true,
-    last: (step: string) => last.get(step),
+    tries: createOpenTries(),
     run: async (
       step: string,
       payload: string,
@@ -88,16 +95,19 @@ async function book(answers: ApiResult<unknown>[]) {
         send,
         refetch: reread,
         sleep: noSleep,
-        earlier: last.get(step)?.outcome,
+        earlier: last.get(step),
         ...(known === undefined ? {} : { intent: known }),
       });
       intents.record(step, payload, outcome);
-      last.set(step, { payload, outcome });
+      last.set(step, outcome);
       return outcome;
     },
   } satisfies CommandDeps & { readonly reread: () => Promise<void> };
   return { deps, sent, reads: () => read };
 }
+
+/** Another approved scope of the same work: another price. */
+const V2 = PAY;
 
 describe('FIX-HO-013 D-8: the authorization carries the version read and the provider reference, nothing else', () => {
   it('the body is exactly AuthorizePaymentV2Request (no amount, no card field)', () => {
@@ -157,7 +167,7 @@ describe('FIX-HO-013 AC-2, D-8: a double submission or a retry authorizes once (
     const first = await attemptAuthorize(deps, target, V1, REF);
     expect(first.kind).toBe('unsettled');
     // what the screen keeps after an unsettled send, and what its resend sends (payment-screen.tsx)
-    const unsettled = { step: 'authorize', target, reference: REF } as const;
+    const unsettled = { step: 'authorize', target, reference: REF, seen: V1 } as const;
     const second = await attemptAuthorize(deps, unsettled.target, V1, unsettled.reference);
     expect(second.kind).toBe('accepted');
     const keys = new Set(sent.map((s) => s.input.idempotencyKey));
@@ -323,6 +333,57 @@ describe('FIX-HO-013 review round 2026-12-01 MAJOR-1: a sent but unsettled answe
     });
   });
 
+  it('after a price change or another card no later refusal ends the try without an answer, or says that nothing was sent', async () => {
+    const gone = [lost('network'), lost('network'), lost('network')];
+    const refused = failure(403, 'AUTH_FORBIDDEN');
+    const changed = failure(409, 'VERSION_CONFLICT');
+    const offline = <T extends CommandDeps>(deps: T): T => ({ ...deps, online: () => false });
+    const moved = { ...target, version: 10 * target.version + 1 };
+    for (const attempt of [attemptAuthorize, attemptRaise]) {
+      const { deps } = await book([...gone, refused, changed, refused, refused, refused]);
+      const first = { kind: 'unsettled', reference: C };
+      expect(await attempt(deps, target, V1, REF)).toMatchObject(first);
+      // the new price, then another card: each another key, refused for itself
+      expect(await attempt(deps, target, V2, REF)).toMatchObject({ ...first, state: 'forbidden' });
+      expect(await attempt(deps, target, V2, `${REF}-b`)).toMatchObject({
+        ...first,
+        state: 'conflict',
+      });
+      expect(await attempt(deps, target, V2, `${REF}-c`)).toMatchObject(first);
+      expect(await attempt(offline(deps), target, V2, REF)).toMatchObject(first);
+      // the first one again, refused before Fixora looked at it: still open
+      expect(await attempt(deps, target, V1, REF)).toMatchObject(first);
+      // a version that only begins with the same digit is another one, and so is another payment
+      expect(await attempt(offline(deps), moved, V1, REF)).toEqual({ kind: 'offline' });
+      expect(await attempt(offline(deps), { ...target, paymentId: WO }, V1, REF)).toEqual({
+        kind: 'offline',
+      });
+      expect((await attempt(deps, moved, V1, REF)).kind).toBe('refused');
+    }
+  });
+
+  it('only an answer under its own key ends a try without an answer', async () => {
+    const gone = [lost('network'), lost('network'), lost('network')];
+    const changed = failure(409, 'VERSION_CONFLICT');
+    const { deps } = await book([...gone, changed, changed]);
+    await attemptAuthorize(deps, target, V1, REF);
+    expect(await attemptAuthorize(deps, target, V1, REF)).toEqual({ kind: 'conflict' });
+    expect(await attemptAuthorize(deps, target, V2, REF)).toEqual({ kind: 'conflict' });
+  });
+
+  it('no answer and then a stale sign-in: the sign-in is asked for, and the try stays open', async () => {
+    const stale = failure(401, 'AUTH_RECENT_SIGN_IN_REQUIRED');
+    for (const attempt of [attemptAuthorize, attemptRaise]) {
+      const unclear = await book([lost('network'), stale, stale]);
+      expect(await attempt(unclear.deps, target, V1, REF)).toEqual({
+        kind: 'step_up',
+        open: { reference: C },
+      });
+      const plain = await book([stale, stale]);
+      expect(await attempt(plain.deps, target, V1, REF)).toEqual({ kind: 'step_up' });
+    }
+  });
+
   it('only the pre-send offline check says nothing was sent; the unsettled words never do, and say not to enter the card again', () => {
     expect(COMMAND_WORDS.offline).toContain('nothing was sent');
     for (const words of [COMMAND_WORDS.unsettledAuthorize, COMMAND_WORDS.unsettledCreate]) {
@@ -352,7 +413,7 @@ describe('FIX-HO-013 review round 2026-12-01 MAJOR-1: a sent but unsettled answe
   });
 
   it('stays unsettled while the read still shows what it showed before the send; settles on any change', () => {
-    const authorize = { step: 'authorize', target, reference: REF } as const;
+    const authorize = { step: 'authorize', target, reference: REF, seen: V1 } as const;
     expect(stillUnsettled(data(view({})), authorize)).toBe(true);
     expect(stillUnsettled(data(view({ state: 'AUTHORIZATION_PENDING' })), authorize)).toBe(false);
     expect(stillUnsettled(data({ ...view({}), id: WO }), authorize)).toBe(false);

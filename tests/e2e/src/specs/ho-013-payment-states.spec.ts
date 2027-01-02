@@ -723,6 +723,85 @@ test('a refusal after a try without an answer, and a press while offline after i
   expect(posts(stub, '/authorize/v2')).toHaveLength(2);
 });
 
+test('no answer, then a new price: the new price is said beside the button, and a refusal of the next send never says that nothing was sent', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    payment: created(PAY),
+    authorize: ['abort', 'abort', 'abort', { status: 403, code: 'AUTH_FORBIDDEN' }],
+  });
+  await page.goto(PAGE);
+  await enterCard(page);
+  const notice = page.getByTestId('payment-notice');
+  const again = page.getByTestId('payment-start');
+  await expect(notice).toHaveAttribute('data-notice', 'unsettled');
+  await expect(again).toHaveText('Send the authorization again');
+  stub.newScope = { id: V2, total: 24000 };
+  // the page reads by itself while the answer is open
+  await expect(page.getByTestId('payment-price-total')).toHaveText('$240.00', { timeout: 15_000 });
+  await expect(page.getByTestId('payment-price-changed')).toContainText('The price has changed');
+  await expect(again).toHaveText('Send the authorization');
+  await checkAccessibility();
+  await again.click();
+  await expect.poll(() => posts(stub, '/authorize/v2').length).toBe(4);
+  await expect(notice).toHaveAttribute('data-notice', 'unsettled');
+  await expect(page.locator('main')).not.toContainText(/nothing was sent/i);
+  const sent = posts(stub, '/authorize/v2');
+  expect(new Set(sent.slice(0, 3).map((s) => s.key)).size).toBe(1);
+  expect(sent[3]?.key).not.toBe(sent[0]?.key);
+  expect(sent[3]?.body).toMatchObject({ scope_version_id: V2 });
+});
+
+test('no answer, then a stale sign-in: the page says that it could not confirm, and reads on by itself after the sign-in', async ({
+  page,
+  signInAs,
+}) => {
+  const owner = await signInAs('homeowner');
+  const stale = { status: 401, code: 'AUTH_RECENT_SIGN_IN_REQUIRED' };
+  const stub = await install(page, { payment: created(PAY), authorize: ['abort', stale, stale] });
+  await page.goto(PAGE);
+  await enterCard(page);
+  await expect(page.getByTestId('payment-step-up')).toBeVisible();
+  await expect(page.getByTestId('payment-notice')).toHaveAttribute('data-notice', 'unsettled');
+  const renewed = await renewPrincipal(owner);
+  const panel = page.getByRole('region', { name: 'Your session has ended' });
+  await panel.getByLabel('Test sign-in token (development only)').fill(renewed.token);
+  await panel.getByRole('button', { name: 'Sign in' }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByTestId('payment-step-up')).toBeVisible();
+  const sends = posts(stub, '/authorize/v2').length;
+  // the first try had arrived: the page finds it without a press
+  stub.payment = { ...created(PAY), state: 'AUTHORIZED', version: 3, holds: [18550] };
+  await expect(page.getByTestId('payment-status-title')).toHaveText('Your card is authorized', {
+    timeout: 15_000,
+  });
+  await expect(page.getByTestId('payment-step-up')).toHaveCount(0);
+  expect(posts(stub, '/authorize/v2')).toHaveLength(sends);
+});
+
+test('a raise without an answer: another card is offered only after the page was read again', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    payment: { ...toRaise(), newHold: { reason: 'NEW_TOTAL', both: true } },
+    raise: ['abort'],
+  });
+  await page.goto(PAGE);
+  const other = page.getByTestId('payment-raise-other-card');
+  await expect(other).toBeVisible();
+  const release = holdScope(stub);
+  await page.getByTestId('payment-raise-ask').click();
+  await expect(page.getByTestId('payment-notice')).toHaveAttribute('data-notice', 'unsettled');
+  await expect(other).toHaveCount(0);
+  release();
+  await expect(other).toBeVisible();
+});
+
 test('AC-3: a decline shows nothing charged, the contact and a new card; the retry creates a new payment', async ({
   page,
   signInAs,

@@ -18,9 +18,7 @@ export function useCommandBook(refetch?: () => unknown) {
   const { session } = useServices();
   const book = useRef(createIntentBook());
   // the last outcome of each step: with the same key, what was unclear then stays so
-  const last = useRef(
-    new Map<string, { readonly payload: string; readonly outcome: CommandOutcome<unknown> }>(),
-  );
+  const last = useRef(new Map<string, CommandOutcome<unknown>>());
   // G-CMD-RETRY-PERSON-1: the commands of this mounted screen go out for the person it was mounted
   // for (a person change remounts it under `Protected`); a multi-step action or a kept intent never
   // goes out for someone else, and after a sign-out this mount sends nothing more
@@ -42,7 +40,7 @@ export function useCommandBook(refetch?: () => unknown) {
         submitCommand({
           session: owner,
           ...options,
-          earlier: last.current.get(step)?.outcome,
+          earlier: last.current.get(step),
           refetch: async () => {
             const read = reload.current?.();
             if (!(read instanceof Promise)) return;
@@ -51,7 +49,7 @@ export function useCommandBook(refetch?: () => unknown) {
           },
         }),
       );
-      last.current.set(step, { payload, outcome });
+      last.current.set(step, outcome);
       // another step may have started, or be read again, meanwhile: only this step's own end is said
       setPending((now) => (now === step ? undefined : now));
       setRereading((now) => (now === step ? undefined : now));
@@ -63,7 +61,5 @@ export function useCommandBook(refetch?: () => unknown) {
   const forget = useCallback((...steps: readonly string[]): void => {
     for (const step of steps) book.current.forget(step);
   }, []);
-  /** The last press of a step and how it ended. */
-  const lastOf = useCallback((step: string) => last.current.get(step), []);
-  return { pending, rereading, run, forget, last: lastOf };
+  return { pending, rereading, run, forget };
 }

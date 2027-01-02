@@ -1,8 +1,10 @@
 import {
   type ApiClient,
+  type ApiFailure,
   type ApiResult,
   type CommandOutcome,
   type Intent,
+  isOutcomeUnknown,
   mayBeCarriedOut,
 } from '@fixora/api-client';
 
@@ -108,8 +110,11 @@ export type CommandResult =
   | { readonly kind: 'accepted'; readonly data: unknown }
   /** 409 on a version or a payment created meanwhile: nothing written; the page re-reads. */
   | { readonly kind: 'conflict' }
-  /** A recent sign-in is needed (ADR-0014) or the session ended: sign in, then send again. */
-  | { readonly kind: 'step_up' }
+  /**
+   * A recent sign-in is needed (ADR-0014) or the session ended: sign in, then send again. `open`: a try
+   * about the same thing still has no answer, so it may have reached Fixora.
+   */
+  | { readonly kind: 'step_up'; readonly open?: OpenTry }
   /** 403 and no earlier try is open: the server refused this person (the non-participant answer, no reason). */
   | { readonly kind: 'refused' }
   /** No payment can be taken now (no provider, no entry, no price or no payee): a person can help. */
@@ -122,6 +127,47 @@ export type CommandResult =
    * reads Fixora again and never says that nothing was sent; the person's own resend reuses the key.
    */
   | { readonly kind: 'unsettled'; readonly state: ViewState; readonly reference?: string };
+
+/** A try without an answer, by the reference of its last call. */
+export interface OpenTry {
+  readonly reference: string;
+}
+
+/**
+ * The tries of one open page that have no answer, by what they are about (the payment and its version)
+ * and by their key. Another card or another approved price is another request with another key: its
+ * answer says nothing of the one before, so only an answer under the same key ends a try.
+ */
+export interface OpenTries {
+  of(about: string): OpenTry | undefined;
+  /** Takes in how a send ended. */
+  note(about: string, outcome: CommandOutcome<unknown>): void;
+}
+
+export function createOpenTries(): OpenTries {
+  const open = new Map<string, Map<string, OpenTry>>();
+  return Object.freeze<OpenTries>({
+    of: (about) => [...(open.get(about)?.values() ?? [])].at(-1),
+    note(about, outcome) {
+      const tries = open.get(about) ?? new Map<string, OpenTry>();
+      open.set(about, tries);
+      const key = outcome.intent.idempotencyKey;
+      // an answer given before the server looked at the request says nothing of an earlier try with its key;
+      // any other refusal under that key says that none was carried out
+      const isOpen =
+        !outcome.ok &&
+        (isUnread(outcome.failure) ? mayBeCarriedOut(outcome) : isOutcomeUnknown(outcome.failure));
+      if (isOpen) tries.set(key, { reference: outcome.failure.correlationId });
+      else tries.delete(key);
+    },
+  });
+}
+
+/** Answered before the server looked at the request, or never sent: nothing is said of an earlier try. */
+const isUnread = (failure: ApiFailure): boolean =>
+  failure.kind === 'api'
+    ? [401, 403, 429].includes(failure.status)
+    : failure.kind === 'aborted' && failure.notSent === true;
 
 /** The server's refusals that mean "payment cannot be taken in this app now" (D-10). */
 const NOT_AVAILABLE: ReadonlySet<string> = new Set([
@@ -144,24 +190,36 @@ export function settleCommand(outcome: CommandOutcome<unknown>): CommandResult {
     case 'conflict':
       return { kind: 'conflict' };
     case 'forbidden':
-      // a refusal of a later try says nothing of an earlier one without an answer
-      if (!mayBeCarriedOut(outcome)) return { kind: 'refused' };
-      break;
+      return { kind: 'refused' };
     default:
-      break;
+      // `offline` here is a network error AFTER the send (the pre-check is `attempt*`'s): unsettled
+      return { kind: 'unsettled', state: outcome.state, reference: outcome.failure.correlationId };
   }
-  // `offline` here is a network error AFTER the send (the pre-check is `attempt*`'s): unsettled
-  return { kind: 'unsettled', state: outcome.state, reference: outcome.failure.correlationId };
+}
+
+/** What an answer means while a try about the same thing is open: never "nothing was sent". */
+function besideOpen(result: CommandResult, open: OpenTry | undefined): CommandResult {
+  if (open === undefined) return result;
+  switch (result.kind) {
+    case 'refused':
+      return { kind: 'unsettled', state: 'forbidden', ...open };
+    case 'conflict':
+      return { kind: 'unsettled', state: 'conflict', ...open };
+    case 'offline':
+      return { kind: 'unsettled', state: 'offline', ...open };
+    case 'step_up':
+      return { kind: 'step_up', open };
+    default:
+      return result;
+  }
 }
 
 export interface CommandDeps {
   readonly api: Pick<ApiClient, 'call'>;
   /** Whether the device believes it is online (`navigator.onLine`). */
   readonly online: () => boolean;
-  /** The step's last press that was sent, if any (`useCommandBook`). */
-  readonly last: (
-    step: string,
-  ) => { readonly payload: string; readonly outcome: CommandOutcome<unknown> } | undefined;
+  /** The tries without an answer of the page that is open. */
+  readonly tries: OpenTries;
   /**
    * The command book's runner (one intent per step and payload, kept across failed attempts). After a version
    * conflict it answers only once the page was read again.
@@ -173,20 +231,8 @@ export interface CommandDeps {
   ) => Promise<CommandOutcome<unknown>>;
 }
 
-/**
- * A press while the device is offline sends nothing. While an earlier try about the same thing has no
- * answer, that is not all there is to say: the page keeps saying that it could not confirm.
- */
-function pressedOffline(deps: CommandDeps, step: string, about: string): CommandResult {
-  const last = deps.last(step);
-  return last?.payload.startsWith(about) === true &&
-    !last.outcome.ok &&
-    mayBeCarriedOut(last.outcome)
-    ? { kind: 'unsettled', state: 'offline', reference: last.outcome.failure.correlationId }
-    : { kind: 'offline' };
-}
 /** Any try for this version of the payment, whatever the card or the approved scope. */
-const atVersion = (target: Target): string => `${String(target.version)}:`;
+const aboutVersion = (step: string, target: Target): string => `${step}:${String(target.version)}`;
 
 /** Creates the payment (no payment yet, or after a failed one). Nothing is sent while offline. */
 export async function attemptCreate(
@@ -194,11 +240,13 @@ export async function attemptCreate(
   workOrderId: string,
   after: string | null,
 ): Promise<CommandResult> {
-  if (!deps.online()) return pressedOffline(deps, createStep(workOrderId), createPayload(after));
+  const about = `${createStep(workOrderId)}:${createPayload(after)}`;
+  if (!deps.online()) return besideOpen({ kind: 'offline' }, deps.tries.of(about));
   const outcome = await deps.run(createStep(workOrderId), createPayload(after), (intent) =>
     sendCreate(deps.api, workOrderId, intent),
   );
-  return settleCommand(outcome);
+  deps.tries.note(about, outcome);
+  return besideOpen(settleCommand(outcome), deps.tries.of(about));
 }
 
 /** Sends the authorization with the provider's reference. Nothing is sent while offline. */
@@ -208,13 +256,15 @@ export async function attemptAuthorize(
   seen: SeenScope,
   reference: string,
 ): Promise<CommandResult> {
-  if (!deps.online()) return pressedOffline(deps, authorizeStep(target), atVersion(target));
+  const about = aboutVersion(authorizeStep(target), target);
+  if (!deps.online()) return besideOpen({ kind: 'offline' }, deps.tries.of(about));
   const outcome = await deps.run(
     authorizeStep(target),
     authorizePayload(target, seen, reference),
     (intent) => sendAuthorize(deps.api, target, seen, reference, intent),
   );
-  return settleCommand(outcome);
+  deps.tries.note(about, outcome);
+  return besideOpen(settleCommand(outcome), deps.tries.of(about));
 }
 
 /** One raise per payment, version and approved scope (H-5). */
@@ -274,25 +324,27 @@ export async function attemptRaise(
   seen: SeenScope,
   reference?: string,
 ): Promise<CommandResult> {
-  if (!deps.online()) return pressedOffline(deps, raiseStep(target), atVersion(target));
+  const about = aboutVersion(raiseStep(target), target);
+  if (!deps.online()) return besideOpen({ kind: 'offline' }, deps.tries.of(about));
   const outcome = await deps.run(
     raiseStep(target),
     raisePayload(target, seen, reference),
     (intent) => sendRaise(deps.api, target, seen, intent, reference),
   );
+  deps.tries.note(about, outcome);
   if (!outcome.ok && outcome.failure.kind === 'api') {
     const { code, correlationId } = outcome.failure;
     if (RAISE_CHANGED.has(code)) {
       // as after a version conflict: a new try is offered only together with the new read
       if (outcome.state !== 'conflict') await deps.reread();
-      return { kind: 'conflict' };
+      return besideOpen({ kind: 'conflict' }, deps.tries.of(about));
     }
     // the same request is still running, from another tab or before a reload
     if (code === 'IDEMPOTENCY_REQUEST_IN_PROGRESS') {
       return { kind: 'unsettled', state: outcome.state, reference: correlationId };
     }
   }
-  return settleCommand(outcome);
+  return besideOpen(settleCommand(outcome), deps.tries.of(about));
 }
 
 /** One card-entry request per payment and version; every request makes a new entry (no key is sent). */
@@ -361,7 +413,13 @@ export async function attemptEntry(deps: CommandDeps, target: Target): Promise<E
  */
 export type Unsettled =
   | { readonly step: 'create'; readonly after: string | null }
-  | { readonly step: 'authorize'; readonly target: Target; readonly reference: string }
+  | {
+      readonly step: 'authorize';
+      readonly target: Target;
+      readonly reference: string;
+      /** The approved scope whose price the person saw when the card was entered. */
+      readonly seen: SeenScope;
+    }
   /** `reference`: the other card that was entered for it. */
   | { readonly step: 'raise'; readonly target: Target; readonly reference?: string };
 

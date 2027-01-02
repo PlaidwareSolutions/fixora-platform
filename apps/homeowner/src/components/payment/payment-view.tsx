@@ -499,6 +499,7 @@ export function NoCardSection({
 export function OfferSection({
   offer,
   resend = false,
+  priceChanged = false,
   busy,
   onStart,
   startButton,
@@ -506,6 +507,8 @@ export function OfferSection({
   readonly offer: Offer;
   /** After an unsettled authorization: the same entered reference is sent again, no card entry. */
   readonly resend?: boolean;
+  /** Another price was approved since that card was entered: it is the one agreed to now. */
+  readonly priceChanged?: boolean;
   readonly busy: boolean;
   readonly onStart: () => void;
   readonly startButton?: Ref<HTMLButtonElement>;
@@ -516,7 +519,9 @@ export function OfferSection({
       <h2 id="payment-offer-heading">Authorize your card</h2>
       {resend ? (
         <p>
-          Fixora sends the authorization you already made once more. Do not enter your card again.
+          {priceChanged
+            ? 'Fixora sends the card you already entered once more. Do not enter your card again.'
+            : 'Fixora sends the authorization you already made once more. Do not enter your card again.'}
         </p>
       ) : (
         <p>
@@ -524,6 +529,9 @@ export function OfferSection({
           provider then holds the total above on your card. A hold is not a charge.
         </p>
       )}
+      {resend && priceChanged ? (
+        <p data-testid="payment-price-changed">{COMMAND_WORDS.keptPriceChanged}</p>
+      ) : null}
       <button
         type="button"
         data-testid="payment-start"
@@ -532,7 +540,11 @@ export function OfferSection({
         onClick={onStart}
         ref={startButton}
       >
-        {resend ? COMMAND_WORDS.resendKept : OFFER_WORDS[offer]}
+        {!resend
+          ? OFFER_WORDS[offer]
+          : priceChanged
+            ? COMMAND_WORDS.resend
+            : COMMAND_WORDS.resendKept}
       </button>
     </section>
   );
@@ -545,6 +557,7 @@ export function OfferSection({
 export function HoldRaiseSection({
   raise,
   offered,
+  otherCardOffered = true,
   busy,
   onAsk,
   onOtherCard,
@@ -553,6 +566,8 @@ export function HoldRaiseSection({
   readonly raise: RaiseView;
   /** False while the request waits for a sign-in, or where this deployment has no card entry. */
   readonly offered: boolean;
+  /** False while an earlier request without an answer may still be recorded. */
+  readonly otherCardOffered?: boolean;
   readonly busy: boolean;
   readonly onAsk: () => void;
   readonly onOtherCard: () => void;
@@ -577,7 +592,7 @@ export function HoldRaiseSection({
           {copy.ask}
         </button>
       ) : null}
-      {copy.otherCard !== undefined && offered ? (
+      {copy.otherCard !== undefined && offered && otherCardOffered ? (
         <button
           className="secondary"
           type="button"

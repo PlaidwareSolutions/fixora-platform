@@ -183,7 +183,8 @@ describe('FIX-HO-013 source scans', () => {
     const screen = named('components/payment/payment-screen.tsx');
     const start = screen.indexOf("else if (result.kind === 'unsettled') {");
     const branch = start < 0 ? '' : screen.slice(start, screen.indexOf('retry();', start) + 8);
-    expect(branch).toContain('setUnsettled(sent);');
+    expect(branch).toContain('keepOpen(sent, result.reference);');
+    expect(screen).toMatch(/function keepOpen\([^)]+\): void \{\s+setUnsettled\(sent\);/);
     expect(branch).toContain('retry();');
     expect(screen).toContain('refreshDelay(state.data, live !== undefined)');
     expect(screen).toContain('void send(live.target, live.reference);');
@@ -192,12 +193,22 @@ describe('FIX-HO-013 source scans', () => {
     // (Part 2: the card-entry request has the same pre-check, and moves no money; H-5: so has the raise)
     expect(
       commands.match(
-        /if \(!deps\.online\(\)\)\s+return (?:pressedOffline\(deps, |\{ kind: 'offline' \})/g,
+        /if \(!deps\.online\(\)\)\s+return (?:besideOpen\(\{ kind: 'offline' \}, deps\.tries\.of\(about\)\)|\{ kind: 'offline' \})/g,
       ),
     ).toHaveLength(4);
     // and only while no earlier try without an answer is open
-    expect(commands.match(/\{ kind: 'offline' \}/g)).toHaveLength(2);
-    expect(commands).toMatch(/mayBeCarriedOut\(last\.outcome\)\s+\? \{ kind: 'unsettled'/);
+    expect(commands.match(/return \{ kind: 'offline' \}/g)).toHaveLength(1);
+    // every send is noted, and one register lives as long as the page
+    expect(commands.match(/deps\.tries\.note\(about, outcome\);/g)).toHaveLength(3);
+    expect(commands.match(/return besideOpen\(settleCommand\(outcome\)/g)).toHaveLength(3);
+    expect(screen).toContain('const [tries] = useState(createOpenTries);');
+    expect(screen).toContain("priceChanged={live?.step === 'authorize' && seen !== live.seen}");
+    expect(screen).toContain(
+      "otherCardOffered={live?.step !== 'raise' || readSinceRaise === 'landed'}",
+    );
+    expect(screen).toContain("(live !== undefined && status !== 'session_expired')");
+    // no answer, then a sign-in: the page says that the try is open and reads on
+    expect(screen.match(/if \(result\.open !== undefined\) keepOpen\(sent, /g)).toHaveLength(2);
   });
 
   it('review round 2026-12-01 MINOR-4: where there is no card entry, nothing is offered or sent', () => {
