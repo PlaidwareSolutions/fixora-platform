@@ -406,7 +406,20 @@ Carried from earlier registers and relevant here (references only, section 3).
 
 - **What was wrong.** When Redis was unreachable or silent from the start, or was lost while the worker ran, `fixora-worker` did not end on the stop signal. It still ran after 35 seconds, so the platform had to kill it. The AI worker had the same fault with its media jobs switched on. Without them (its state today) it stops. The API does not use Redis.
 - **Fixed (an engineering choice, with this entry's pull request).** From the stop signal on, a worker waits for Redis only while Redis answers. After about 2 seconds without an answer it says so in the log, ends its connections and closes. A connection lost for a moment during the stop is tried again until then. A job whose end could not be reported to Redis is delivered again after the next start, and a consumer that already applied it ignores the repeat.
-- **Open: how long a stop may take.** No document sets a limit for a stopping worker, and `deploy/railway/` sets no waiting time before the platform kills the old one. A job in progress may use its whole time limit (`EVENT_CONSUMER_JOB_TIMEOUT_MS`). Proposal: choose the two together with the Staging drill. Not blocking.
+- **Measured on 2027-01-02,** on one computer with the built workers, PostgreSQL 16 and Redis 7, from the stop signal to the end of the process. This is not a measurement of the hosted platform.
+
+  | Case | Time |
+  | --- | --- |
+  | `fixora-worker`, nothing in progress (5 stops) | 1.0 to 1.1 s |
+  | `fixora-worker`, Redis unreachable (5 stops) | 2.0 to 3.3 s |
+  | `fixora-worker`, Redis silent (5 stops) | 2.3 to 2.5 s |
+  | `fixora-worker`, a job that ends 1 s and 3 s after the signal | 2.0 and 4.0 s |
+  | `fixora-worker`, a job that cannot end, with a limit of 5 s | 6.0 s |
+  | `fixora-ai-worker`, media jobs off (5 stops) | 1.0 s |
+
+  So a stop takes about 1 second more than the job in progress, and a consumer's job ends at `EVENT_CONSUMER_JOB_TIMEOUT_MS` (30 s in the manifests): about 31 seconds in all. `worker-stop.integration.test.ts` holds both rules: a job in progress is finished first, and one that cannot finish ends at its limit and is applied after the next start. The stop signal also reached the worker through the `start` command of the manifest.
+- **Not bounded.** A scheduled job finishes its current unit of work, and its database statements have no time limit of their own. With a database lock that was held all the time, the worker had not stopped after 20 seconds. The AI worker's media jobs may take 15 minutes (`DIAGNOSIS_PROCESSING_JOB_TIMEOUT_MS`); that was not measured.
+- **Open: how long a stop may take.** `deploy/railway/` sets no waiting time. Without one the platform waits 0 seconds between the stop signal and the end of the old process ([Railway, deployments](https://docs.railway.com/reference/deployments), read 2027-01-02). Nothing is lost: a job that was cut off is delivered again, but only after its lock has lapsed (twice its time limit) and the next check, every 30 seconds. Proposal: `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` = 45 on both workers, confirmed in the Staging drill. Not blocking.
 
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
