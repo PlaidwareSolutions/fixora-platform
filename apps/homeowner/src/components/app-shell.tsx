@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 
 import { useServices, useSessionStatus } from '../lib/app-context';
 import { HISTORY_WORDS } from '../lib/history/words';
+import { pageTitle } from '../lib/page-titles';
 import { recordScreensShown } from '../lib/records/release';
 import { RECORD_WORDS } from '../lib/records/words';
 import { ROUTES } from '../lib/routes';
@@ -118,6 +119,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
   );
   return (
     <div className={signedIn ? 'has-dock workspace' : 'front'}>
+      <title>{pageTitle(path)}</title>
       <a className="skip" href="#main">
         Skip to content
       </a>

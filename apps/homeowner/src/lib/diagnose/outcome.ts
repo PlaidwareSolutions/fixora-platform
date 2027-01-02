@@ -43,9 +43,13 @@ export function reportableOutcome(view: OutcomeView): string | undefined {
 const STATUS_LABEL: Readonly<Record<string, string>> = Object.freeze({
   DRAFT: 'Not sent yet',
   SUBMITTED: 'Sent',
+  CUSTOMER_DECISION: 'Result ready',
 });
 
-/** Server states `DRAFT` and `SUBMITTED` as "not sent yet" and "sent"; the client holds none (State Transitions). */
+/**
+ * Server states `DRAFT` and `SUBMITTED` as "not sent yet" and "sent", and `CUSTOMER_DECISION` (the
+ * published result) as "result ready"; the client holds none (State Transitions).
+ */
 export function caseStatusLabel(status: string): string {
   return Object.prototype.hasOwnProperty.call(STATUS_LABEL, status)
     ? (STATUS_LABEL[status] ?? 'Other status')

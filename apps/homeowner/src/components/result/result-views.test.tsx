@@ -287,6 +287,24 @@ describe('AC-08: another wording set renders with no client change', () => {
 });
 
 describe('the actions on a result', () => {
+  it('hands the sentence about booking to the slot, which decides whether it is shown', () => {
+    const shown = (booking: Parameters<typeof ResultScreenView>[0]['booking']) =>
+      renderToStaticMarkup(
+        <ResultScreenView
+          caseId={CASE_ID}
+          loaded={ready()}
+          stale={false}
+          onRetry={noop}
+          onNext={noop}
+          booking={booking}
+        />,
+      );
+    expect(shown((notice) => notice)).toContain('SERVER BOOKING');
+    const action = shown(() => 'ACTION');
+    expect(action).toContain('ACTION');
+    expect(action).not.toContain('SERVER BOOKING');
+  });
+
   it('offers progress, the support path and home, and no booking, close or do-it-yourself control', () => {
     const markup = html(ready());
     expect(markup).toContain(`href="/diagnose/status?case=${CASE_ID}"`);

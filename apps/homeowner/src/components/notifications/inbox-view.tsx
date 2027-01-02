@@ -1,10 +1,12 @@
 import Link from 'next/link';
+import type { ReactNode } from 'react';
 
 import { markReadId, noticeHeadingId } from '../../lib/notifications/focus';
 import { recordTarget } from '../../lib/notifications/links';
 import { MARK_READ_COPY } from '../../lib/notifications/mark-read';
 import type { InboxItem } from '../../lib/notifications/read';
 import { type ReadSince, useReadSince, withNewest } from '../../lib/property-dashboard/read-since';
+import { ROUTES } from '../../lib/routes';
 import { StateView, type ViewState } from '../state-view';
 import { TryAgain } from '../try-again';
 
@@ -30,6 +32,7 @@ export const INBOX_WORDS = Object.freeze({
   stale: 'Fixora could not be reached just now, so this list may be out of date.',
   openNowhere: 'Fixora could not find the record this notice is about.',
   preferences: 'Notification preferences',
+  updatesOff: 'Service updates are switched off for you. To see or change this, go to',
 });
 
 const sent = new Intl.DateTimeFormat('en-US', {
@@ -91,6 +94,21 @@ export interface InboxListProps {
   readonly onCheckNew: () => void;
   /** Reads the list again, from the note that it may be out of date. */
   readonly onReadAgain: () => unknown;
+  /** Said under the empty inbox, when there is something to say. */
+  readonly whenEmpty?: ReactNode;
+}
+
+/** The server says "Service updates" is off: the fact and where the choice is, nothing more. */
+export function ServiceUpdatesOff() {
+  return (
+    <p data-testid="inbox-updates-off">
+      {INBOX_WORDS.updatesOff}{' '}
+      <Link href={ROUTES.accountPreferences} className="in-text">
+        {INBOX_WORDS.preferences}
+      </Link>
+      .
+    </p>
+  );
 }
 
 export function InboxNoticeRegion({
@@ -235,6 +253,7 @@ export function InboxList(props: InboxListProps) {
         <section className="empty">
           <span aria-hidden="true" className="icon-chip" data-icon="bell" />
           <p data-testid="inbox-empty">{INBOX_WORDS.empty}</p>
+          {props.whenEmpty}
         </section>
       </>
     );
