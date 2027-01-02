@@ -206,6 +206,9 @@ describe('FIX-HO-013 source scans', () => {
     expect(screen).toContain('hasMoved(state.data, notice.pressed);');
     // a refused raise says what the request did, not what was ever charged for the work
     expect(screen).toContain("raise: sent.step === 'raise',");
+    expect(screen).toContain("const raise = purpose === 'new_hold';");
+    expect(screen.match(/'entry_unavailable', raise, pressed: target/g)).toHaveLength(2);
+    expect(screen).toContain('{ ...result, raise, pressed: target }');
     expect(screen).toContain("say({ kind: 'not_available', raise: true, pressed: target });");
     expect(screen).toMatch(/answered \|\|\s+outdated \|\|/);
     expect(commands.match(/return besideOpen\(settleCommand\(outcome\)/g)).toHaveLength(3);

@@ -336,6 +336,7 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
     setBusy(true);
     setNotice(undefined);
     const result = await attemptEntry(deps, target);
+    const raise = purpose === 'new_hold';
     sending.current = false;
     setBusy(false);
     if (result.kind === 'step_up') {
@@ -347,13 +348,13 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
       const answer = readEntryAnswer(result.data, target.paymentId, Date.now());
       if (answer.kind === 'provider') setEntering({ target, entry: answer, purpose });
       else if (answer.kind === 'expired') say({ kind: 'entry_try_again' });
-      else say({ kind: 'entry_unavailable', pressed: target });
+      else say({ kind: 'entry_unavailable', raise, pressed: target });
       return;
     }
     if (result.kind === 'not_configured') {
       if (fallbackKindFor(settings.appEnv) === 'fixture') {
         setEntering({ target, entry: { kind: 'fixture' }, purpose });
-      } else say({ kind: 'entry_unavailable', pressed: target });
+      } else say({ kind: 'entry_unavailable', raise, pressed: target });
       return;
     }
     if (result.kind === 'try_again') {
@@ -363,7 +364,7 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
       });
       return;
     }
-    say(result.kind === 'not_available' ? { ...result, pressed: target } : result);
+    say(result.kind === 'not_available' ? { ...result, raise, pressed: target } : result);
   }
 
   async function start(): Promise<void> {

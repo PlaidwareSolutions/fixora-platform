@@ -638,7 +638,12 @@ export type Notice =
   | { readonly kind: 'cancelled' }
   | { readonly kind: 'returned' }
   /** Part 2 (P2-2): the server has no card entry to open here (no provider, or one this app cannot open). */
-  | { readonly kind: 'entry_unavailable'; readonly pressed: Pressed }
+  | {
+      readonly kind: 'entry_unavailable';
+      /** The card was to be entered for a raise of the hold. */
+      readonly raise?: boolean;
+      readonly pressed: Pressed;
+    }
   /** Part 2 (P2-2): card entry could not be opened just now; nothing was authorized. */
   | { readonly kind: 'entry_try_again'; readonly reference?: string }
   | undefined;
@@ -688,7 +693,9 @@ export function NoticeView({ notice }: { readonly notice: Notice }) {
                   : notice.kind === 'cancelled'
                     ? COMMAND_WORDS.cancelled
                     : notice.kind === 'entry_unavailable'
-                      ? COMMAND_WORDS.entryUnavailable
+                      ? notice.raise === true
+                        ? COMMAND_WORDS.raiseEntryUnavailable
+                        : COMMAND_WORDS.entryUnavailable
                       : notice.kind === 'entry_try_again'
                         ? COMMAND_WORDS.entryTryAgain
                         : notice.kind === 'raise_sent'

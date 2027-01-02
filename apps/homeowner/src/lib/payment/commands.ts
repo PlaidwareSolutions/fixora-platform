@@ -479,6 +479,8 @@ export const COMMAND_WORDS = Object.freeze({
   /** For a raise of the hold: an earlier payment of the same work can have been charged. */
   raiseNotAvailable:
     'Payment cannot be taken in this app now. This request charged nothing. Fixora support can help.',
+  raiseEntryUnavailable:
+    'Card entry is not available in this app now, so nothing can be authorized here. This request charged nothing.',
   raiseCompanyNotReady:
     'Fixora cannot take the payment for this work yet. This request charged nothing, and the work itself is not affected. The reason is not your card. A person at Fixora has been told. Please try again later.',
   /** G-COM-002-7; this wording waits for approval (OD-W6-12). */
