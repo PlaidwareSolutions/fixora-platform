@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { Ref } from 'react';
 
-import { COMMAND_WORDS, type Target } from '../../lib/payment/commands';
+import { type Pressed, COMMAND_WORDS, type Target } from '../../lib/payment/commands';
 import { dayText } from '../../lib/calendar/days';
 import { formatAmount, howMuchBack } from '../../lib/payment/money';
 import type {
@@ -508,6 +508,7 @@ export function NoCardSection({
 export function OfferSection({
   offer,
   resend = false,
+  priceChanged = false,
   busy,
   onStart,
   startButton,
@@ -515,6 +516,8 @@ export function OfferSection({
   readonly offer: Offer;
   /** After an unsettled authorization: the same entered reference is sent again, no card entry. */
   readonly resend?: boolean;
+  /** Another price was approved since that card was entered: it is the one agreed to now. */
+  readonly priceChanged?: boolean;
   readonly busy: boolean;
   readonly onStart: () => void;
   readonly startButton?: Ref<HTMLButtonElement>;
@@ -525,7 +528,9 @@ export function OfferSection({
       <h2 id="payment-offer-heading">Authorize your card</h2>
       {resend ? (
         <p>
-          Fixora sends the authorization you already made once more. Do not enter your card again.
+          {priceChanged
+            ? 'Fixora sends the card you already entered once more. Do not enter your card again.'
+            : 'Fixora sends the authorization you already made once more. Do not enter your card again.'}
         </p>
       ) : (
         <p>
@@ -533,6 +538,9 @@ export function OfferSection({
           provider then holds the total above on your card. A hold is not a charge.
         </p>
       )}
+      {resend && priceChanged ? (
+        <p data-testid="payment-price-changed">{COMMAND_WORDS.keptPriceChanged}</p>
+      ) : null}
       <button
         type="button"
         data-testid="payment-start"
@@ -541,7 +549,11 @@ export function OfferSection({
         onClick={onStart}
         ref={startButton}
       >
-        {resend ? COMMAND_WORDS.resendKept : OFFER_WORDS[offer]}
+        {!resend
+          ? OFFER_WORDS[offer]
+          : priceChanged
+            ? COMMAND_WORDS.resend
+            : COMMAND_WORDS.resendKept}
       </button>
     </section>
   );
@@ -554,6 +566,7 @@ export function OfferSection({
 export function HoldRaiseSection({
   raise,
   offered,
+  otherCardOffered = true,
   busy,
   onAsk,
   onOtherCard,
@@ -562,6 +575,8 @@ export function HoldRaiseSection({
   readonly raise: RaiseView;
   /** False while the request waits for a sign-in, or where this deployment has no card entry. */
   readonly offered: boolean;
+  /** False while an earlier request without an answer may still be recorded. */
+  readonly otherCardOffered?: boolean;
   readonly busy: boolean;
   readonly onAsk: () => void;
   readonly onOtherCard: () => void;
@@ -586,7 +601,7 @@ export function HoldRaiseSection({
           {copy.ask}
         </button>
       ) : null}
-      {copy.otherCard !== undefined && offered ? (
+      {copy.otherCard !== undefined && offered && otherCardOffered ? (
         <button
           className="secondary"
           type="button"
@@ -615,7 +630,14 @@ export type Notice =
   | { readonly kind: 'raise_offline' }
   | { readonly kind: 'conflict' }
   | { readonly kind: 'refused' }
-  | { readonly kind: 'not_available'; readonly about?: 'company' }
+  /** `pressed`: what it was said of; a later read that shows more takes it down. */
+  | {
+      readonly kind: 'not_available';
+      readonly about?: 'company';
+      /** A raise of the hold was refused. */
+      readonly raise?: boolean;
+      readonly pressed: Pressed;
+    }
   | { readonly kind: 'offline' }
   | {
       readonly kind: 'unsettled';
@@ -625,7 +647,12 @@ export type Notice =
   | { readonly kind: 'cancelled' }
   | { readonly kind: 'returned' }
   /** Part 2 (P2-2): the server has no card entry to open here (no provider, or one this app cannot open). */
-  | { readonly kind: 'entry_unavailable' }
+  | {
+      readonly kind: 'entry_unavailable';
+      /** The card was to be entered for a raise of the hold. */
+      readonly raise?: boolean;
+      readonly pressed: Pressed;
+    }
   /** Part 2 (P2-2): card entry could not be opened just now; nothing was authorized. */
   | { readonly kind: 'entry_try_again'; readonly reference?: string }
   | undefined;
@@ -639,6 +666,18 @@ export function RereadingNote({ on }: { readonly on: boolean }) {
   );
 }
 
+const notAvailableWords = ({
+  about,
+  raise = false,
+}: Extract<Notice, { readonly kind: 'not_available' }>): string =>
+  about === 'company'
+    ? raise
+      ? COMMAND_WORDS.raiseCompanyNotReady
+      : COMMAND_WORDS.companyNotReady
+    : raise
+      ? COMMAND_WORDS.raiseNotAvailable
+      : COMMAND_WORDS.notAvailable;
+
 /** What the page says after an action, in its own polite region (never a payment result). */
 export function NoticeView({ notice }: { readonly notice: Notice }) {
   const words =
@@ -651,9 +690,7 @@ export function NoticeView({ notice }: { readonly notice: Notice }) {
           : notice.kind === 'refused'
             ? COMMAND_WORDS.refused
             : notice.kind === 'not_available'
-              ? notice.about === 'company'
-                ? COMMAND_WORDS.companyNotReady
-                : COMMAND_WORDS.notAvailable
+              ? notAvailableWords(notice)
               : notice.kind === 'offline'
                 ? COMMAND_WORDS.offline
                 : notice.kind === 'unsettled'
@@ -665,7 +702,9 @@ export function NoticeView({ notice }: { readonly notice: Notice }) {
                   : notice.kind === 'cancelled'
                     ? COMMAND_WORDS.cancelled
                     : notice.kind === 'entry_unavailable'
-                      ? COMMAND_WORDS.entryUnavailable
+                      ? notice.raise === true
+                        ? COMMAND_WORDS.raiseEntryUnavailable
+                        : COMMAND_WORDS.entryUnavailable
                       : notice.kind === 'entry_try_again'
                         ? COMMAND_WORDS.entryTryAgain
                         : notice.kind === 'raise_sent'

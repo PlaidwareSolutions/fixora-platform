@@ -655,7 +655,9 @@ describe('FIX-HO-013 D-5, D-6, D-8: the offer, the entry and the notices', () =>
   });
 
   it('Part 2, P2-2, P2-6: the entry notices never say a payment happened; the entry step-up asks to open card entry again', () => {
-    const unavailable = renderToStaticMarkup(<NoticeView notice={{ kind: 'entry_unavailable' }} />);
+    const unavailable = renderToStaticMarkup(
+      <NoticeView notice={{ kind: 'entry_unavailable', pressed: { after: null } }} />,
+    );
     expect(unavailable).toContain(COMMAND_WORDS.entryUnavailable);
     expect(unavailable).toContain('data-notice="entry_unavailable"');
     expect(unavailable).toContain('data-testid="payment-support"');
@@ -707,6 +709,16 @@ describe('FIX-HO-013 D-5, D-6, D-8: the offer, the entry and the notices', () =>
     expect(html).not.toContain('Enter your card<');
   });
 
+  it('the same card again at a new price: the price is said, and the button is not "again"', () => {
+    const html = renderToStaticMarkup(
+      <OfferSection offer="authorize" resend priceChanged busy={false} onStart={noop} />,
+    );
+    expect(html).toContain(COMMAND_WORDS.keptPriceChanged);
+    expect(html).toContain(`>${COMMAND_WORDS.resend}</button>`);
+    expect(html).toContain('Do not enter your card again');
+    expect(html).not.toContain('you already made');
+  });
+
   it('rule 1: after the 202 the notice says nothing is confirmed; after a return, only Fixora decides', () => {
     expect(renderToStaticMarkup(<NoticeView notice={{ kind: 'sent', target }} />)).toContain(
       COMMAND_WORDS.sent,
@@ -714,14 +726,35 @@ describe('FIX-HO-013 D-5, D-6, D-8: the offer, the entry and the notices', () =>
     expect(renderToStaticMarkup(<NoticeView notice={{ kind: 'returned' }} />)).toContain(
       RETURN_WORDS,
     );
-    const refused = renderToStaticMarkup(<NoticeView notice={{ kind: 'not_available' }} />);
+    const refused = renderToStaticMarkup(
+      <NoticeView notice={{ kind: 'not_available', pressed: { after: null } }} />,
+    );
     expect(refused).toContain('Nothing was charged');
     expect(refused).toContain('data-testid="payment-support"');
     const company = renderToStaticMarkup(
-      <NoticeView notice={{ kind: 'not_available', about: 'company' }} />,
+      <NoticeView notice={{ kind: 'not_available', about: 'company', pressed: { after: null } }} />,
     );
     expect(company).toContain('A person at Fixora has been told');
     expect(company).not.toContain(COMMAND_WORDS.notAvailable);
+    // a raise: an earlier payment of the same work can have been charged
+    for (const about of [{}, { about: 'company' }] as const) {
+      const raise = renderToStaticMarkup(
+        <NoticeView
+          notice={{ kind: 'not_available', ...about, raise: true, pressed: { after: null } }}
+        />,
+      );
+      expect(raise).toContain('This request charged nothing');
+      expect(raise).not.toContain('Nothing was charged');
+      expect(raise.includes('A person at Fixora has been told')).toBe('about' in about);
+    }
+    for (const raise of [false, true]) {
+      const entry = renderToStaticMarkup(
+        <NoticeView notice={{ kind: 'entry_unavailable', raise, pressed: { after: null } }} />,
+      );
+      expect(entry).toContain('Card entry is not available');
+      expect(entry.includes('This request charged nothing')).toBe(raise);
+      expect(entry.includes('Nothing was charged')).toBe(!raise);
+    }
   });
 
   it("ADR-0014: the step-up is an alert and resends with the kept reference on the person's tap only", () => {
@@ -762,6 +795,7 @@ describe('FIX-HO-013 H-5: raising the hold', () => {
     standing: 'NEEDED' | 'WAITING' | 'NOT_RAISED' | 'CHECKING',
     offered = true,
     newHold?: NewHoldView,
+    otherCardOffered = true,
   ) =>
     renderToStaticMarkup(
       <HoldRaiseSection
@@ -772,6 +806,7 @@ describe('FIX-HO-013 H-5: raising the hold', () => {
           ...(newHold === undefined ? {} : { newHold }),
         }}
         offered={offered}
+        otherCardOffered={otherCardOffered}
         busy={false}
         onAsk={noop}
         onOtherCard={noop}
@@ -788,6 +823,10 @@ describe('FIX-HO-013 H-5: raising the hold', () => {
     expect(section('WAITING', true, newHold)).not.toContain('<button');
     expect(section('NEEDED', false, newHold)).not.toContain('<button');
     expect(section('NEEDED')).not.toContain('payment-raise-other-card');
+    // an earlier request without an answer: first the page reads, then another card is asked for
+    const held = section('NEEDED', true, newHold, false);
+    expect(held).toContain('payment-raise-ask');
+    expect(held).not.toContain('payment-raise-other-card');
   });
 
   it('a card that was not accepted: another card and support are offered, not the same card again', () => {

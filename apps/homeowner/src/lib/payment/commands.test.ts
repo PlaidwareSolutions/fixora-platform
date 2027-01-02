@@ -1,4 +1,10 @@
-import { type ApiClient, type ApiResult, type Intent, isUuid } from '@fixora/api-client';
+import {
+  type ApiClient,
+  type ApiResult,
+  type CommandOutcome,
+  type Intent,
+  isUuid,
+} from '@fixora/api-client';
 import { createSessionController } from '@fixora/auth-client';
 import { describe, expect, it } from 'vitest';
 
@@ -23,6 +29,8 @@ import {
   sendAuthorize,
   settleCommand,
   stillUnsettled,
+  createOpenTries,
+  hasMoved,
 } from './commands';
 import { PAY, V1, WO, paymentBody } from './fixtures.test-support';
 import type { ServicePayment } from './load';
@@ -58,6 +66,8 @@ async function signedIn() {
 async function book(answers: ApiResult<unknown>[]) {
   const session = await signedIn();
   const intents = createIntentBook();
+  // as `useCommandBook`: with the same key, what was unclear stays so
+  const last = new Map<string, CommandOutcome<unknown>>();
   const sent: { operation: string; input: Record<string, unknown> }[] = [];
   const api = {
     call: (operation: string, input: Record<string, unknown>) => {
@@ -74,6 +84,7 @@ async function book(answers: ApiResult<unknown>[]) {
     api,
     reread,
     online: () => true,
+    tries: createOpenTries(),
     run: async (
       step: string,
       payload: string,
@@ -85,14 +96,19 @@ async function book(answers: ApiResult<unknown>[]) {
         send,
         refetch: reread,
         sleep: noSleep,
+        earlier: last.get(step),
         ...(known === undefined ? {} : { intent: known }),
       });
       intents.record(step, payload, outcome);
+      last.set(step, outcome);
       return outcome;
     },
   } satisfies CommandDeps & { readonly reread: () => Promise<void> };
   return { deps, sent, reads: () => read };
 }
+
+/** Another approved scope of the same work: another price. */
+const V2 = PAY;
 
 describe('FIX-HO-013 D-8: the authorization carries the version read and the provider reference, nothing else', () => {
   it('the body is exactly AuthorizePaymentV2Request (no amount, no card field)', () => {
@@ -152,7 +168,7 @@ describe('FIX-HO-013 AC-2, D-8: a double submission or a retry authorizes once (
     const first = await attemptAuthorize(deps, target, V1, REF);
     expect(first.kind).toBe('unsettled');
     // what the screen keeps after an unsettled send, and what its resend sends (payment-screen.tsx)
-    const unsettled = { step: 'authorize', target, reference: REF } as const;
+    const unsettled = { step: 'authorize', target, reference: REF, seen: V1 } as const;
     const second = await attemptAuthorize(deps, unsettled.target, V1, unsettled.reference);
     expect(second.kind).toBe('accepted');
     const keys = new Set(sent.map((s) => s.input.idempotencyKey));
@@ -260,6 +276,144 @@ describe('FIX-HO-013 review round 2026-12-01 MAJOR-1: a sent but unsettled answe
     }
   });
 
+  it('a refusal after a try without an answer is "unsettled", in the same press and in a later one', async () => {
+    const refused = failure(403, 'AUTH_FORBIDDEN');
+    for (const unclear of [lost('network'), lost('timeout')]) {
+      const samePress = await book([unclear, refused]);
+      const result = await attemptAuthorize(samePress.deps, target, V1, REF);
+      expect(result).toMatchObject({ kind: 'unsettled' });
+      expect(samePress.sent).toHaveLength(2);
+      const creating = await book([unclear, refused]);
+      expect((await attemptCreate(creating.deps, WO, null)).kind).toBe('unsettled');
+      const later = await book([unclear, unclear, unclear, refused]);
+      expect((await attemptAuthorize(later.deps, target, V1, REF)).kind).toBe('unsettled');
+      expect((await attemptAuthorize(later.deps, target, V1, REF)).kind).toBe('unsettled');
+      expect(later.sent).toHaveLength(4);
+    }
+    // refused at once, or after an answer that says it was not taken: nothing was sent, and it is said
+    for (const answers of [[refused], [failure(429, 'RATE_LIMITED'), refused]]) {
+      const { deps } = await book(answers);
+      expect((await attemptAuthorize(deps, target, V1, REF)).kind).toBe('refused');
+    }
+  });
+
+  it('a press while offline is "unsettled" as long as an earlier try without an answer is open', async () => {
+    const gone = () => [lost('network'), lost('network'), lost('network')];
+    const away = <T extends CommandDeps>(deps: T): T => ({ ...deps, online: () => false });
+    const authorizing = await book(gone());
+    await attemptAuthorize(authorizing.deps, target, V1, REF);
+    expect(await attemptAuthorize(away(authorizing.deps), target, V1, REF)).toMatchObject({
+      kind: 'unsettled',
+      reference: C,
+    });
+    // another card or another approved price does not close it; another version of the payment does
+    for (const [scope, reference] of [
+      [V1, `${REF}-other`],
+      [PAY, REF],
+    ] as const)
+      expect((await attemptAuthorize(away(authorizing.deps), target, scope, reference)).kind).toBe(
+        'unsettled',
+      );
+    const moved = { ...target, version: target.version + 1 };
+    expect(await attemptAuthorize(away(authorizing.deps), moved, V1, REF)).toEqual({
+      kind: 'offline',
+    });
+    const creating = await book(gone());
+    await attemptCreate(creating.deps, WO, null);
+    expect((await attemptCreate(away(creating.deps), WO, null)).kind).toBe('unsettled');
+    expect(await attemptCreate(away(creating.deps), WO, PAY)).toEqual({ kind: 'offline' });
+    const raising = await book(gone());
+    await attemptRaise(raising.deps, target, V1);
+    expect((await attemptRaise(away(raising.deps), target, V1)).kind).toBe('unsettled');
+    // nothing more went out, and a refusal at once leaves nothing open
+    expect([authorizing.sent, creating.sent, raising.sent].map((s) => s.length)).toEqual([3, 3, 3]);
+    const refused = await book([failure(403, 'AUTH_FORBIDDEN')]);
+    await attemptAuthorize(refused.deps, target, V1, REF);
+    expect(await attemptAuthorize(away(refused.deps), target, V1, REF)).toEqual({
+      kind: 'offline',
+    });
+  });
+
+  it('after a price change or another card no later refusal ends the try without an answer, or says that nothing was sent', async () => {
+    const gone = [lost('network'), lost('network'), lost('network')];
+    const refused = failure(403, 'AUTH_FORBIDDEN');
+    const changed = failure(409, 'VERSION_CONFLICT');
+    const offline = <T extends CommandDeps>(deps: T): T => ({ ...deps, online: () => false });
+    const moved = { ...target, version: 10 * target.version + 1 };
+    for (const attempt of [attemptAuthorize, attemptRaise]) {
+      const { deps } = await book([...gone, refused, changed, refused, refused, refused]);
+      const first = { kind: 'unsettled', reference: C };
+      expect(await attempt(deps, target, V1, REF)).toMatchObject(first);
+      // the new price, then another card: each another key, refused for itself
+      expect(await attempt(deps, target, V2, REF)).toMatchObject({ ...first, state: 'forbidden' });
+      expect(await attempt(deps, target, V2, `${REF}-b`)).toMatchObject({
+        ...first,
+        state: 'conflict',
+      });
+      expect(await attempt(deps, target, V2, `${REF}-c`)).toMatchObject(first);
+      expect(await attempt(offline(deps), target, V2, REF)).toMatchObject(first);
+      // the first one again, refused before Fixora looked at it: still open
+      expect(await attempt(deps, target, V1, REF)).toMatchObject(first);
+      // a version that only begins with the same digit is another one, and so is another payment
+      expect(await attempt(offline(deps), moved, V1, REF)).toEqual({ kind: 'offline' });
+      expect(await attempt(offline(deps), { ...target, paymentId: WO }, V1, REF)).toEqual({
+        kind: 'offline',
+      });
+      expect((await attempt(deps, moved, V1, REF)).kind).toBe('refused');
+    }
+  });
+
+  it('"cannot be taken now, nothing was charged" is not said while a try is open, and the try stays', async () => {
+    for (const [status, code] of [
+      [503, 'COMMERCE_PROVIDER_NOT_CONFIGURED'],
+      [409, 'COMMERCE_APPROVED_PRICE_UNAVAILABLE'],
+      [409, 'COMMERCE_PAYEE_NOT_READY'],
+    ] as const)
+      for (const attempt of [attemptAuthorize, attemptRaise]) {
+        const refused = failure(status, code);
+        const gone = [lost('network'), lost('network'), lost('network')];
+        const { deps } = await book([...gone, refused, refused, refused]);
+        await attempt(deps, target, V1, REF);
+        const said = await attempt(deps, target, V2, REF);
+        expect(said, code).toMatchObject({ kind: 'unsettled', reference: C });
+        expect(await attempt({ ...deps, online: () => false }, target, V2, REF)).toMatchObject({
+          kind: 'unsettled',
+        });
+      }
+  });
+
+  it('a refusal that no provider is configured opens no try by itself, and ends none', async () => {
+    const off = failure(503, 'COMMERCE_PROVIDER_NOT_CONFIGURED');
+    const plain = await book([off, off, off]);
+    expect((await attemptAuthorize(plain.deps, target, V1, REF)).kind).toBe('not_available');
+    const offline = { ...plain.deps, online: () => false };
+    expect(await attemptAuthorize(offline, target, V1, REF)).toEqual({ kind: 'offline' });
+    const after = await book([lost('network'), off, off]);
+    expect((await attemptAuthorize(after.deps, target, V1, REF)).kind).toBe('unsettled');
+  });
+
+  it('only an answer under its own key ends a try without an answer', async () => {
+    const gone = [lost('network'), lost('network'), lost('network')];
+    const changed = failure(409, 'VERSION_CONFLICT');
+    const { deps } = await book([...gone, changed, changed]);
+    await attemptAuthorize(deps, target, V1, REF);
+    expect(await attemptAuthorize(deps, target, V1, REF)).toEqual({ kind: 'conflict' });
+    expect(await attemptAuthorize(deps, target, V2, REF)).toEqual({ kind: 'conflict' });
+  });
+
+  it('no answer and then a stale sign-in: the sign-in is asked for, and the try stays open', async () => {
+    const stale = failure(401, 'AUTH_RECENT_SIGN_IN_REQUIRED');
+    for (const attempt of [attemptAuthorize, attemptRaise]) {
+      const unclear = await book([lost('network'), stale, stale]);
+      expect(await attempt(unclear.deps, target, V1, REF)).toEqual({
+        kind: 'step_up',
+        open: { reference: C },
+      });
+      const plain = await book([stale, stale]);
+      expect(await attempt(plain.deps, target, V1, REF)).toEqual({ kind: 'step_up' });
+    }
+  });
+
   it('only the pre-send offline check says nothing was sent; the unsettled words never do, and say not to enter the card again', () => {
     expect(COMMAND_WORDS.offline).toContain('nothing was sent');
     for (const words of [COMMAND_WORDS.unsettledAuthorize, COMMAND_WORDS.unsettledCreate]) {
@@ -289,7 +443,7 @@ describe('FIX-HO-013 review round 2026-12-01 MAJOR-1: a sent but unsettled answe
   });
 
   it('stays unsettled while the read still shows what it showed before the send; settles on any change', () => {
-    const authorize = { step: 'authorize', target, reference: REF } as const;
+    const authorize = { step: 'authorize', target, reference: REF, seen: V1 } as const;
     expect(stillUnsettled(data(view({})), authorize)).toBe(true);
     expect(stillUnsettled(data(view({ state: 'AUTHORIZATION_PENDING' })), authorize)).toBe(false);
     expect(stillUnsettled(data({ ...view({}), id: WO }), authorize)).toBe(false);
@@ -301,6 +455,21 @@ describe('FIX-HO-013 review round 2026-12-01 MAJOR-1: a sent but unsettled answe
     expect(stillUnsettled(data(view({})), create)).toBe(false);
     const again = { step: 'create', after: PAY } as const;
     expect(stillUnsettled(data(view({ state: 'AUTH_FAILED' })), again)).toBe(true);
+  });
+
+  it('"nothing was charged" goes once the read shows more than at the press', () => {
+    const at = target;
+    expect(hasMoved(data(view({})), at)).toBe(false);
+    expect(hasMoved(data(null), at)).toBe(false);
+    expect(hasMoved(data({ ...view({ state: 'AUTHORIZED' }), version: 3 }), at)).toBe(true);
+    // the new payment is not read yet, and the one before it still shows
+    expect(hasMoved(data({ ...view({ state: 'AUTH_FAILED' }), id: WO }), at)).toBe(false);
+    expect(hasMoved(data({ ...view({ state: 'AUTHORIZED' }), id: WO }), at)).toBe(true);
+    expect(hasMoved(data(null), { after: null })).toBe(false);
+    // the work ended meanwhile: the page lists what was charged for it
+    expect(hasMoved({ kind: 'ended', past: [] }, at)).toBe(true);
+    expect(hasMoved(data(view({})), { after: PAY })).toBe(false);
+    expect(hasMoved(data(view({})), { after: null })).toBe(true);
   });
 });
 
