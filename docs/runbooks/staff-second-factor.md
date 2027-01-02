@@ -54,11 +54,58 @@ There is no self-service recovery screen (FIX-SEC-004 D13).
 1. The staff member tells their administrator (today: the engineering lead and the owner).
 2. The administrator confirms who the person is by a channel other than the console (for example a
    call to a known number). Never by the email address alone.
-3. The owner, in the identity provider dashboard (Users), finds the user and removes their TOTP
-   registration. No Fixora table holds it.
-4. The owner records the reset (date, who asked, who checked, who removed it) in the operations log
-   that OD-W2-05 uses for audited manual steps.
-5. The staff member signs in and enrols again (section 2). Old recovery codes no longer work.
+3. The person makes sure that nobody else can open their work mailbox. If a phone or computer was lost
+   or stolen, they first change the mailbox password and sign the mailbox out on every device.
+4. The owner removes the TOTP registration and ends the person's open sessions with the command below.
+   The provider's dashboard (Users) shows the TOTP ID read only and has no button for it (seen
+   2027-01-01). No Fixora table holds the registration.
+5. The owner records the reset (date, environment, who asked, who checked, who removed it) in the
+   operations log that OD-W2-05 uses for audited manual steps. No secret goes in it.
+6. The staff member signs in and enrols again straight away (section 2). Old recovery codes no longer
+   work.
+
+### Removing the registration (the owner only)
+
+`scripts/staff/staff-remove-authenticator.mjs` calls the provider's API, among others
+[Delete a TOTP](https://stytch.com/docs/api/delete-user-totp), for one person per run. It needs the
+project secret, which can change every user of that environment, so:
+
+- Only the owner runs it, in their own terminal, with no screen sharing or recording.
+- The secret is typed or pasted only at the command's hidden question; nothing is shown. Never put it
+  on a command line, in a variable, a file, a chat or a ticket.
+- Use an existing secret the owner holds. Do not rotate or delete one the services use.
+
+It serves Development and Staging. Production is refused: stop and ask the engineering lead.
+
+1. In the dashboard, open the Fixora project and the environment of the console the person could not
+   enter. Copy its project ID (`project-test-...`). Both environments use the provider's test tier and
+   the command cannot tell them apart, so check the environment's name here.
+2. From the repository, run it with that environment's name:
+
+   ```sh
+   node scripts/staff/staff-remove-authenticator.mjs --environment staging
+   ```
+
+3. Answer its questions: the project ID, the secret, and the work email of the person confirmed in step
+   2 of the support path. None of the three is shown while you type or paste. It stops unless exactly one user has that address.
+4. Read what it found: the environment and project ID, the person, the number of authenticator entries and of open
+   sessions. Compare the user ID with the one the dashboard shows for the person. Type `yes` only if
+   all of it is right; anything else changes nothing.
+5. Wait for `DONE`. It is said only after a fresh read shows no authenticator entry and no open session.
+   After `NOT DONE` or `NOT PROVEN`, do not run it again at once: another run also removes an
+   authenticator the person has set up since. First ask them, by the channel of step 2 of the support
+   path, whether they have set one up.
+   - They have: stop here.
+   - They have not, and the command said that one was set up during the run: tell the engineering lead
+     before anything else.
+   - They have not, and it did not say so: run the command again. If that does not help, tell the
+     engineering lead.
+6. Clear the clipboard (copy any other text).
+
+The person is signed out everywhere they used this account in that environment, also in the other
+Fixora apps. The user, the email address and every other sign-in method stay. The command adds two
+lines to the staff script's local audit file (`~/.local/state/fixora-staff/`): the provider's user ID,
+counts and the result, never the secret or the email.
 
 A recovery code may be accepted by the provider, but the console does not offer a recovery-code
 screen; using one is not a supported path until a requirement adds it.
