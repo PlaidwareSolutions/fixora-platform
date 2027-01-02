@@ -43,7 +43,7 @@ The preconditions are not all met: FIX-SEC-005, FIX-OPSW-006 and FIX-OPSW-007 ar
 
 ## 3. Section 22 and the primary flow: evidence
 
-All browser evidence runs against stubs in Chromium (rule R-1, G-MGMT-001-3), except the journeys of section 12, which use the real API. "Part 2" means open.
+All browser evidence runs against stubs (rule R-1), in Chromium and since 2026-12-31 a set of it in Firefox too (section 13), except the journeys of section 12, which use the real API. "Part 2" means open.
 
 | Item | Evidence in the repository | Part 2 |
 | --- | --- | --- |
@@ -85,7 +85,7 @@ All browser evidence runs against stubs in Chromium (rule R-1, G-MGMT-001-3), ex
 - **Not sent:** `sla_risk_viewed` (no target is set, OD-W8-05) and `payment_exception_resolved` (its screen is FIX-OPSW-008).
 - **Not covered by a test:** `global-error.tsx`; where the focus goes after an accepted command (the recorded pass); tables at 320 px may scroll sideways, which WCAG 1.4.10 allows.
 - **The Management app** was not checked for the defects of section 6; its confirmations and field reasons are worth the same look in FIX-MGMT-015 Part 2.
-- Carried: G-MGMT-001-3 (Chromium only), rule R-1, FIX-SEC-005.
+- Carried: rule R-1, FIX-SEC-005. G-MGMT-001-3 (Chromium only) is done in section 13.
 
 ## 6. Implementation record
 
@@ -281,4 +281,19 @@ Journeys 2, 3 and 5 end with their entries in the audit history: each step, in o
 - **Not shown here:** that the person who opened a claim may not decide it. That is a rule of Production only (founder round 25), and this stack is not Production. `claim-commands.test.ts`, `claim-commands.integration.test.ts` and `risk-claim-routes.integration.test.ts` hold it.
 - **Not shown here either:** the step "communications" of the complaint and claim journey (section 7): nothing in these tests looks at what the household or the technician is told.
 - **The payout hold is what the screen says.** The page works it out from the claim's state. The journey does not prove that the server holds a payout.
-- **What it does not settle.** It is not the run against Staging, so item 3 stays open and no box is ticked. One browser only (G-MGMT-001-3); the second follows in a change of its own.
+- **What it does not settle.** It is not the run against Staging, so item 3 stays open and no box is ticked. The journeys run in Chromium only.
+
+## 13. A second desktop browser for both staff apps (2026-12-31)
+
+OD-W8-26 A asks for Chromium plus one other desktop browser. That is now Firefox, for the smallest set that answers it: each page once by axe and once by keyboard, and the screens before the shell. A test of the set has `@second-browser` in its title; the `firefox` project of each staff suite runs that tag and nothing else.
+
+| App | In Firefox | Tests |
+| --- | --- | --- |
+| Operations | `baseline.spec.ts`: every page ready (axe, keyboard and focus, 320 px, no violation of the content security policy, nothing stored), and the states of the gate | 22 |
+| Management | `baseline.spec.ts`: every page ready, offline, its read failing and refused, with axe. `every-page.spec.ts`: every page by keyboard and at 320 px. `shell.spec.ts`: signed out, and an account that is refused | 37 |
+
+- **Why these.** What can differ between browsers is what is drawn, what has the focus, and what the policy blocks. What the app sends and how it answers a refusal is the same code in both, and stays in Chromium.
+- **A new page is in the set by itself.** The title stands in the loop over the pages, and a test of each app holds that list equal to the pages that exist.
+- **CI.** The workflow is not changed. `scripts/e2e-install.mjs` installs both browsers. The cache of the browsers is keyed by Playwright's version, so until the next version Firefox is downloaded in each browser part.
+- **What it found.** Nothing: all 59 passed at the first run, on one machine.
+- **Not covered:** the homeowner, technician and contractor apps, and Safari.

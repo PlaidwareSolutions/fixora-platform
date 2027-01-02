@@ -19,7 +19,7 @@ import {
 const HOME = { name: 'Management', exact: true } as const;
 const PLACEHOLDER = 'No management screens are available yet';
 
-test('AC-2: signed out, every path is the sign-in screen, and no request reaches the API', async ({
+test('AC-2: signed out, every path is the sign-in screen, and no request reaches the API @second-browser', async ({
   page,
 }) => {
   expectConsoleErrors(/Failed to load resource: .* 404/); // the unknown path is a 404 document
@@ -132,7 +132,7 @@ test('a visitor to / reaches the same gate at /manage', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Sign in to continue' })).toBeVisible();
 });
 
-test('AC-1a: a /me without the entry permission is refused, never the shell, and sign-out works', async ({
+test('AC-1a: a /me without the entry permission is refused, never the shell, and sign-out works @second-browser', async ({
   page,
 }) => {
   const stubs = await stub(page, HOMEOWNER_ME);

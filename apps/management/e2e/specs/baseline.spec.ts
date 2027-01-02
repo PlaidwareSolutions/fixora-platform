@@ -82,7 +82,7 @@ async function offline(page: Page): Promise<void> {
 }
 
 test.describe('every Management screen in every state passes axe (FIX-MGMT-015 D-3)', () => {
-  test('the home page, ready and offline', async ({ page, context }) => {
+  test('the home page, ready and offline @second-browser', async ({ page, context }) => {
     expectConsoleErrors(/ERR_INTERNET_DISCONNECTED/);
     await enter(page, '/manage', ADMIN_ME, new GeographyStub().handler);
     await expect(h1(page, 'Management')).toBeVisible();
@@ -94,7 +94,7 @@ test.describe('every Management screen in every state passes axe (FIX-MGMT-015 D
     await context.setOffline(false);
   });
 
-  test('the policies list, ready and offline (its read is also the admission read, so it cannot fail alone)', async ({
+  test('the policies list, ready and offline (its read is also the admission read, so it cannot fail alone) @second-browser', async ({
     page,
     context,
   }) => {
@@ -110,7 +110,9 @@ test.describe('every Management screen in every state passes axe (FIX-MGMT-015 D
     await context.setOffline(false);
   });
 
-  test('the audit history while reading and when nothing matches', async ({ page }) => {
+  test('the audit history while reading and when nothing matches @second-browser', async ({
+    page,
+  }) => {
     const as = new AuditStub();
     as.rows.splice(0, as.rows.length);
     const answer = as.handler;
@@ -132,7 +134,7 @@ test.describe('every Management screen in every state passes axe (FIX-MGMT-015 D
   });
 
   for (const screen of SCREENS) {
-    test(`${screen.name}: ready, offline, its read failing, and refused`, async ({
+    test(`${screen.name}: ready, offline, its read failing, and refused @second-browser`, async ({
       page,
       context,
     }) => {

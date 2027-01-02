@@ -255,7 +255,9 @@ test('every row says what its empty page and its wrong fields show, or why there
 
 for (const row of ROWS) {
   test.describe(row.page, () => {
-    test('by keyboard, and in a window of 320 pixels, with everything open', async ({ page }) => {
+    test('by keyboard, and in a window of 320 pixels, with everything open @second-browser', async ({
+      page,
+    }) => {
       test.setTimeout(60_000);
       await enter(page, row, row.handler());
       await expect(page.getByRole('heading', { level: 1, name: row.heading })).toBeVisible();

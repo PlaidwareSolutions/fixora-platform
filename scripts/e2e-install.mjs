@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * `pnpm e2e:install` (CI browser jobs): the Chromium build of the pinned Playwright, then the system
- * packages it needs, tolerant of an Ubuntu package mirror outage.
+ * `pnpm e2e:install` (CI browser jobs): the browsers of the pinned Playwright, then the system
+ * packages they need, tolerant of an Ubuntu package mirror outage.
  *
  * Until 2026-12-01 this was one `playwright install --with-deps chromium`. On the GitHub runner the
  * libraries Chromium needs are preinstalled; `--with-deps` adds mostly optional font packages, and
@@ -9,14 +9,14 @@
  * apt exited 100 and failed the whole browser part.
  *
  * Now:
- *   1. `playwright install chromium`: the browsers the suites launch (full Chromium and the headless
- *      shell, the same set `--with-deps` installed), from Playwright's CDN, cached by version in CI.
- *      A failure here fails the step: without the browser nothing can run.
- *   2. `playwright install-deps chromium` (the same package set `--with-deps` installed): up to three
+ *   1. `playwright install chromium firefox`: the browsers the suites launch (full Chromium and the
+ *      headless shell; Firefox for the second-browser set of the two staff apps, OD-W8-26 A), from
+ *      Playwright's CDN. A failure here fails the step: without a browser its tests cannot run.
+ *   2. `playwright install-deps chromium firefox` (what `--with-deps` would install): up to three
  *      attempts, each capped at four minutes, with pauses of 30 and 90 seconds between them.
- *   3. If every attempt failed, Chromium is launched headless (as every suite launches it) and loads a
- *      page. If that works, the step warns (a `::warning::` annotation naming the exit status and the
- *      font the runner resolves for sans-serif) and succeeds, so the suites run. If Chromium cannot
+ *   3. If every attempt failed, both browsers are launched headless (as the suites launch them) and
+ *      load a page. If that works, the step warns (a `::warning::` annotation naming the exit status and the
+ *      font the runner resolves for sans-serif) and succeeds, so the suites run. If one cannot
  *      start, the step fails as before. No suite compares screenshots; layout assertions (no
  *      horizontal scroll at 360 px, touch target sizes) use the runner's default sans-serif, which is
  *      the same with or without these packages as long as the image provides DejaVu.
@@ -36,17 +36,21 @@ export const DEPS_PAUSES_MS = Object.freeze([30_000, 90_000]);
 export const DEPS_ATTEMPT_TIMEOUT_MS = 240_000;
 
 export const PLAYWRIGHT = Object.freeze(['--filter', '@fixora/e2e-tests', 'exec', 'playwright']);
-export const BROWSER_ARGS = Object.freeze([...PLAYWRIGHT, 'install', 'chromium']);
-export const DEPS_ARGS = Object.freeze([...PLAYWRIGHT, 'install-deps', 'chromium']);
+/** Chromium runs every suite; Firefox the second-browser set of the staff apps (OD-W8-26 A). */
+export const BROWSERS = Object.freeze(['chromium', 'firefox']);
+export const BROWSER_ARGS = Object.freeze([...PLAYWRIGHT, 'install', ...BROWSERS]);
+export const DEPS_ARGS = Object.freeze([...PLAYWRIGHT, 'install-deps', ...BROWSERS]);
 
-/** Launches Chromium headless with the suites' defaults and loads one page; any failure exits non-zero. */
+/** Launches each browser headless with the suites' defaults and loads one page; any failure exits non-zero. */
 export const LAUNCH_CHECK = [
-  "import { chromium } from '@playwright/test';",
-  'const browser = await chromium.launch();',
+  `import { ${BROWSERS.join(', ')} } from '@playwright/test';`,
+  `for (const type of [${BROWSERS.join(', ')}]) {`,
+  'const browser = await type.launch();',
   'const page = await browser.newPage();',
   "await page.setContent('<p>ok</p>');",
-  "if ((await page.textContent('p')) !== 'ok') throw new Error('Chromium loaded nothing');",
+  "if ((await page.textContent('p')) !== 'ok') throw new Error(type.name() + ' loaded nothing');",
   'await browser.close();',
+  '}',
 ].join(' ');
 export const LAUNCH_ARGS = Object.freeze([
   '--filter',
@@ -90,7 +94,7 @@ export async function install({
   font = sansSerifFont,
 } = {}) {
   if (run([...BROWSER_ARGS]) !== 0) {
-    log('e2e-install: the Chromium download failed');
+    log('e2e-install: the browser download failed');
     return 1;
   }
   let status = 0;
@@ -106,11 +110,11 @@ export async function install({
     }
   }
   if (run([...LAUNCH_ARGS]) !== 0) {
-    log('e2e-install: the system packages could not be installed and Chromium does not start');
+    log('e2e-install: the system packages could not be installed and a browser does not start');
     return 1;
   }
   warn(
-    `e2e-install: playwright install-deps failed ${String(DEPS_ATTEMPTS)} times (last exit ${String(status)}); Chromium starts without those packages, so the suites run. Sans-serif resolves to: ${font()}`,
+    `e2e-install: playwright install-deps failed ${String(DEPS_ATTEMPTS)} times (last exit ${String(status)}); the browsers start without those packages, so the suites run. Sans-serif resolves to: ${font()}`,
   );
   return 0;
 }

@@ -131,3 +131,7 @@ It exists because an Ubuntu mirror outage (apt exit 100, main 31051f39, #560, #5
 parts whose suites did not need the missing packages, which are mostly optional fonts. A permanent
 install-deps failure shows up as the same annotation on every run; treat a repeat on `main` as a
 defect. `scripts/ci-media-tools.mjs` runs `apt-get` without retries and is not covered yet.
+
+Since 2026-12-31 the same holds for two browsers, Chromium and Firefox (the second-browser set of the staff
+apps, `docs/implementation/FIX-OPSW-015-plan.md` section 13): both must download, and without the system
+packages both must launch.
