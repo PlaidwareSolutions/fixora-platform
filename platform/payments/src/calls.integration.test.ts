@@ -13,6 +13,7 @@ import { SecretValue } from '@fixora/platform-config';
 import {
   type Database,
   type Transaction,
+  LOCK_WAIT_MS,
   createDatabase,
   databaseSection,
   isInsideTransaction,
@@ -3725,7 +3726,11 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
     afterAll(() => limited?.close());
 
     /** Another step holds the call's row; the promise it answers ends with that step. */
-    async function holdCall(operationId: string): Promise<{ readonly over: Promise<void> }> {
+    async function holdCall(
+      operationId: string,
+      // longer than three tries at the ordinary limit
+      ms = 1_500,
+    ): Promise<{ readonly over: Promise<void> }> {
       let taken: () => void = () => undefined;
       const held = new Promise<void>((resolve) => {
         taken = resolve;
@@ -3736,8 +3741,7 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
           [operationId],
         );
         taken();
-        // longer than three tries at the ordinary limit
-        await new Promise((resolve) => setTimeout(resolve, 1_500));
+        await new Promise((resolve) => setTimeout(resolve, ms));
       });
       await held;
       return { over };
@@ -3767,6 +3771,58 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       await holding?.over;
       expect(await stateOf(operationId)).toBe('SUCCEEDED');
       expect(fake.scripts.capture.callCount).toBe(1);
+    });
+
+    test('the answer that a later check reads is saved too, although the call is held for longer than the three seconds of the API', async () => {
+      const fake = createScriptedPaymentProvider();
+      const call = capture(USD(12_550n));
+      const { operationId } = call.input;
+      fake.scripts.capture.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'capture'));
+      await callPaymentProvider(db(), fake.providers, call, CONTEXT);
+      expect(await stateOf(operationId)).toBe('UNKNOWN');
+      const asApi = createDatabase({
+        lockWaitMs: LOCK_WAIT_MS.API,
+        config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
+        logger: createLogger({
+          identity: {
+            service_name: 'fixora-api',
+            service_version: 'test',
+            environment: 'development',
+          },
+          sink: createMemorySink(),
+        }),
+      });
+      try {
+        let holding: { readonly over: Promise<void> } | undefined;
+        const { gateway } = fake;
+        const providers = registerPaymentProviders({
+          gateway: {
+            ...gateway,
+            getPaymentStatus: async (...args) => {
+              holding = await holdCall(operationId, LOCK_WAIT_MS.API + 600);
+              return gateway.getPaymentStatus(...args);
+            },
+          },
+          payouts: fake.payouts,
+        });
+        fake.scripts.getPaymentStatus.script(
+          succeed({
+            found: true,
+            subject: 'CAPTURE',
+            status: 'SUCCEEDED',
+            providerReference: 'ch_lock_3',
+            amount: USD(12_550n),
+            occurredAt: new Date(),
+          }),
+        );
+        const outcome = await resolvePaymentCall(asApi, providers, operationId, CONTEXT);
+        await holding?.over;
+        expect(outcome).toMatchObject({ kind: 'RESOLVED', result: { status: 'SUCCEEDED' } });
+        expect(await stateOf(operationId)).toBe('SUCCEEDED');
+        expect(fake.scripts.capture.callCount).toBe(1);
+      } finally {
+        await asApi.close();
+      }
     });
 
     test('the claim before the send keeps the short limit: nothing is sent, and it can be sent afterwards', async () => {
