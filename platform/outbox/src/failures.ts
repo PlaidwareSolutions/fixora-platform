@@ -4,6 +4,7 @@ import { isErrorCode } from '@fixora/platform-errors';
 import {
   JOB_FAILURE_OPEN_WITH_SQL,
   READ_OPEN_JOB_FAILURES_SQL,
+  RESOLVE_OTHER_JOB_FAILURES_SQL,
   RESOLVE_JOB_FAILURE_SQL,
   RENEW_OPEN_JOB_FAILURE_SQL,
   RESOLVE_QUIET_JOB_FAILURE_SQL,
@@ -102,6 +103,20 @@ export async function resolveJobFailure(
   assertTransaction(tx, 'resolveJobFailure');
   const result = await tx.query(RESOLVE_JOB_FAILURE_SQL, [jobType, jobId]);
   return result.rowCount === 1;
+}
+
+/**
+ * Closes the open records of a job type except those of `keepJobIds`, for a caller that knows everything of
+ * that type which still fails (G-COM-005-55). Answers how many it closed.
+ */
+export async function resolveOtherJobFailures(
+  tx: Transaction,
+  jobType: string,
+  keepJobIds: readonly string[],
+): Promise<number> {
+  assertTransaction(tx, 'resolveOtherJobFailures');
+  const result = await tx.query(RESOLVE_OTHER_JOB_FAILURES_SQL, [jobType, keepJobIds]);
+  return result.rowCount;
 }
 
 /**
