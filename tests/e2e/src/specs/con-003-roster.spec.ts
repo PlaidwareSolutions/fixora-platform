@@ -151,6 +151,26 @@ test('AC: an administrator sees the roster with server-reported status, and page
   await expect(page.getByRole('button', { name: 'Show more' })).toHaveCount(0);
 });
 
+test('on a phone the code of a technician stays on one line', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockContext(page, 'contractor_admin');
+  await mockRoster(page, [
+    { technicians: [technician(T1, 'ACTIVE', true), technician(T2, 'INVITED')], next_after: null },
+  ]);
+  await signIn(page);
+  await page.goto('/technicians');
+  const codes = page.getByTestId('roster-row').locator('.ref');
+  await expect(codes).toHaveText([T1.slice(0, 8), T2.slice(0, 8)]);
+  const lines = await codes.evaluateAll((all) =>
+    all.map((code) => {
+      const text = document.createRange();
+      text.selectNodeContents(code);
+      return new Set([...text.getClientRects()].map((box) => Math.round(box.top))).size;
+    }),
+  );
+  expect(lines).toEqual([1, 1]);
+});
+
 test('AC: the detail shows status, eligibility and credentials as reported; one section failing leaves the rest', async ({
   page,
   checkAccessibility,

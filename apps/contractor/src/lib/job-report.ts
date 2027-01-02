@@ -25,8 +25,10 @@ export const END_REASON_LABEL: Readonly<Record<EndReason, string>> = Object.free
 });
 
 export const WORK_ORDER_STATE_LABEL: Readonly<Record<WorkOrderState, string>> = Object.freeze({
-  CREATED: 'New, waiting for the technician to accept',
-  ACCEPTED: 'Accepted by the technician',
+  // a work order is made from an offer the technician took, so nobody waits for that answer any more;
+  // ACCEPTED is the technician's own start on the job
+  CREATED: 'With the technician, not started yet',
+  ACCEPTED: 'Started by the technician',
   TECH_REVIEW: 'Being checked by the technician',
   SCOPE_CONFIRMED: 'Work to do confirmed',
   SCHEDULED: 'Scheduled',

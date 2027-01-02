@@ -104,7 +104,7 @@ function ClearBlock({
         />
         <p id={`clear-text-${id}-hint`} className="hint">
           Recorded and audited, never shown back. Write why the block can be cleared; do not paste a
-          licence or policy number or anyone’s contact details.
+          license or policy number or anyone’s contact details.
         </p>
       </div>
     </ActionPanel>
@@ -166,7 +166,7 @@ export function PlaceBlock({
         value={reason}
         invalid={reason !== '' && !textValid}
         error="Use one line of at most 1,000 characters, not only spaces."
-        hint="Recorded and audited, never shown back. Do not paste a licence or policy number or anyone’s contact details."
+        hint="Recorded and audited, never shown back. Do not paste a license or policy number or anyone’s contact details."
         onChange={setReason}
       />
     </Decision>
