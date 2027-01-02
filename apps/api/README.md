@@ -447,6 +447,24 @@ evidence limits are the two `SERVICE_EVIDENCE_*` keys (OD-SVC-001-01: JPEG, PNG 
 `SERVICE_EVIDENCE_LIMITS_NOT_SET`). No outcome list (OD-SVC-002-02) is composed and no staff route
 records an outcome or closes (OD-SVC-002-03). Events wait for FIX-SVC-004 (pending sink).
 
+## Reports of failed browser sign-ins (G-PROD-006-4)
+
+Homeowners, contractors and technicians sign in from the browser straight at the identity provider. Their apps report a
+failed step to `POST /api/v1/auth/sign-in-failures`; **no app sends one yet**. Anonymous, three words from closed lists,
+answered 202 at once. `composition/browser-sign-in-reports.ts` does the rest beside the answer:
+
+- **Count** `auth.browser_sign_in.failures` (`app`, `step`, `kind`) for every report, visible only at `debug`.
+- **Log line** `browser sign-ins are failing, as the apps report it` (`warn`; `app`, `failure`, `reports`), at most one per
+  app and kind in 10 minutes. `reports` is how many came since the line before.
+- **Record** `browser-sign-in-<app>`, code `BROWSER_SIGN_IN_FAILURES_REPORTED`, on the list of failed jobs: opened by 3
+  `unavailable` or `not_supported` within 60 minutes, not at the passkey step. One such report moves the time of a record
+  that is open and opens nothing.
+- **Bounds.** Per app this process makes at most one opening and one renewal in 10 minutes, one at a time; a failed one may
+  be tried again after a minute, with the next such report. It counts for itself and starts again at a restart: with N
+  processes up to 2N + 1 reports can be needed.
+
+A report can open or prolong a record and never close one. The numbers are demo values (OD-W11-22).
+
 ## Errors this deployable owns
 
 `src/http/errors.ts`, FIX-API-001's unless named otherwise, within the taxonomy's permitted statuses (405, 413 and 415
