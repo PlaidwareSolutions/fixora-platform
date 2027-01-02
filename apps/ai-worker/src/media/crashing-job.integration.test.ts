@@ -288,6 +288,13 @@ describe('a media job that ends its process, in the real AI worker', () => {
       'SELECT job_type, status, last_error_code FROM platform.job_failures WHERE job_id = $1',
       eventId,
     );
+  const assetStatus = async (assetId: string) =>
+    (
+      await one<{ processing_status: string }>(
+        'SELECT processing_status FROM diagnosis.media_assets WHERE id = $1',
+        assetId,
+      )
+    )?.processing_status;
   const reviewed = (caseId: string) => async (): Promise<boolean> =>
     (
       await one<{ status: string }>(
@@ -326,15 +333,7 @@ describe('a media job that ends its process, in the real AI worker', () => {
       status: 'open',
       last_error_code: 'EVENT_JOB_STALLED',
     });
-    const assetStatus = async () =>
-      (
-        await one<{ processing_status: string }>(
-          'SELECT processing_status FROM diagnosis.media_assets WHERE id = $1',
-          crashing.assetId,
-        )
-      )?.processing_status;
-    await until('the asset', async () => (await assetStatus()) !== 'PROCESSING');
-    expect(await assetStatus()).toBe('FAILED');
+    await until('the asset', async () => (await assetStatus(crashing.assetId)) === 'FAILED');
 
     const later = await dispatch('case');
     await until('a later job', reviewed(later.caseId));
@@ -344,5 +343,28 @@ describe('a media job that ends its process, in the real AI worker', () => {
     }
     expect(await host.stop()).toBe(0);
     expect(host.ends).toBe(4);
+  }, 240_000);
+
+  test('a process that ends while the record is being written loses neither the record nor the end of the asset', async () => {
+    const host = must(worker);
+    const crashing = await dispatch('video');
+    host.plant({ crash: [crashing.eventId], record: { [crashing.eventId]: 60_000 } });
+    await host.start();
+    await until('the fourth stall', async () => (await stalls(crashing.eventId)) === 4);
+    await host.kill();
+    expect(await failure(crashing.eventId)).toBeUndefined();
+
+    host.plant({ crash: [crashing.eventId] });
+    const before = host.ends;
+    await host.start();
+    await until('the record', async () => (await failure(crashing.eventId)) !== undefined);
+    expect(await failure(crashing.eventId)).toMatchObject({
+      job_type: 'ai-media:ValidateMedia',
+      status: 'open',
+      last_error_code: 'EVENT_JOB_STALLED',
+    });
+    await until('the asset', async () => (await assetStatus(crashing.assetId)) === 'FAILED');
+    expect(host.ends).toBe(before);
+    expect(await host.stop()).toBe(0);
   }, 240_000);
 });

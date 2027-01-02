@@ -32,9 +32,10 @@ that does not wait.
 
 ## 3. Where a job goes that is set aside
 
-It fails in Redis at its next pickup, without being run, and reaches `onExhausted` with the code **`EVENT_JOB_STALLED`**
+It is not run at its next pickup and goes to `onExhausted` with the code **`EVENT_JOB_STALLED`**
 (new; before, the record said `UNKNOWN`). That writes an open row in `platform.job_failures`. The open row also keeps the
-redispatch sweep from sending the event again.
+redispatch sweep from sending the event again. Section 7 says how the record is made
+certain.
 
 | | `fixora-worker`, events | `fixora-ai-worker`, a photo or video | `fixora-ai-worker`, a submitted case | `payments` |
 | --- | --- | --- | --- | --- |
@@ -77,3 +78,27 @@ go on meanwhile, because the process works between the ends.
 - `createTestHostedProcess` plants the crash by a preload in the module as it is loaded, and shortens the 30 seconds between two looks. For
   the AI worker it also gives the check of the media tools at start 60 seconds, because the one second of the test settings is too
   short on a busy computer. The rest is the product.
+
+## 7. The record is certain
+
+**Branch:** `fix/set-aside-job-record`, on top of this one. **Review tier: HIGH.**
+
+- **The record comes before the end of the job.** Our own worker applies the limit of three when it takes a job
+  (`stalledCounter`), calls `onExhausted`, and lets the job end only when that has succeeded. This is the way a last failed
+  attempt already goes: a record that cannot be written is tried again after the longest delay. If the process ends
+  meanwhile, the job is delivered again, still is not run, and is recorded then. For a photo or video, and for a submitted case, the
+  same step also ends the asset or sends the case to a person.
+- BullMQ's own limit ends a job first and tells us afterwards. It is set higher, by the number of attempts, and is only
+  reached when recording is itself interrupted that often.
+- **The sweep as the second net** (`apps/worker/src/redispatch.ts`, each minute). A job that ended as failed in Redis, is still
+  owed and has no open record is recorded by the sweep one minute after its end: one row for each consumer or AI delivery that is
+  owed, under the key its own worker uses, so two sweeps or a late worker change the same row. The code is `EVENT_JOB_STALLED`
+  for a job past the limit and `UNKNOWN` for any other. The sweep sends nothing and does not end an asset or a case:
+  that belongs to the AI worker, so a person who finds such a record looks at the case.
+- Jobs of the `payments` queue carry no event; the next slot does their work.
+- Repeating is safe: the row is one per job type and event, and the commands of Diagnosis & AI answer a repeat with the same
+  result.
+
+Tests: `event-worker.processor.test.ts` (the limit, a record that fails at first), `redispatch.test.ts` and
+`redispatch.integration.test.ts` (the sweep; two at once; a late writer), and both `crashing-job.integration.test.ts` (the real
+workers, ended while the record is being written).

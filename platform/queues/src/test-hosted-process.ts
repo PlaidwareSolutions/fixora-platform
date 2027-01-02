@@ -8,7 +8,8 @@ import { join } from 'node:path';
  * from its built entry point and started again after an end with a code other than 0, as the host
  * does (`restartPolicyType` in `deploy/railway/*.json`). A job named in
  * `plant({ crash })` ends the process while it is being processed; one in `plant({ hold })` takes
- * that many milliseconds longer. Both are planted by a preload, in the source of `event-worker.js`
+ * that many milliseconds longer, and the end of one in `plant({ record })` is recorded that much
+ * later. They are planted by a preload, in the source of `event-worker.js`
  * as the process loads it, together with a short interval between two looks for stalled jobs, for
  * which no service has a setting. The preload refuses to go on if it does not find its place.
  */
@@ -34,6 +35,8 @@ export interface TestJobPlant {
   readonly crash?: readonly string[];
   /** Event ids and how long their job waits before it is processed, each time. */
   readonly hold?: Readonly<Record<string, number>>;
+  /** Event ids and how long the record of their end waits before it is written, each time. */
+  readonly record?: Readonly<Record<string, number>>;
 }
 
 export interface TestHostedProcess {
@@ -41,7 +44,7 @@ export interface TestHostedProcess {
   readonly lines: readonly Readonly<Record<string, unknown>>[];
   /** How often the process ended without being asked to. */
   readonly ends: number;
-  /** Whether the host has given up: it ended once more than it is started again. */
+  /** Whether the host has given up since `start`: it ended once more than it is started again. */
   readonly givenUp: boolean;
   plant(next: TestJobPlant): void;
   start(): Promise<void>;
@@ -71,6 +74,10 @@ const preload = (
       }
       if (hold[id] !== undefined) await new Promise((done) => setTimeout(done, hold[id]));
     };
+    globalThis.fixoraPlantedRecord = async (job) => {
+      const ms = (JSON.parse(readFileSync(${JSON.stringify(file)}, 'utf8')).record ?? {})[job.data?.event_id];
+      if (ms !== undefined) await new Promise((done) => setTimeout(done, ms));
+    };
     const put = (source, from, to) => {
       if (source.split(from).length !== 2) throw new Error('the place to plant in is gone: ' + from);
       return source.replace(from, () => to);
@@ -87,6 +94,9 @@ const preload = (
         let source = String(loaded.source);
         source = put(source, 'withTimeout(options.process(current)',
           'withTimeout(globalThis.fixoraPlantedJob(current).then(() => options.process(current))');
+        source = put(source, 'assertSettings(options.settings);',
+          'assertSettings(options.settings); const record = options.onExhausted; ' +
+          'options = { ...options, onExhausted: (job, error) => globalThis.fixoraPlantedRecord(job).then(() => record(job, error)) };');
         source = put(source, 'maxStalledCount:', 'stalledInterval: ${String(intervalMs)}, maxStalledCount:');
         return { ...loaded, source };
       },
@@ -113,6 +123,7 @@ export function createTestHostedProcess(options: TestHostedProcessOptions): Test
   let gone: Promise<number | null> = Promise.resolve(null);
   let asked = false;
   let ends = 0;
+  let restarts = 0;
   let givenUp = false;
 
   const spawnOne = (): void => {
@@ -143,7 +154,8 @@ export function createTestHostedProcess(options: TestHostedProcessOptions): Test
         resolve(code);
         if (asked || code === 0) return;
         ends += 1;
-        if (ends > HOST_MAX_RESTARTS) givenUp = true;
+        restarts += 1;
+        if (restarts > HOST_MAX_RESTARTS) givenUp = true;
         else spawnOne();
       });
     });
@@ -165,6 +177,7 @@ export function createTestHostedProcess(options: TestHostedProcessOptions): Test
     plant,
     async start() {
       asked = false;
+      restarts = 0;
       const before = lines.length;
       spawnOne();
       const until = Date.now() + 30_000;

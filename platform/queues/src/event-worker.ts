@@ -27,9 +27,11 @@ import { DEFAULT_EVENT_QUEUE, type QueueName, isQueueName, queuePrefix } from '.
  *   consumers are idempotent.
  * - **Stalls.** The lock lasts twice the timeout. A job whose lock ended while it was in hand (its
  *   process ended, or could not reach Redis) is a stall. The first `MAX_STALLED_COUNT` are delivered
- *   again; one more, and the job fails on its next pickup without reaching `process`. The `failed`
- *   listener hands it to `onExhausted` with `EVENT_JOB_STALLED`. A stall is counted over the life of
- *   the job and an ordinary failure is none (`docs/implementation/queue-stall-limit-plan.md`).
+ *   again; one more, and the job does not reach `process` at its next pickup: it goes to `onExhausted`
+ *   with `EVENT_JOB_STALLED`, and completes once that has succeeded, like a last attempt. BullMQ's
+ *   own limit, which ends a job before anything is recorded, is set above it as a backstop. A stall
+ *   is counted over the life of the job and an ordinary failure is none
+ *   (`docs/implementation/queue-stall-limit-plan.md`).
  * - **Retention.** Completed and failed jobs are removed after `jobRetentionMs`, but BullMQ does so only
  *   when another job of the queue finishes; `createFinishedJobCleaner` holds the limit on a quiet queue.
  */
@@ -63,7 +65,7 @@ export interface EventJobWorkerOptions {
   readonly queue?: QueueName;
   /** Handles one delivery; a throw is a failed attempt. */
   process(job: EventJob): Promise<void>;
-  /** Records an exhausted job (its last attempt failed, or BullMQ's stall limit failed it). */
+  /** Records an exhausted job: its last attempt failed, or it is past the stall limit. May run again for the same job. */
   onExhausted(job: EventJob, error: unknown): Promise<void>;
   /** Test-only: a prefix replacing `fixora:{environment}:queue`, so a suite runs under its own. */
   readonly prefix?: string;
@@ -190,30 +192,44 @@ export function createEventJobWorker(options: EventJobWorkerOptions): EventJobWo
     throw last;
   };
 
+  const exhaust = async (
+    job: Job,
+    current: EventJob,
+    error: unknown,
+    token: string | undefined,
+  ): Promise<void> => {
+    try {
+      await options.onExhausted(current, error);
+    } catch (recordError) {
+      // the failure record could not be written (Postgres down): completing the job would lose
+      // the event with no job_failures row, so it is delayed and delivered again instead; the
+      // consumers are idempotent. Without a token, or if the delay itself fails, the job fails in
+      // BullMQ's set (retained) and the `failed` listener tries the record again.
+      logger.error('event worker could not record an exhausted job', {
+        queue,
+        job_id: current.id,
+        ...describeError(recordError),
+      });
+      if (token === undefined) throw recordError;
+      await delay(job, token, settings.backoffMaxMs);
+    }
+  };
+
+  const stallLimit = Math.min(MAX_STALLED_COUNT, settings.maxAttempts);
   const processor = async (job: Job, token?: string): Promise<void> => {
     const attempt = Math.max(job.attemptsStarted, 1);
     const current = view(job, attempt);
+    if (job.stalledCounter > stallLimit) {
+      await exhaust(job, current, new AppError(EVENT_JOB_STALLED), token);
+      return;
+    }
     try {
       await withTimeout(options.process(current), settings.jobTimeoutMs);
     } catch (error) {
       if (!current.final && token !== undefined) {
         await delay(job, token, eventJobBackoffMs(settings, attempt));
       }
-      try {
-        await options.onExhausted(current, error);
-      } catch (recordError) {
-        // the failure record could not be written (Postgres down): completing the job would lose
-        // the event with no job_failures row, so it is delayed and delivered again instead; the
-        // consumers are idempotent. Without a token, or if the delay itself fails, the job fails in
-        // BullMQ's set (retained) and the `failed` listener tries the record again.
-        logger.error('event worker could not record an exhausted job', {
-          queue,
-          job_id: current.id,
-          ...describeError(recordError),
-        });
-        if (token === undefined) throw recordError;
-        await delay(job, token, settings.backoffMaxMs);
-      }
+      await exhaust(job, current, error, token);
     }
   };
 
@@ -226,7 +242,8 @@ export function createEventJobWorker(options: EventJobWorkerOptions): EventJobWo
     ...(options.stalledIntervalMs === undefined
       ? {}
       : { stalledInterval: options.stalledIntervalMs }),
-    maxStalledCount: Math.min(MAX_STALLED_COUNT, settings.maxAttempts),
+    // the processor above applies the limit; this one only ends a job whose end cannot be recorded
+    maxStalledCount: stallLimit + settings.maxAttempts,
     removeOnComplete: { age: Math.ceil(settings.jobRetentionMs / 1000) },
     removeOnFail: { age: Math.ceil(settings.jobRetentionMs / 1000) },
   });
@@ -236,8 +253,9 @@ export function createEventJobWorker(options: EventJobWorkerOptions): EventJobWo
       ...describeError(new AppError(REDIS_COMMAND_FAILED, { cause: error })),
     });
   });
-  // a job past the stall limit (BullMQ marks it with a deferred failure), or one that could be
-  // neither completed nor delayed: every other processed job completes
+  // a job past BullMQ's own limit (it marks it with a deferred failure), or one that could be
+  // neither completed nor delayed: every other processed job completes. If this record is not
+  // written either, the redispatch sweep of fixora-worker writes it (`findFailedJob`)
   worker.on('failed', (job: Job | undefined, error: Error) => {
     if (job === undefined) return;
     const cause = job.deferredFailure ? new AppError(EVENT_JOB_STALLED, { cause: error }) : error;

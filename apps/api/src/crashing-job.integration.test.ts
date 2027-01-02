@@ -235,6 +235,29 @@ describe('a job that ends its process, in the real worker', () => {
     expect(w().ends).toBe(4);
   }, 180_000);
 
+  test('its record is written also when the process ends while it is being written', async () => {
+    const crashing = await submit();
+    w().plant({ crash: [crashing], record: { [crashing]: 60_000 } });
+    await w().start();
+    await until(
+      'the record is being written',
+      async () => Number(await job(crashing, 'ats')) === 5,
+    );
+    await w().kill();
+    expect(await failures(crashing)).toEqual([]);
+
+    w().plant({ crash: [crashing] });
+    const before = w().ends;
+    await w().start();
+    await until('the record', async () => (await failures(crashing)).length > 0);
+    for (const row of await failures(crashing)) {
+      expect(row).toMatchObject({ status: 'open', last_error_code: 'EVENT_JOB_STALLED' });
+    }
+    await finished(crashing);
+    // it was not run again
+    expect(w().ends).toBe(before);
+  }, 120_000);
+
   test('a stop that waits for the job is no stall; an end that does not wait is one, and the job is done', async () => {
     const waited = await submit();
     w().plant({ hold: { [waited]: 700 } });

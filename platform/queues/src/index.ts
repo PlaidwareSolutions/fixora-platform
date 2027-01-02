@@ -39,6 +39,7 @@ export type {
 export type {
   BullmqEventPublisherOptions,
   EventQueuePublisher,
+  FailedQueueJob,
   QueueConstructor,
   QueueFactory,
   QueueLike,
