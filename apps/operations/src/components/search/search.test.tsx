@@ -84,6 +84,12 @@ describe('the answer (D-5, D-7)', () => {
     });
     expect(markup).toContain('email address');
     expect(markup).toContain('not a complete record');
+    // G-ID-009-6: no match by email does not say that there is no account
+    expect(markup).toContain('can still have an account');
+    const byNumber = markupOf(<SearchResults answer={{ key: 'identifier', results: [] }} />, {
+      permissions: ['ops-case.read'],
+    });
+    expect(byNumber).not.toContain('can still have an account');
   });
 
   it('a work order without its request, and a customer, open nothing', () => {

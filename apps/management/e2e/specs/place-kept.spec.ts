@@ -225,7 +225,9 @@ test('Find an account by email: keeps its place, and says how many match, none t
   await expect(page.getByTestId('no-account-help')).toBeVisible();
   await quiet(page);
   await expect(find).toBeFocused();
-  expect((await said()).filter((text) => text === 'No account matches.')).toHaveLength(1);
+  expect(
+    (await said()).filter((text) => text === 'No account found with this email.'),
+  ).toHaveLength(1);
   expect(lookups(), 'one lookup for one search').toBe(1);
 
   await page.getByLabel('Email address').fill(PERSON_EMAIL);

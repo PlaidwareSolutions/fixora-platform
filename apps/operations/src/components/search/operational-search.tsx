@@ -134,8 +134,9 @@ export function OperationalSearch() {
           </ReadButton>
         </div>
         <p id="ops-search-hint" className="help">
-          Searching by email needs the email search permission and matches the address exactly as
-          stored. Names, street addresses and phone numbers are not searched.
+          Searching by email needs the email search permission. It finds only an address that the
+          person saved and that is verified, and matches it exactly. Names, street addresses and
+          phone numbers are not searched.
         </p>
       </form>
       {offline ? (
@@ -161,6 +162,9 @@ export function SearchResults({ answer }: { readonly answer: Answer }) {
         Nothing you may open matches this {answer.key === 'email' ? 'email address' : 'identifier'}.
         Search is not a complete record: a record you cannot read, or one written moments ago, is
         not listed.
+        {answer.key === 'email'
+          ? ' The person can still have an account: only a verified address is found. Search by their whole account number instead.'
+          : null}
       </Empty>
     );
   }

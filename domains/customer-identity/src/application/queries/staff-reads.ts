@@ -348,9 +348,9 @@ export function getUser(
 }
 
 /**
- * `FindUsersByEmail` (D-7): the users whose stored address equals the text exactly (no
- * normalisation, FIX-ID-008 D-2), at most a page, as summaries without any address. The audit row
- * and every refusal name no address.
+ * `FindUsersByEmail` (D-7): the users whose verified stored address equals the text exactly (no
+ * normalisation, FIX-ID-008 D-2; G-ID-009-6), at most a page, as summaries without any address. The
+ * audit row and every refusal name no address.
  */
 export function findUsersByEmail(
   runtime: CommandRuntime,

@@ -85,15 +85,18 @@ function useAccess(canReadRoles: boolean) {
 export function UserRows({
   users,
   caption,
+  none,
 }: {
   readonly users: readonly StaffUserResponse[];
   readonly caption: string;
+  /** What is said when there is no account to list. */
+  readonly none: string;
 }) {
   const { userId: me } = useShell();
   if (users.length === 0) {
     return (
       <div data-testid="no-users">
-        <Empty icon="account" title="No account matches." />
+        <Empty icon="account" title={none} />
       </div>
     );
   }
@@ -203,7 +206,11 @@ function UserList({
         <Reading>Reading the accounts.</Reading>
       ) : null}
       {next === undefined ? null : (
-        <UserRows users={users} caption="Accounts, oldest identifier first" />
+        <UserRows
+          users={users}
+          caption="Accounts, oldest identifier first"
+          none="No account matches this choice."
+        />
       )}
       <MoreButton
         more={typeof next === 'string'}
@@ -215,6 +222,42 @@ function UserList({
       >
         Show more accounts
       </MoreButton>
+    </div>
+  );
+}
+
+/**
+ * The way on when the email lookup finds nobody. The lookup compares with the verified contact
+ * addresses that people saved (FIX-ID-009 D-7, G-ID-009-6), so no match does not say that there is
+ * no account. The number is the `user_id` of the person's own data copy (FIX-ID-006 Part C), the one
+ * place that shows them the whole number.
+ */
+function FindByNumber() {
+  return (
+    <div className="help" data-testid="no-account-help">
+      <p>
+        The person can still have an account: this search may not know the email they sign in with.
+        Check the address for a typing mistake; capital letters count too. If it is right, find the
+        account by its number:
+      </p>
+      <ol>
+        <li>
+          Ask the person to sign in with that email to the Fixora app that customers use. Without an
+          account they can create one there.
+        </li>
+        <li>
+          Under Account, Privacy they press “Request a copy”, and download it when it is ready. The
+          file “customer-identity.json” in it has their account number near the top, after
+          “user_id”. They send you only that number, not the file.
+        </li>
+        <li>
+          In the list “Accounts” on this page, choose “Any status” and “Any role or none”. The list
+          is in the order of the numbers: press “Show more accounts” until you see the one that
+          starts with the same eight characters. Open it and compare the whole number at the top of
+          its page before you change anything.
+        </li>
+      </ol>
+      <p>If no copy can be made there, ask an engineer to find the account.</p>
     </div>
   );
 }
@@ -272,7 +315,10 @@ function FindByEmail() {
       <details className="more" data-testid="add-colleague">
         <summary>How to add a colleague</summary>
         <ol>
-          <li>Find their account here by the work email they sign in with.</li>
+          <li>
+            Find their account. Search here by email first. If none is found, the way to find it by
+            its account number is shown under the answer.
+          </li>
           <li>
             Open the account and, under “Give a role”, choose the role. An Ops agent works in Fixora
             operations. A Platform admin also opens this application. Give a reason. The button then
@@ -290,26 +336,26 @@ function FindByEmail() {
       <details className="more">
         <summary>How the address is used</summary>
         <p>
-          The address is compared exactly as stored (no change of case). It is sent in the request
-          body, never in the address bar, and the lookup is recorded without it.
+          Only an address that the person saved and that is verified is found, and it is compared
+          exactly as stored (no change of case). It is sent in the request body, never in the
+          address bar, and the lookup is recorded without it.
         </p>
       </details>
       {answer === undefined ? null : answer.ok ? (
         <>
           <Told answer={answer}>
             {answer.users.length === 0
-              ? 'No account matches.'
+              ? 'No account found with this email.'
               : answer.users.length === 1
                 ? '1 account found.'
                 : `${String(answer.users.length)} accounts found.`}
           </Told>
-          <UserRows users={answer.users} caption="Accounts with this exact address" />
-          {answer.users.length > 0 ? null : (
-            <p className="help" data-testid="no-account-help">
-              Check that it is exactly the address the person signs in with. Without a match they
-              have no Fixora account yet, and one cannot be made on this page: ask an engineer.
-            </p>
-          )}
+          <UserRows
+            users={answer.users}
+            caption="Accounts with this exact address"
+            none="No account found with this email."
+          />
+          {answer.users.length > 0 ? null : <FindByNumber />}
         </>
       ) : (
         <RefusalNotice

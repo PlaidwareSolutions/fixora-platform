@@ -221,11 +221,22 @@ describe('FIX-ID-009 staff administration reads', () => {
     expect((await auditsOf(reader)).length).toBe(before);
   });
 
-  test('D-7: FindUsersByEmail matches the stored text exactly and answers no address; the audit row holds a count', async () => {
+  test('D-7, G-ID-009-6: FindUsersByEmail matches a verified stored address exactly and answers no address; the audit row holds a count', async () => {
     const reader = await staff();
     const address = newAddress();
     const person = await personWithAddress(address);
     const { app } = h();
+    const unverified = await inRequest(() =>
+      app.queries.findUsersByEmail({ actor: as(reader), body: { email: address } }),
+    );
+    expect(unverified.users).toEqual([]);
+    expect(
+      await sql(
+        "UPDATE identity.contact_addresses SET state = 'VERIFIED', verified_at = now(), version = version + 1 WHERE user_id = $1 AND state = 'UNVERIFIED' RETURNING id",
+        [person],
+      ),
+    ).toHaveLength(1);
+    await personWithAddress(address);
     const found = await inRequest(() =>
       app.queries.findUsersByEmail({
         actor: as(reader),
@@ -253,6 +264,7 @@ describe('FIX-ID-009 staff administration reads', () => {
     }
     const audits = await auditsOf(reader);
     expect(audits.map((entry) => [entry.action, entry.after_summary])).toEqual([
+      ['identity.user.find_by_email', { count: 0, user_ids: [] }],
       // review m-4: the matched internal ids (FD-14 statement 3), never the address
       ['identity.user.find_by_email', { count: 1, user_ids: [person] }],
       ['identity.user.find_by_email', { count: 0, user_ids: [] }],

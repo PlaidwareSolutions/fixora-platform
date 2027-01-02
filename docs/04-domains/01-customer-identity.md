@@ -568,3 +568,9 @@ Content decided under G-PROD-005-3 and OD-W2-08 (recommended option, confirmed b
 **Recorded with the Z-131 plan (`docs/implementation/Z-131-own-consent-read-plan.md`) under the part-owner's standing instruction of 2026-12-31, recommended option taken. The text above is unchanged; no wording, command, route, permission, role link, event, migration or retention value is added or changed.**
 
 - **Who may ask the three consent queries of section 8.** `GetEffectiveConsent`, `GetConsentHistory` and `GetVoiceInputConsent` (`consent.read`) are open to every registered person for their own consents, also without a role that holds the key. Until now only withdrawing was. A suspended or closed account still reads none of them, and granting still needs the role. The answers are the same as before and are always about the signed-in person.
+
+# Amendment 2026-12-31: The staff email lookup reads verified addresses (G-ID-009-6)
+
+**Recorded with the change of G-ID-009-6 (`docs/execution/wave-8/founder-decisions-needed.md`) under the owner's standing delegation for specification amendments (2026-11-03). The text above is unchanged; no command, route, permission, event or migration is added.**
+
+- **Section 8, `FindUsersByEmail` and `RevealUserContactDetails`.** The first finds users by an exact stored email address whose state is verified. The second still answers every stored address, each with its state.
