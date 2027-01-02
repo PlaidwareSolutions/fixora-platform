@@ -567,6 +567,9 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
       },
     );
 
+  const unclean = (file: Blob): Refusal =>
+    previewKind(file.type) === 'photo' ? 'details' : 'film';
+
   /** Puts an edited or different file in the place of one still on the device; says why when refused. */
   const exchange = async (id: string, file: Blob): Promise<string | undefined> => {
     const check = (next: Blob) => {
@@ -581,7 +584,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     if (typeof before === 'string') return before;
     const blob = await photoCopy(file, limits?.allowed_content_types ?? []);
     if (!alive()) return undefined;
-    if (blob === undefined) return refusalText('details');
+    if (blob === undefined) return refusalText(unclean(file));
     const verdict = check(blob);
     if (typeof verdict === 'string') return verdict;
     // a new handle, and a new local name for its keys: the file before it was never sent
@@ -614,7 +617,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     );
   };
 
-  const addBlob = async (file: Blob, chosenIn: number): Promise<void> => {
+  const addBlob = async (file: Blob, chosenIn: number, madeHere: boolean): Promise<void> => {
     const refuse = (reason: Refusal): void => {
       setNotes((previous) => [...previous, refusalText(reason)]);
     };
@@ -628,10 +631,11 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
       return undefined;
     };
     if (check(file) === undefined) return;
-    // from here on only the copy without the phone's own details exists for this page
-    const blob = await photoCopy(file, limits?.allowed_content_types ?? []);
+    // from here on only the copy without the phone's own details exists for this page; a recording
+    // that this page made never had any
+    const blob = madeHere ? file : await photoCopy(file, limits?.allowed_content_types ?? []);
     if (blob === undefined) {
-      if (alive() && round.current === chosenIn) refuse('details');
+      if (alive() && round.current === chosenIn) refuse(unclean(file));
       return;
     }
     const verdict = check(blob);
@@ -655,14 +659,14 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
   };
 
   /** What the person adds now; a file refused before is no longer spoken of. */
-  const takeIn = (blobs: readonly Blob[]): void => {
+  const takeIn = (blobs: readonly Blob[], madeHere = false): void => {
     setNotes(withoutRefusals);
     const chosenIn = round.current;
     setPreparing((n) => n + blobs.length);
     for (const blob of blobs) {
       taking.current = taking.current.then(async () => {
         try {
-          await addBlob(blob, chosenIn);
+          await addBlob(blob, chosenIn, madeHere);
         } catch {
           // one file that fails never stops the files and the send after it
           if (alive() && round.current === chosenIn) {

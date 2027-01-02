@@ -196,6 +196,7 @@ const REFUSAL_TEXT: Readonly<Record<Refusal, string>> = {
   size: 'That file is too large to add here.',
   count: 'No more files can be added here.',
   failed: 'Something went wrong with this file, so it was not added. Choose it again.',
+  film: 'We could not take the place, time and phone details out of this file, so it was not added. Record it on this page, or choose another one.',
   details:
     'We could not take the place, time and phone details out of this photo, so it was not added. Choose another photo, or save this one as a JPEG and add it again.',
 };
@@ -488,14 +489,9 @@ export function CaptureView({
             />
           </p>
           <p className="help">
-            A photo is sent without the place, time and phone details your phone saved in it.
+            Photos and videos are sent without the place, time and phone details your phone saved in
+            them.
           </p>
-          {accept.includes('video/') ? (
-            <p className="help" data-testid="video-details">
-              A video you choose here is sent as your phone saved it, and it may hold the place and
-              time.
-            </p>
-          ) : null}
           <p role="status" data-testid="preparing">
             {preparing ? 'Getting your files ready. This can take a few seconds.' : ''}
           </p>

@@ -1,10 +1,13 @@
+import { movieParts } from './movie-parts.js';
 import { photoParts, photoTypeOf } from './photo-parts.js';
 
 /**
- * The copy of a chosen photo that may leave this device: the picture alone, without what the phone
- * wrote beside it (place, time, device). A JPEG or PNG keeps its picture byte for byte; any other
- * picture (HEIC, for one) is drawn again as JPEG or PNG. A file that is not a picture (a PDF, a video: G-HO-005-1) goes through as it is.
- * Every app that sends a photo takes this one copy, before its size and type are declared.
+ * The copy of a chosen photo or film that may leave this device: picture and sound alone, without
+ * what the phone wrote beside them (place, time, device). A JPEG or PNG keeps its picture byte for
+ * byte; any other picture (HEIC, for one) is drawn again as JPEG or PNG. A film or a sound recording
+ * has to be MP4 or MOV and is never encoded again (`movie-parts.ts`). Any other file, such as a PDF,
+ * goes through as it is. Every app that sends such files takes this one copy, before the size and
+ * type are declared.
  */
 
 /** Browsers refuse a canvas over about 16 million points. */
@@ -13,10 +16,15 @@ const QUALITY = 0.92;
 /** The brands of the HEIF family, in the first box of the file. */
 const HEIF = /^ftyp(hei[cxms]|hev[cxms]|mif[12]|msf1|avi[fs])$/;
 
-async function isPicture(file: Blob): Promise<boolean> {
-  if (file.type.toLowerCase().startsWith('image/')) return true;
+/** By the first bytes; the given type counts only where they say nothing. */
+async function kindOf(file: Blob): Promise<'picture' | 'film' | 'other'> {
   const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
-  return photoTypeOf(head) !== undefined || HEIF.test(String.fromCharCode(...head.slice(4)));
+  const brand = String.fromCharCode(...head.slice(4));
+  if (photoTypeOf(head) !== undefined || HEIF.test(brand)) return 'picture';
+  if (brand.startsWith('ftyp')) return 'film';
+  const family = file.type.toLowerCase().split('/')[0];
+  if (family === 'image') return 'picture';
+  return family === 'video' || family === 'audio' ? 'film' : 'other';
 }
 
 /** A `File` stays one, with its name and time, so that the same choice is known again. */
@@ -29,6 +37,18 @@ function wrap(parts: readonly BlobPart[], type: string, file: Blob): Blob {
 async function withoutDetails(file: Blob, as: Blob): Promise<Blob | undefined> {
   const made = photoParts(new Uint8Array(await file.arrayBuffer()));
   return made === undefined ? undefined : wrap(made.parts, made.type, as);
+}
+
+async function filmCopy(file: Blob): Promise<Blob | undefined> {
+  const made = await movieParts(file);
+  if (made === undefined) return undefined;
+  const brand = await file.slice(8, 12).text();
+  const type = /^(video|audio)\//i.test(file.type)
+    ? file.type
+    : brand === 'qt  '
+      ? 'video/quicktime'
+      : 'video/mp4';
+  return wrap(made, type, file);
 }
 
 async function drawnAgain(file: Blob, type: string): Promise<Blob | undefined> {
@@ -51,12 +71,14 @@ async function drawnAgain(file: Blob, type: string): Promise<Blob | undefined> {
 }
 
 /**
- * `undefined` when the details cannot be taken out here: such a photo is never sent, and the person
+ * `undefined` when the details cannot be taken out here: such a file is never sent, and the person
  * is told. `allowed` is the server's list of types.
  */
 export async function photoCopy(file: Blob, allowed: readonly string[]): Promise<Blob | undefined> {
   try {
-    if (!(await isPicture(file))) return file;
+    const kind = await kindOf(file);
+    if (kind === 'other') return file;
+    if (kind === 'film') return await filmCopy(file);
     const clean = await withoutDetails(file, file);
     if (clean !== undefined) return clean;
     const type = ['image/jpeg', 'image/png'].find((known) => allowed.includes(known));

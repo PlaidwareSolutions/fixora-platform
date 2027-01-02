@@ -15,6 +15,7 @@ import {
   storedObjects,
   test,
 } from '../harness/index.js';
+import { film } from '../harness/film.js';
 import { largeTextProblems } from '../harness/large-text.js';
 import type { TestPrincipal } from '../harness/index.js';
 
@@ -86,7 +87,7 @@ async function ready(
 const file = (name = FILE_NAME, type = 'video/webm', size = 2048) => ({
   name,
   mimeType: type,
-  buffer: Buffer.alloc(size, 7),
+  buffer: film(size),
 });
 
 /** Records every request, console line and navigation of a page. */
@@ -810,6 +811,36 @@ test('a photo nobody edited is sent upright and without what the phone wrote bes
   expect(bodies).toHaveLength(1);
   expect(bodies[0]?.length).toBeGreaterThan(100);
   expect(bodies[0]?.includes('PLANTED')).toBe(false);
+});
+
+test('a chosen video is sent without what the phone wrote beside it; one that cannot be cleaned is refused', async ({
+  page,
+  signInAs,
+}) => {
+  const { principal, caseId } = await ready(signInAs);
+  const sent = await filesSent(page);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  const input = page.getByLabel('Choose photos or video');
+  await expect(input).toBeVisible();
+  await expect(page.getByText('Photos and videos are sent without the place')).toBeVisible();
+  const buffer = film(4096, 'PLANTED PLACE');
+  expect(buffer.toString('latin1').split('PLANTED')).toHaveLength(3);
+  await input.setInputFiles([
+    { ...file('broken.webm'), buffer: Buffer.alloc(2048, 7) },
+    { ...file('phone.webm'), buffer },
+  ]);
+  await expect(page.getByTestId('refusals')).toContainText('out of this file, so it was not added');
+  await expect(page.getByTestId('asset')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Send my case' }).click();
+  await expect(page.getByTestId('capture-sent')).toBeVisible();
+  expect((await readCase(principal, caseId)).media.filter((m) => m.verified)).toHaveLength(1);
+  const bodies = await sent();
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0]).toHaveLength(buffer.length);
+  expect(bodies[0]?.includes('PLANTED')).toBe(false);
+  // the picture itself is all there, in its place
+  const sample = buffer.lastIndexOf('PLANTED PLACE') + 'PLANTED PLACE'.length;
+  expect(bodies[0]?.subarray(sample).equals(buffer.subarray(sample))).toBe(true);
 });
 
 test('a picture whose parts cannot be kept as they are is drawn again and sent so', async ({

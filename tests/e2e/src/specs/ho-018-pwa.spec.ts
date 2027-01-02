@@ -11,6 +11,7 @@ import {
   expect,
   test,
 } from '../harness/index.js';
+import { film } from '../harness/film.js';
 import type { TestPrincipal } from '../harness/index.js';
 import { switchableApp } from '../harness/switchable-worker.js';
 
@@ -460,7 +461,7 @@ test.describe('a real journey with the worker in control (review m8, m9)', () =>
     await page.getByLabel('Choose photos or video').setInputFiles({
       name: 'clip.webm',
       mimeType: 'video/webm',
-      buffer: Buffer.alloc(2048, 7),
+      buffer: film(),
     });
     await page.getByRole('button', { name: 'Upload now' }).click();
     await expect(page.getByTestId('asset-state').filter({ hasText: 'Received' })).toHaveCount(1);

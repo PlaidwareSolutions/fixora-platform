@@ -68,8 +68,8 @@ describe('the copy of a photo that may leave the device', () => {
     }
   });
 
-  it('gives a file that is not a picture back as it is, without reading it whole', async () => {
-    for (const type of ['application/pdf', 'video/mp4', 'audio/webm']) {
+  it('gives a file that is neither picture nor film back as it is, without reading it whole', async () => {
+    for (const type of ['application/pdf', 'text/plain', '']) {
       const file = new Blob(['%PDF-1.4 x'], { type });
       const whole = vi.spyOn(file, 'arrayBuffer');
       expect(await photoCopy(file, ALLOWED)).toBe(file);
