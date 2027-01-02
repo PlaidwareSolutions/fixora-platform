@@ -21,7 +21,7 @@ No customer-facing result is ever made up: a case the AI cannot analyse goes to 
 | Signal | Where |
 | --- | --- |
 | `orchestrator step` with step `RunMultimodalAnalysis` and outcome `error` or `timeout`, then step `RecordAIAnalysis` with `failure_recorded` | `fixora-ai-worker` logs |
-| How many `error` lines one case has: one per attempt for a 429, a 5xx or a lost connection (`AI_PROVIDER_FAILED`), **only one** for a request the provider rejects (`AI_PROVIDER_REJECTED`, other 4xx) **or** for a case with nothing to send (`AI_PROVIDER_NO_INPUT`; the provider was not called). The log names none of these codes (G-PROD-004-4) | the same lines |
+| The field `failure` of the same `error` and `timeout` lines. `AI_PROVIDER_FAILED`: a 429, a 5xx, a lost connection or an answer that is no JSON, one line per attempt. `AI_PROVIDER_TIMEOUT`: no answer in time, one line per attempt. `AI_PROVIDER_REJECTED`: the provider or Fixora's own check refused the request (another 4xx, too much text, no versions), one line. `AI_PROVIDER_NO_INPUT`: the case had nothing to send and the provider was not called, one line. `UNKNOWN`: any other fault, an engineer looks. The line never holds the provider's own words | the same lines |
 | The same step `RecordAIAnalysis` with outcome `malformed`: the provider answered something unreadable | the same lines |
 | **Not a signal of this outage:** `orchestrator job failed` and `orchestrator job exhausted`. The outage is handled inside the job, which succeeds, so these stay silent; they mean another fault (`AI_PROVIDER_BUSY`: another worker holds the same case) | the same logs |
 | More cases in `REVIEW_REQUIRED` without an analysis | the human review queue |
@@ -48,9 +48,11 @@ No customer-facing result is ever made up: a case the AI cannot analyse goes to 
    in `ai-media` for the provider instead of going to a person (the AI worker's jobs of the two diagnosis
    events wait there while processing is off; the case timeline is not affected). It is a variable of
    `fixora-ai-worker`: the change redeploys that service, and the manifest has to say the same.
-3. **One `error` line per case, on many cases:** either the provider rejects the request, or the cases
-   had nothing to send. Check first whether they have usable media and answers. If they do, it is a Fixora
-   change or a provider change; the fix is a code change. Never edit a case by hand.
+3. **`AI_PROVIDER_REJECTED` on many cases:** the provider refuses the key or the request, or Fixora's
+   own check refused it before sending (too much text, no versions). Check the key first; otherwise it
+   is a Fixora change or a provider change, and the fix is a code change.
+   **`AI_PROVIDER_NO_INPUT` on many cases:** the cases have no usable picture or transcript, so look at
+   the media steps, not at the provider. Never edit a case by hand.
 
 ## Verification
 

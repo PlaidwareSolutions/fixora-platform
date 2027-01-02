@@ -19,6 +19,8 @@ On 2026-11-08 (founder decision round 8) the founder chose this direction: Cloud
 3. **Sequencing.** No staff hostname is created or bound before FIX-SEC-004 Part 4 is merged and the AC-14 live proof passes (rule R-1). The requirement that binds the first staff hostname updates `platform/security/edge/baseline.json` (`accessMechanism: "cloudflare-access"`, `originLock: "cloudflare-access-jwt"`), implements the JWT verification, and proves with a recorded check that the origin refuses a direct request that bypasses the edge.
 4. **Identity source for Access.** The Access identity provider configuration (one-time PIN to named staff addresses, or an SSO connection) is an operational setting chosen at build time with the owner; it changes no part of this decision. The named staff list is maintained by the owner.
 
+*Recorded limit, 2027-01-01:* as built for Staging and Development, the edge check covers the two staff web hosts; the API's own checks (session, factors, session age, recent sign-in, role) protect its staff routes. Whether this is accepted for Production is open for the owners.
+
 ## Alternatives considered
 
 - **IP allowlist at the edge.** No identity, breaks on network changes, high friction for a small team, and the allowlist itself becomes a secret to manage. Rejected (founder round 8).

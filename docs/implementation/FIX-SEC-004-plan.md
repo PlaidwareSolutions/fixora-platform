@@ -103,6 +103,7 @@ the ADR-0014 amendment of 2026-11-07 as written.
   test). Email code with password, email code with OAuth, a passkey alone and any `other` are refused.
 - **D9. Passkeys** count as one factor (ADR-0014 open decision, engineering default, unchanged). What
   the staff route accepts is D9a: two distinct known kinds, at least one an authenticator kind.
+  *Since 2027-01-01 the authenticator kind is `totp` alone (ADR-0014 note, requirement amendment A-3).*
 - **D10. Stream routes.** No stream is under `/manage`. The guard refuses a stream route under
   `/manage` outright, because a stream authorises through `stream.permission` and cannot declare the
   rules yet; the requirement that adds a staff stream extends the stream declaration first.

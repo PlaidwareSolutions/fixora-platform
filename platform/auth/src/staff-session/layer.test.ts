@@ -18,11 +18,14 @@ const RECOVERY = 'rcv-1111-2222';
 let clock = 1_000_000_000_000;
 let issued = 0;
 
-function providerSession(startedAt = clock): ProviderSession {
+function providerSession(startedAt = clock, replacement = false): ProviderSession {
   issued += 1;
   return {
+    id: replacement ? 'session-id-2' : 'session-id-1',
     subject: 'user-test-1',
-    sessionToken: new BearerCredential('session-token-fixture'),
+    sessionToken: new BearerCredential(
+      replacement ? 'session-token-second' : 'session-token-fixture',
+    ),
     bearer: new BearerCredential(`jwt-fixture-${String(issued)}`),
     startedAt,
   };
@@ -34,6 +37,9 @@ interface FakeProvider extends ServerSignInProvider {
   confirm: 'ok' | 'invalid' | 'expired';
   refreshAnswer: 'active' | 'ended' | 'failed';
   startedAt: number | undefined;
+  /** The authenticator step answers with another session than the one it was asked for. */
+  replaces: boolean;
+  revokes: 'yes' | 'no' | 'throws';
 }
 
 function fakeProvider(): FakeProvider {
@@ -44,6 +50,8 @@ function fakeProvider(): FakeProvider {
     confirm: 'ok',
     refreshAnswer: 'active',
     startedAt: undefined,
+    replaces: false,
+    revokes: 'yes',
     sendEmailCode(email) {
       fake.calls.push(`send ${email}`);
       if (fake.send === 'failed')
@@ -85,12 +93,13 @@ function fakeProvider(): FakeProvider {
       if (code !== TOTP) return Promise.resolve({ kind: 'failed', reason: 'invalid' });
       return Promise.resolve({
         kind: 'signed_in',
-        session: providerSession(fake.startedAt ?? clock),
+        session: providerSession(fake.startedAt ?? clock, fake.replaces),
       });
     },
     revoke(token) {
       fake.calls.push(`revoke ${token.reveal()}`);
-      return Promise.resolve(true);
+      if (fake.revokes === 'throws') return Promise.reject(new Error('down'));
+      return Promise.resolve(fake.revokes === 'yes');
     },
   };
   return fake;
@@ -379,6 +388,86 @@ describe('the second factor through the layer', () => {
     await s.layer.session(post('/session/second-factor/challenge', { code: TOTP }, key));
     const state = await s.layer.session(get('/session', key));
     expect(cookieOf(state)?.maxAge).toBe((STAFF_SESSION_MAX_AGE_MS - 3_600_000) / 1000);
+  });
+
+  const revoked = (s: Setup) => s.provider.calls.filter((call) => call.startsWith('revoke '));
+  const challenge = (s: Setup, key: string) =>
+    s.layer.session(post('/session/second-factor/challenge', { code: TOTP }, key));
+  const heldToken = (s: Setup, key: string) => {
+    const held = s.store.get(key);
+    return held?.kind === 'session' ? held.session.sessionToken.reveal() : undefined;
+  };
+
+  it('a step that stays in the same session, or does not say, revokes nothing', async () => {
+    const s = setup();
+    const key = await signIn(s);
+    expect(await (await challenge(s, key)).json()).toEqual({ outcome: 'verified' });
+    const original = s.provider.authenticateTotp.bind(s.provider);
+    s.provider.authenticateTotp = async (...input) => {
+      const answer = await original(...input);
+      if (answer.kind !== 'signed_in') return answer;
+      const { subject, sessionToken, bearer, startedAt } = answer.session;
+      return { kind: 'signed_in', session: { subject, sessionToken, bearer, startedAt } };
+    };
+    expect(await (await challenge(s, key)).json()).toEqual({ outcome: 'verified' });
+    expect(revoked(s)).toEqual([]);
+  });
+
+  it.each(['yes', 'no', 'throws'] as const)(
+    'a step that answers with another session keeps that one and ends the earlier one (ended: %s)',
+    async (revokes) => {
+      const s = setup();
+      const key = await signIn(s);
+      clock += 3_600_000;
+      s.provider.replaces = true;
+      s.provider.revokes = revokes;
+      expect(await (await challenge(s, key)).json()).toEqual({ outcome: 'verified' });
+      expect(revoked(s)).toEqual(['revoke session-token-fixture']);
+      expect(heldToken(s, key)).toBe('session-token-second');
+      // the end of the sign-in does not move, though the other session began later
+      expect(cookieOf(await s.layer.session(get('/session', key)))?.maxAge).toBe(
+        (STAFF_SESSION_MAX_AGE_MS - 3_600_000) / 1000,
+      );
+    },
+  );
+
+  it.each(['gone', 'failing'] as const)(
+    'when the store cannot keep the other session (%s), that one is ended',
+    async (fault) => {
+      const s = setup();
+      const key = await signIn(s);
+      s.provider.replaces = true;
+      s.store.update = () => {
+        if (fault === 'failing') throw new Error('store down');
+        return false;
+      };
+      const answer = await challenge(s, key);
+      expect(await answer.json()).toEqual({
+        outcome: 'failed',
+        reason: fault === 'gone' ? 'expired' : 'unavailable',
+      });
+      expect(revoked(s)).toEqual(['revoke session-token-second']);
+    },
+  );
+
+  it('a renewal of the earlier session that ends with it leaves the session that replaced it', async () => {
+    const s = setup();
+    const key = await signIn(s);
+    clock += BEARER_RENEW_MS;
+    let release: (() => void) | undefined;
+    s.provider.refresh = () =>
+      new Promise((resolve) => {
+        release = () => {
+          resolve({ kind: 'ended' });
+        };
+      });
+    const forwarded = s.layer.forward(get('/api/v1/me', key));
+    await new Promise((r) => setTimeout(r, 0));
+    s.provider.replaces = true;
+    expect(await (await challenge(s, key)).json()).toEqual({ outcome: 'verified' });
+    release?.();
+    expect(cookieOf(await forwarded)).toBeUndefined();
+    expect(heldToken(s, key)).toBe('session-token-second');
   });
 
   it('without a session every factor step is refused and the provider is not asked', async () => {
