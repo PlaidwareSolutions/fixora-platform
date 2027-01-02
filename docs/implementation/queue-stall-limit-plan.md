@@ -88,8 +88,9 @@ go on meanwhile, because the process works between the ends.
   attempt already goes: a record that cannot be written is tried again after the longest delay. If the process ends
   meanwhile, the job is delivered again, still is not run, and is recorded then. For a photo or video, and for a submitted case, the
   same step also ends the asset or sends the case to a person.
-- BullMQ's own limit ends a job first and tells us afterwards. It is set higher, by the number of attempts, and is only
-  reached when recording is itself interrupted that often.
+- BullMQ's own limit ends a job first and tells us afterwards. It is set two higher, and is only
+  reached when recording is itself interrupted. It is no higher, because recording can be what ends the process. The sweep
+  then writes the record. In this case the worker has not ended the asset or the case: a person looks at it.
 - **The sweep as the second net** (`apps/worker/src/redispatch.ts`, each minute). A job that ended as failed in Redis, is still
   owed and has no open record is recorded by the sweep one minute after its end: one row for each consumer or AI delivery that is
   owed, under the key its own worker uses, so two sweeps or a late worker change the same row. The code is `EVENT_JOB_STALLED`
@@ -101,4 +102,4 @@ go on meanwhile, because the process works between the ends.
 
 Tests: `event-worker.processor.test.ts` (the limit, a record that fails at first), `redispatch.test.ts` and
 `redispatch.integration.test.ts` (the sweep; two at once; a late writer), and both `crashing-job.integration.test.ts` (the real
-workers, ended while the record is being written).
+workers, ended while the record is being written; in the one of `apps/api` also ended by the recording itself, each time).

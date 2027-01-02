@@ -258,6 +258,34 @@ describe('a job that ends its process, in the real worker', () => {
     expect(w().ends).toBe(before);
   }, 120_000);
 
+  test('when recording its end ends the process too, other jobs are done and the sweep records it', async () => {
+    const crashing = await submit();
+    w().plant({ crash: [crashing], record: { [crashing]: 'end' } });
+    const before = w().ends;
+    await w().start();
+    await until('the first end', () => Promise.resolve(w().ends > before));
+    const earlier = await submit();
+    await finished(earlier);
+    // the sweep looks each minute, at jobs that ended a minute ago
+    await until(
+      'the record of the sweep',
+      async () => w().givenUp || (await failures(crashing)).length > 0,
+      200_000,
+    );
+    expect(w().givenUp).toBe(false);
+    // four by the job, two by recording its end, one by the last try after BullMQ ended the job
+    expect(w().ends - before).toBe(7);
+    const recorded = await failures(crashing);
+    expect(recorded.length).toBeGreaterThan(0);
+    for (const row of recorded) {
+      expect(row).toMatchObject({ status: 'open', last_error_code: 'EVENT_JOB_STALLED' });
+    }
+    const later = await submit();
+    await finished(later);
+    for (const other of [earlier, later]) expect(await failures(other)).toEqual([]);
+    expect(w().ends - before).toBe(7);
+  }, 300_000);
+
   test('a stop that waits for the job is no stall; an end that does not wait is one, and the job is done', async () => {
     const waited = await submit();
     w().plant({ hold: { [waited]: 700 } });

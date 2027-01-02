@@ -141,7 +141,7 @@ describe('the stall limit of its own', () => {
     expect(onExhausted).toHaveBeenCalledTimes(1);
     expect(onExhausted.mock.calls[0]?.[1]).toMatchObject({ code: 'EVENT_JOB_STALLED' });
     // BullMQ ends a job before its record is written, so its own limit never comes first
-    expect(captured.maxStalledCount).toBeGreaterThan(allowed);
+    expect(captured.maxStalledCount).toBe(allowed + 2);
   });
 
   test('a job past the limit whose record cannot be written is delivered again, and is not run then either', async () => {

@@ -90,6 +90,13 @@ export interface EventJobWorker {
  */
 export const MAX_STALLED_COUNT = 3;
 
+/**
+ * How much higher BullMQ's own limit is: how often the recording of a job's end may itself be
+ * interrupted before BullMQ ends the job and the redispatch sweep records it. Small, because the
+ * recording can be what ends the process.
+ */
+const RECORD_INTERRUPTIONS = 2;
+
 const DELAY_TRIES = 3;
 const DELAY_RETRY_PAUSE_MS = 100;
 
@@ -243,7 +250,7 @@ export function createEventJobWorker(options: EventJobWorkerOptions): EventJobWo
       ? {}
       : { stalledInterval: options.stalledIntervalMs }),
     // the processor above applies the limit; this one only ends a job whose end cannot be recorded
-    maxStalledCount: stallLimit + settings.maxAttempts,
+    maxStalledCount: stallLimit + RECORD_INTERRUPTIONS,
     removeOnComplete: { age: Math.ceil(settings.jobRetentionMs / 1000) },
     removeOnFail: { age: Math.ceil(settings.jobRetentionMs / 1000) },
   });

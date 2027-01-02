@@ -9,7 +9,7 @@ import { join } from 'node:path';
  * does (`restartPolicyType` in `deploy/railway/*.json`). A job named in
  * `plant({ crash })` ends the process while it is being processed; one in `plant({ hold })` takes
  * that many milliseconds longer, and the end of one in `plant({ record })` is recorded that much
- * later. They are planted by a preload, in the source of `event-worker.js`
+ * later, or its recording ends the process. They are planted by a preload, in the source of `event-worker.js`
  * as the process loads it, together with a short interval between two looks for stalled jobs, for
  * which no service has a setting. The preload refuses to go on if it does not find its place.
  */
@@ -35,8 +35,8 @@ export interface TestJobPlant {
   readonly crash?: readonly string[];
   /** Event ids and how long their job waits before it is processed, each time. */
   readonly hold?: Readonly<Record<string, number>>;
-  /** Event ids and how long the record of their end waits before it is written, each time. */
-  readonly record?: Readonly<Record<string, number>>;
+  /** Event ids and how long the recording of their end waits, or that it ends the process, each time. */
+  readonly record?: Readonly<Record<string, number | 'end'>>;
 }
 
 export interface TestHostedProcess {
@@ -76,6 +76,10 @@ const preload = (
     };
     globalThis.fixoraPlantedRecord = async (job) => {
       const ms = (JSON.parse(readFileSync(${JSON.stringify(file)}, 'utf8')).record ?? {})[job.data?.event_id];
+      if (ms === 'end') {
+        setImmediate(() => { throw new Error('planted'); });
+        await new Promise(() => {});
+      }
       if (ms !== undefined) await new Promise((done) => setTimeout(done, ms));
     };
     const put = (source, from, to) => {
