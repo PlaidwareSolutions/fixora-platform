@@ -21,6 +21,12 @@ export function confirmHolds(
   return subjects.some((known) => known.type === subject.type && known.id === subject.id);
 }
 
+/** Whether an open correction form still names an entry that can be corrected; a new entry always does. */
+export const formHolds = (
+  correcting: string | undefined,
+  entries: readonly RecordEntry[] | undefined,
+): boolean => correcting === undefined || entries === undefined || isCurrent(entries, correcting);
+
 /** The form an action belongs to: one new-entry form per list, one correction form per entry. */
 export const formKey = (action: Pick<RecordAction, 'draft' | 'correcting'>): string =>
   action.correcting === undefined

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { confirmHolds, correctFormKey, formKey, newFormKey } from './confirm';
+import { confirmHolds, correctFormKey, formHolds, formKey, newFormKey } from './confirm';
 import { HOME_SUBJECT, emptyWarrantyDraft } from './form';
 import { EQ, P, W1, W2, warrantyPage, wireWarranty } from './fixtures.test-support';
 import { parsePage } from './read';
@@ -26,6 +26,11 @@ describe('FIX-HO-016 D-10: the confirm state holds only while the read shows wha
     ]);
     expect(confirmHolds(correct, corrected, [item])).toBe(false);
     expect(confirmHolds(correct, entries([]), [item])).toBe(false);
+    // and so does its form, which the page shows with the entry it corrects
+    expect(formHolds(W1, entries([wireWarranty()]))).toBe(true);
+    expect(formHolds(W1, corrected)).toBe(false);
+    expect(formHolds(undefined, corrected)).toBe(true);
+    expect(formHolds(W1, undefined)).toBe(true);
   });
 
   it('a subject no longer listed closes it; the home itself is always listed', () => {

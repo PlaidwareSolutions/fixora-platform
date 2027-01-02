@@ -166,3 +166,6 @@ See the lane report for the commands and counts. No integration suite was run: t
 | R8 no refused field named for focus | `form.test.ts` | failed |
 | R9 empty stated although the server has more pages | `read.test.ts` | failed |
 
+## Dated note (2027-01-01): an entry without an answer
+
+After an entry or a correction whose answer was lost the entries are read again, so that it is seen if it was recorded. What is shown and what was typed stay when that read fails, and the same entry confirmed again is the same request. When that read shows that the entry being corrected has been corrected, the form closes and the page says that what was sent may have been recorded; that nothing was sent is said only when nothing was.

@@ -72,9 +72,11 @@ const warranty = (over: Record<string, unknown> = {}) => ({
 
 interface Stub {
   warranties: unknown[];
-  /** What the next write answers: 201 (the server records it), a status and code, or `abort`. */
-  write: { status: number; code?: string } | 'abort';
+  /** What the next write answers: 201 (the server records it), a status and code, `abort`, or `lost` (recorded, no answer). */
+  write: { status: number; code?: string } | 'abort' | 'lost';
   warrantyReads: number;
+  /** What each request code recorded. */
+  readonly made: Map<string, unknown>;
   readonly sent: { path: string; key: string | undefined; body: unknown }[];
   listBody?: unknown;
   /** The entries cannot be read. */
@@ -87,6 +89,7 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
     write: { status: 201 },
     warrantyReads: 0,
     sent: [],
+    made: new Map(),
     ...over,
   };
   await page.route(`${API_ORIGIN}/api/v1/notifications/unread-count`, (route) =>
@@ -127,8 +130,15 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
         await route.abort('internetdisconnected');
         return;
       }
-      if (write.status !== 201) {
+      if (write !== 'lost' && write.status !== 201) {
         await answer(route, write.status, failure(write.status, write.code ?? 'X'));
+        return;
+      }
+      // a known key is answered as it was the first time
+      const known = stub.made.get(request.headers()['idempotency-key'] ?? '');
+      if (known !== undefined) {
+        if (write === 'lost') await route.abort('internetdisconnected');
+        else await answer(route, 201, { data: known });
         return;
       }
       const corrected = /\/([^/]+)\/correction$/.exec(path)?.[1];
@@ -137,6 +147,7 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
         ...body,
         supersedes_warranty_id: corrected ?? null,
       });
+      stub.made.set(request.headers()['idempotency-key'] ?? '', made);
       stub.warranties = [
         made,
         ...stub.warranties.map((w) =>
@@ -145,7 +156,8 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
             : w,
         ),
       ];
-      await answer(route, 201, { data: made });
+      if (stub.write === 'lost') await route.abort('internetdisconnected');
+      else await answer(route, 201, { data: made });
     },
   );
   return stub;
@@ -276,6 +288,58 @@ test('D-11: a lost send keeps the confirm open; Confirm again retries with the s
   const keys = new Set(stub.sent.map((s) => s.key));
   expect(keys.size).toBe(1);
   await expect(section.getByTestId('record-entry')).toHaveCount(2);
+});
+
+test('D-11: an entry recorded without an answer is read again and seen; a failed read takes nothing away', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { write: 'lost' });
+  await open(page);
+  const section = warranties(page);
+  await section.getByTestId('record-open-form').last().click();
+  await section.getByTestId('record-provider-input').fill('Acme');
+  await section.getByTestId('record-review').click();
+  stub.readDown = true;
+  const reads = stub.warrantyReads;
+  await section.getByTestId('record-confirm-send').click();
+  const outcome = section.getByTestId('record-outcome');
+  const notConfirmed =
+    'Fixora has not confirmed this entry. Confirm it again here, and do not add it a second time.';
+  await expect(outcome).toHaveText(notConfirmed);
+  await expect.poll(() => stub.warrantyReads).toBeGreaterThan(reads);
+  await expect(section.getByTestId('record-entry')).toHaveCount(1);
+  await expect(section.getByTestId('record-confirm')).toContainText('Acme');
+  stub.readDown = false;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(section.getByTestId('record-entry')).toHaveCount(2);
+  await expect(outcome).toHaveText(notConfirmed);
+  stub.write = { status: 201 };
+  await section.getByTestId('record-confirm-send').click();
+  await expect(outcome).toHaveText('Fixora recorded the entry.');
+  await expect(section.getByTestId('record-entry')).toHaveCount(2);
+  expect(new Set(stub.sent.map((s) => s.key)).size).toBe(1);
+  expect(new Set(stub.sent.map((s) => JSON.stringify(s.body))).size).toBe(1);
+});
+
+test('D-10, D-11: a correction recorded without an answer: the page shows it and never says that nothing was sent', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { write: 'lost' });
+  await open(page);
+  await openCorrection(page);
+  const section = warranties(page);
+  await section.getByTestId('record-confirm-send').click();
+  await expect(section.getByTestId('record-outcome')).toHaveText(
+    'This page changed before Fixora confirmed what you sent. It may have been recorded. Check the entries here before you send it again.',
+  );
+  await expect(section.getByTestId('record-provider').first()).toHaveText('Acme Plans Ltd');
+  await expect(section.getByTestId('record-confirm')).toHaveCount(0);
+  await expect(section.getByTestId('record-open-form').first()).toBeEnabled();
+  expect(new Set(stub.sent.map((s) => s.key)).size).toBe(1);
 });
 
 test('D-6: a read this app cannot read shows no entry at all', async ({ page, signInAs }) => {

@@ -2,6 +2,7 @@ import type { ApiFailure, CommandOutcome, Intent } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
 import { createKeyedServer, createPresses } from '../onboarding-property/keyed-server.test-support';
+import { type DataState, reduceData } from '../property-dashboard/revalidating-load';
 import { HOME_SUBJECT, emptyMaintenanceDraft, emptyWarrantyDraft } from './form';
 import { C, M1, P, W1, wireMaintenance, wireWarranty } from './fixtures.test-support';
 import {
@@ -13,6 +14,8 @@ import {
   sendAction,
   settleAction,
 } from './send';
+import { noticeWords } from './notice';
+import { RECORD_WORDS } from './words';
 
 const intent: Intent = { idempotencyKey: C, correlationId: C };
 const warranty: RecordAction = {
@@ -142,7 +145,42 @@ describe('FIX-HO-016 D-12: the outcome is the server answer only', () => {
     ).toEqual({ kind: 'failed', state: 'key_reused', reference: C });
     expect(
       settleAction(failed('offline', { kind: 'network', correlationId: C }), warranty),
-    ).toEqual({ kind: 'failed', state: 'offline', reference: C });
+    ).toEqual({ kind: 'failed', state: 'offline', reference: C, unclear: true });
+  });
+
+  it('re-reads after a send that may have arrived, not after one that did not', () => {
+    const after = (state: string, failure: ApiFailure, more = {}) =>
+      rereads(settleAction({ ...failed(state, failure), ...more }, warranty));
+    expect(after('offline', { kind: 'network', correlationId: C })).toBe(true);
+    expect(after('unavailable', api(503, 'DATABASE_COMMIT_UNKNOWN'))).toBe(true);
+    expect(after('in_progress', api(409, 'IDEMPOTENCY_REQUEST_IN_PROGRESS'))).toBe(true);
+    expect(after('rate_limited', api(429, 'API_RATE_LIMITED'))).toBe(false);
+    // the same answer after a try that had none
+    expect(after('rate_limited', api(429, 'API_RATE_LIMITED'), { unclear: true })).toBe(true);
+    expect(after('offline', { kind: 'aborted', notSent: true, correlationId: C })).toBe(false);
+  });
+
+  it('a confirm that closes says that nothing was sent only when nothing was', () => {
+    const words = (unclear: boolean) => noticeWords({ kind: 'confirm_closed', unclear });
+    expect(words(false)).toContain('nothing was sent');
+    expect(words(true)).not.toContain('nothing was sent');
+    expect(words(true)).toContain('It may have been recorded. Check the entries here');
+  });
+
+  it('a read that fails after it leaves the entries shown, and the words that say what to do', () => {
+    const shown: DataState<string> = { phase: 'success', data: 'entries', stale: false };
+    const failure: ApiFailure = { kind: 'network', correlationId: C };
+    expect(reduceData(shown, { type: 'failed', state: 'offline', failure })).toMatchObject({
+      phase: 'success',
+      data: 'entries',
+      stale: true,
+    });
+    const result = settleAction(failed('offline', failure), warranty);
+    for (const since of ['landed', 'failed', 'running'] as const)
+      expect(noticeWords({ kind: 'result', result, correction: false }, since)).toBe(
+        RECORD_WORDS.notConfirmed,
+      );
+    expect(closesForm(result)).toBe(false);
   });
 
   it('re-reads after every answer but a failed send; closes the form only when it cannot be sent as it is', () => {

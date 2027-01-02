@@ -13,7 +13,13 @@ import { categoryLabel } from '../../lib/property-dashboard/fact-detail';
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
 import { chooseView, pickerItems } from '../../lib/property-dashboard/views';
 import { sendOnce } from '../../lib/records/actions';
-import { confirmHolds, correctFormKey, formKey, newFormKey } from '../../lib/records/confirm';
+import {
+  confirmHolds,
+  formHolds,
+  correctFormKey,
+  formKey,
+  newFormKey,
+} from '../../lib/records/confirm';
 import { type FocusTarget, applyFocus } from '../../lib/records/focus';
 import {
   type Draft,
@@ -123,6 +129,8 @@ function RecordSection(props: SectionProps) {
   const [editing, setEditing] = useState<Editing | undefined>(undefined);
   const [confirming, setConfirming] = useState<RecordAction | undefined>(undefined);
   const [notice, setNotice] = useState<RecordNotice>(undefined);
+  // the form whose last send may have arrived: it is never said that nothing was sent
+  const [unanswered, setUnanswered] = useState<string | undefined>(undefined);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const focus = useRef<FocusTarget>(undefined);
   const alive = useRef(true);
@@ -145,16 +153,21 @@ function RecordSection(props: SectionProps) {
   // D-10: a re-read that no longer shows what the confirm state names closes it, said so; derived,
   // so no send can name an entry the page no longer shows
   const closed =
-    confirming !== undefined &&
     state.phase === 'success' &&
     sending.size === 0 &&
-    !confirmHolds(confirming, entries, subjects);
+    (confirming === undefined
+      ? // the form of an entry corrected meanwhile has no place on the page any more
+        editing !== undefined && !formHolds(editing.correcting, entries)
+      : !confirmHolds(confirming, entries, subjects));
   const open = closed ? undefined : confirming;
   if (closed) {
     setConfirming(undefined);
     // a correction of an entry corrected meanwhile cannot be sent as it is: its form closes too
-    if (confirming.correcting !== undefined) setEditing(undefined);
-    setNotice({ kind: 'confirm_closed' });
+    if (editing?.correcting !== undefined) setEditing(undefined);
+    setNotice({
+      kind: 'confirm_closed',
+      unclear: editing !== undefined && editing.form === unanswered,
+    });
   }
   // and focus moves to the outcome that says so
   const closedNotice = notice?.kind === 'confirm_closed' ? notice : undefined;
@@ -264,6 +277,9 @@ function RecordSection(props: SectionProps) {
         settled: (target, result) => {
           const correction = target.correcting !== undefined;
           setNotice({ kind: 'result', result, correction });
+          const form = formKey(target);
+          const unclear = result.kind === 'failed' && result.unclear === true;
+          setUnanswered((now) => (unclear ? form : now === form ? undefined : now));
           focus.current = { kind: 'outcome', list };
           if (result.kind === 'failed') {
             // the confirm stays open: Confirm again retries the same body with the same key
