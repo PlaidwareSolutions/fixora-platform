@@ -9,6 +9,7 @@ import {
   createScopeChangeIntentStore,
 } from './scope-change-intents';
 import { SCOPE_INTENTS_STORAGE_KEY, createScopeIntentStore } from './scope-intents';
+import { testDevice } from './device.test-support';
 
 const REQUEST = '99999999-9999-4999-8999-999999999999';
 const OTHER_REQUEST = '88888888-8888-4888-8888-888888888888';
@@ -16,19 +17,7 @@ const WORK_ORDER = '66666666-6666-4666-8666-666666666666';
 const A = '44444444-4444-4444-8444-444444444444';
 const B = '45555555-4444-4444-8444-444444444444';
 
-const deviceStorage = () => {
-  const values = new Map<string, string>();
-  return {
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, next: string) => {
-      values.set(key, next);
-    },
-    removeItem: (key: string) => {
-      values.delete(key);
-    },
-    raw: (key: string) => values.get(key) ?? null,
-  };
-};
+const deviceStorage = testDevice;
 const ids = () => {
   let n = 0;
   return () => `aaaaaaaa-aaaa-4aaa-8aaa-${String((n += 1)).padStart(12, '0')}`;
@@ -89,7 +78,7 @@ describe('the scope-change intent store (D-8): one persisted key and exact body 
     );
     const later = createScopeChangeIntentStore(storage, { generateId: ids() });
     expect(later.get(REQUEST, B)).toBeUndefined();
-    expect(storage.raw(SCOPE_CHANGE_INTENTS_STORAGE_KEY)).not.toContain('Clear the line');
+    expect(storage.text()).not.toContain('Clear the line');
   });
 
   it('resolve removes only the send whose key was answered; the 30-day bound drops an old one', () => {

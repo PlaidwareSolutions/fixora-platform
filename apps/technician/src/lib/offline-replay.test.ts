@@ -2,17 +2,14 @@ import type { ApiFailure, ApiResult } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
 import type { FindingSettled } from './findings';
-import {
-  OFFLINE_QUEUE_STORAGE_KEY,
-  type RecordFindingPayload,
-  createOfflineQueue,
-} from './offline-queue';
+import { type RecordFindingPayload, createOfflineQueue } from './offline-queue';
 import {
   type ReplayResult,
   classifyReplay,
   createReplayer,
   startReplayTriggers,
 } from './offline-replay';
+import { testDevice } from './device.test-support';
 
 const REQUEST = '99999999-9999-4999-8999-999999999999';
 const OTHER_REQUEST = '88888888-8888-4888-8888-888888888888';
@@ -21,18 +18,7 @@ const A = '44444444-4444-4444-8444-444444444444';
 const B = '45555555-4444-4444-8444-444444444444';
 const T0 = Date.parse('2030-01-05T15:00:00.000Z');
 
-const memoryStorage = () => {
-  let value: string | null = null;
-  return {
-    getItem: (key: string) => (key === OFFLINE_QUEUE_STORAGE_KEY ? value : null),
-    setItem: (_key: string, next: string) => {
-      value = next;
-    },
-    removeItem: () => {
-      value = null;
-    },
-  };
-};
+const memoryStorage = testDevice;
 const ids = () => {
   let n = 0;
   return () => `aaaaaaaa-aaaa-4aaa-8aaa-${String((n += 1)).padStart(12, '0')}`;
@@ -101,7 +87,11 @@ function controllable(status = 'signed_in') {
 function scripted(
   sends: ApiResult<unknown>[],
   userId = A,
-  options: { membershipsFail?: boolean; onFind?: () => void } = {},
+  options: {
+    membershipsFail?: boolean;
+    membershipsAnswer?: ApiResult<unknown>;
+    onFind?: () => void;
+  } = {},
 ) {
   const seen: { operation: string; input: Record<string, unknown> }[] = [];
   const queue = [...sends];
@@ -115,7 +105,7 @@ function scripted(
           return Promise.resolve(
             options.membershipsFail === true
               ? failure(503, 'SERVICE_UNAVAILABLE')
-              : memberships(userId),
+              : (options.membershipsAnswer ?? memberships(userId)),
           );
         }
         options.onFind?.();
@@ -132,6 +122,7 @@ function setup(
     userId?: string;
     status?: string;
     membershipsFail?: boolean;
+    membershipsAnswer?: ApiResult<unknown>;
     attempts?: number;
     onFind?: (state: { status: string; epoch?: number }) => void;
     now?: () => number;
@@ -144,6 +135,9 @@ function setup(
   const control = controllable(options.status);
   const api = scripted(sends, options.userId, {
     ...(options.membershipsFail === undefined ? {} : { membershipsFail: options.membershipsFail }),
+    ...(options.membershipsAnswer === undefined
+      ? {}
+      : { membershipsAnswer: options.membershipsAnswer }),
     onFind: () => options.onFind?.(control.state),
   });
   const replayer = createReplayer({
@@ -180,7 +174,7 @@ describe('the outcome classes (API section 15; plan section 3)', () => {
       [{ kind: 'forbidden' }, 'REJECTED'],
       [{ kind: 'invalid', fields: [] }, 'REJECTED'],
       [{ kind: 'key_reused' }, 'REJECTED'],
-      [{ kind: 'failed', state: 'provider_unavailable', reference: 'r' }, 'RETRYABLE_FAILURE'],
+      [{ kind: 'failed', state: 'account_restricted', reference: 'r' }, 'RETRYABLE_FAILURE'],
       [{ kind: 'unconfirmed' }, 'RETRYABLE_FAILURE'],
       [{ kind: 'not_delivered' }, 'RETRYABLE_FAILURE'],
     ];
@@ -339,6 +333,65 @@ describe('AC-3: a stale version is a conflict, kept with the draft, never resent
   });
 });
 
+describe('the account refused during a round: heard once, whoever asked; the queue keeps the finding', () => {
+  it.each(['API_ACTOR_NOT_REGISTERED', 'IDENTITY_ACCOUNT_RESTRICTED'])(
+    '%s by the send',
+    async (code) => {
+      const { queue, replayer, finds } = setup([
+        failure(403, code),
+        ok({ work_order: { id: WORK_ORDER } }),
+      ]);
+      const op = enqueue(queue);
+      const heard: string[] = [];
+      const stop = replayer.onAccountRefused((refusal) => heard.push(refusal.state));
+      await replayer.replay();
+      expect(heard).toEqual([
+        code === 'API_ACTOR_NOT_REGISTERED' ? 'not_registered' : 'account_restricted',
+      ]);
+      // a later round sends the same key and body
+      expect((await replayer.replay()).map((r) => r.replay)).toEqual(['COMMITTED']);
+      expect(finds().map((c) => c.input.idempotencyKey)).toEqual([
+        op.operation_id,
+        op.operation_id,
+      ]);
+      expect(heard).toHaveLength(1);
+      stop();
+    },
+  );
+
+  it('by the owner read before the send: nothing is sent, the refusal is heard', async () => {
+    const { queue, replayer, finds } = setup([], {
+      membershipsAnswer: failure(403, 'IDENTITY_ACCOUNT_RESTRICTED'),
+    });
+    enqueue(queue);
+    const heard: string[] = [];
+    replayer.onAccountRefused((refusal) => heard.push(refusal.state));
+    expect(await replayer.replay()).toEqual([]);
+    expect(finds()).toEqual([]);
+    expect(heard).toEqual(['account_restricted']);
+    expect(queue.hasAny()).toBe(true);
+  });
+
+  it('an outage, a refusal of the job, or an answer after a sign-out is not one', async () => {
+    const heard: string[] = [];
+    for (const [answer, signOut] of [
+      [failure(503, 'AUTH_PROVIDER_UNAVAILABLE'), false],
+      [failure(403, 'FORBIDDEN'), false],
+      [failure(403, 'IDENTITY_ACCOUNT_RESTRICTED'), true],
+    ] as const) {
+      const { queue, replayer } = setup([answer], {
+        onFind: (state) => {
+          if (signOut) state.status = 'signed_out';
+        },
+      });
+      enqueue(queue);
+      replayer.onAccountRefused((refusal) => heard.push(refusal.state));
+      await replayer.replay();
+    }
+    expect(heard).toEqual([]);
+  });
+});
+
 describe('the owner and the session decide what may be sent', () => {
   it('nothing is sent while the session is not signed in (not even the owner read)', async () => {
     const { queue, replayer, seen } = setup([], { status: 'session_expired' });
@@ -410,9 +463,11 @@ describe('the triggers (D-7)', () => {
         return Promise.resolve([]);
       },
       onResult: () => () => undefined,
+      onAccountRefused: () => () => undefined,
       take: () => undefined,
       clear: () => undefined,
       answers: () => [],
+      wentOut: () => false,
       lastTry: () => undefined,
       dismiss: () => undefined,
       restore: () => false,
@@ -553,5 +608,87 @@ describe('FIX-TECH-017 S-6: the log of answers the Sync Center lists (memory onl
     state.status = 'signed_in';
     // nothing is remembered while signed out
     expect(replayer.knownOwner()).toBe(B);
+  });
+});
+
+describe('a tap on a finding that the round under way left out', () => {
+  it('has a round of its own afterwards: each goes out once, the confirmed one first', async () => {
+    const device = testDevice();
+    const maker = createOfflineQueue(device, { now: () => T0, generateId: ids() });
+    const first = enqueue(maker);
+    const second = enqueue(maker, OTHER_REQUEST);
+    // the first one was never confirmed
+    const ready = device
+      .keys()
+      .find(
+        (name) => name.startsWith('fixora-technician-ready.') && name.endsWith(first.operation_id),
+      );
+    device.removeItem(ready ?? '');
+    const queue = createOfflineQueue(device, { now: () => T0 });
+    const saved = ok({ work_order: { id: WORK_ORDER } });
+    let tap: Promise<unknown> | undefined;
+    const api = scripted([saved, saved], A, {
+      onFind: () => {
+        tap ??= replayer.replay([first.operation_id]);
+      },
+    });
+    const replayer = createReplayer({
+      api: api.api,
+      session: controllable().session as never,
+      queue,
+      command: fast,
+    });
+    await replayer.replay();
+    await tap;
+    expect(api.finds().map((s) => s.input.idempotencyKey)).toEqual([
+      second.operation_id,
+      first.operation_id,
+    ]);
+  });
+});
+
+describe('a finding another tab sent or forgot during a round', () => {
+  /** The queue of a round whose first send gets no answer; `during` runs as that send is on its way. */
+  const forgottenDuring = async (attempts: number, sends: ApiResult<unknown>[]) => {
+    let forget = (): void => undefined;
+    const world = setup(sends, {
+      attempts,
+      onFind: () => {
+        forget();
+        forget = () => undefined;
+      },
+    });
+    const first = enqueue(world.queue);
+    const second = enqueue(world.queue, OTHER_REQUEST);
+    forget = () => {
+      world.queue.remove(first.operation_id, A);
+    };
+    const heard: ReplayResult[] = [];
+    world.replayer.onResult((result) => heard.push(result));
+    const results = await world.replayer.replay();
+    return { ...world, first, second, heard, results };
+  };
+
+  it('is not sent again by a retry, is not reported, and the next one still goes out', async () => {
+    const saved = ok({ work_order: { id: WORK_ORDER } });
+    const w = await forgottenDuring(3, [offline, saved, saved]);
+    expect(w.finds().map((s) => s.input.idempotencyKey)).toEqual([
+      w.first.operation_id,
+      w.second.operation_id,
+    ]);
+    expect(w.heard.map((r) => r.operationId)).toEqual([w.second.operation_id]);
+    expect(w.results.map((r) => r.replay)).toEqual(['COMMITTED']);
+    expect(w.replayer.answers().map((a) => a.operationId)).toEqual([w.second.operation_id]);
+    expect(w.replayer.lastTry(w.first.operation_id)).toBeUndefined();
+    expect(w.queue.hasAny()).toBe(false);
+  });
+
+  it('an answer that came anyway is still told: it is what Fixora did', async () => {
+    const saved = ok({ work_order: { id: WORK_ORDER } });
+    const w = await forgottenDuring(3, [saved, saved]);
+    expect(w.results.map((r) => r.operationId)).toEqual([
+      w.first.operation_id,
+      w.second.operation_id,
+    ]);
   });
 });

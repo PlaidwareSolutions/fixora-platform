@@ -14,6 +14,7 @@ import {
   signOutThenSignInB,
   unavailableWithWait,
 } from '../harness/person-change.js';
+import { sentTo } from '../harness/sent-keys.js';
 
 /**
  * FIX-TECH-012: the states of the completion screen that the real server cannot be driven to on
@@ -372,6 +373,65 @@ test.describe('Complete work (mocked states)', () => {
     await expect(page.getByTestId('completion-status-text')).toBeVisible();
     await expect(page.getByTestId('completion-open')).toHaveCount(0);
     expect(completes(seen)).toHaveLength(1);
+  });
+
+  test('a background re-read the server refuses (a restricted account) takes the job off the page', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let fail = false;
+    const seen = await mock(page, {
+      read: (r) =>
+        fail ? answer(r, 403, error('IDENTITY_ACCOUNT_RESTRICTED')) : answer(r, 200, statement()),
+      complete: async (r) => {
+        fail = true;
+        await answer(r, 409, error('VERSION_CONFLICT'));
+      },
+    });
+    await openConfirm(page);
+    await page.getByTestId('completion-confirm-yes').click();
+    await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+    await expect(page.getByTestId('completion-status-text')).toHaveCount(0);
+    await expect(page.getByTestId('completion-open')).toHaveCount(0);
+    expect(completes(seen)).toHaveLength(1);
+  });
+
+  test('the account refused by the send itself: nothing of the job stays, also when the next reading fails', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const commands = sentTo(page, '/complete');
+    let sent = false;
+    await mock(page, {
+      read: (route) =>
+        sent
+          ? answer(route, 503, error('SERVICE_PORT_UNAVAILABLE'))
+          : answer(route, 200, statement()),
+      complete: (route) => {
+        sent = true;
+        return answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED'));
+      },
+    });
+    await openConfirm(page);
+    await page.getByTestId('completion-confirm-yes').click();
+    await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+    await expect(page.getByTestId('completion-status-text')).toHaveCount(0);
+    await expect(page.getByTestId('completion-open')).toHaveCount(0);
+    await page.getByRole('alert').getByRole('button', { name: 'Try again' }).click();
+    await expect(
+      page.locator('[data-state="unavailable"], [data-state="provider_unavailable"]'),
+    ).toBeVisible();
+    await expect(page.getByTestId('completion-status-text')).toHaveCount(0);
+    sent = false;
+    await page.getByRole('alert').getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByTestId('completion-status-text')).toBeVisible();
+    // the refusal was of the account, not of the send: it is kept, and checking it is the same command
+    await page.getByTestId('completion-retry').click();
+    await expect.poll(() => commands.length).toBe(2);
+    expect(commands[0]?.key).toBeTruthy();
+    expect(commands[1]).toEqual(commands[0]);
   });
 
   test('leaving the screen during the send stops the attempt: no re-read or answer follows', async ({

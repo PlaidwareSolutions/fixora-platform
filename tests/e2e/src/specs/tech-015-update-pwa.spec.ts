@@ -21,6 +21,7 @@ import {
 } from '../harness/index.js';
 import type { TestPrincipal } from '../harness/index.js';
 import { switchableApp } from '../harness/switchable-worker.js';
+import { keptText } from '../harness/other-tab.js';
 
 /**
  * FIX-TECH-015 against the REAL E2E composition, in the `technician-pwa` project (service workers
@@ -546,7 +547,7 @@ test.describe.serial('the worker on a real job', () => {
     await expect(updateNotice(page)).toHaveAttribute('data-pwa-state', 'none');
     expect(firstPosts).toEqual([]);
     const key = (
-      JSON.parse((await page.evaluate((k) => localStorage.getItem(k), QUEUE_KEY)) ?? '{}') as {
+      JSON.parse((await keptText(page, QUEUE_KEY)) ?? '{}') as {
         operations: { operation_id: string }[];
       }
     ).operations[0]?.operation_id;
@@ -638,7 +639,7 @@ test.describe.serial('the worker on a real job', () => {
       'queued',
     );
     const key = (
-      JSON.parse((await page.evaluate((k) => localStorage.getItem(k), QUEUE_KEY)) ?? '{}') as {
+      JSON.parse((await keptText(page, QUEUE_KEY)) ?? '{}') as {
         operations: { operation_id: string }[];
       }
     ).operations[0]?.operation_id;
@@ -702,9 +703,7 @@ test.describe.serial('the worker on a real job', () => {
     await page.close();
     await context.setOffline(false);
     await expect.poll(() => otherPosts.length).toBe(1);
-    await expect
-      .poll(() => other.evaluate((k) => localStorage.getItem(k), QUEUE_KEY))
-      .toBe(JSON.stringify({ version: 1, operations: [] }));
+    await expect.poll(() => keptText(other, QUEUE_KEY)).toBeNull();
     expect(await serverFindings(j)).toEqual([elsewhere]);
     // the device keeps nothing, but the words are in this tab's memory: no update is offered
     await other.waitForTimeout(500);
@@ -894,7 +893,7 @@ test.describe.serial('the switch-off and work that was not sent', () => {
 
     // the next load, signed in: the queue is still there and is sent once, with its stored key
     const key = (
-      JSON.parse((await other.evaluate((k) => localStorage.getItem(k), QUEUE_KEY)) ?? '{}') as {
+      JSON.parse((await keptText(other, QUEUE_KEY)) ?? '{}') as {
         operations: { operation_id: string }[];
       }
     ).operations[0]?.operation_id;

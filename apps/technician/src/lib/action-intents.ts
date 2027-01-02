@@ -1,5 +1,9 @@
-import { type IdGenerator, createIntent, isUuid, randomId } from '@fixora/api-client';
+import { createIntent, isUuid, randomId } from '@fixora/api-client';
 import type { SessionController } from '@fixora/auth-client';
+
+import type { IntentStoreOptions } from './job-intents';
+import { type Standing, type StorageLike, clearKeptSends, createKeptSends } from './kept-sends';
+import { thisPage } from './shown-send';
 
 /**
  * The in-flight intent of a technician write (FIX-TECH-004 D6; Client Experience Standard sections 14
@@ -74,12 +78,6 @@ const ACTIONS: readonly string[] = [
   'schedule',
 ];
 
-interface StorageLike {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-  removeItem?(key: string): void;
-}
-
 /** The signed-in person as the server names them; `undefined` (or empty) when not known: fail closed. */
 export type OwnerId = string | undefined;
 
@@ -98,11 +96,23 @@ export type Begun =
    * A DIFFERENT action or payload for this subject is still unresolved, or no owner is known:
    * nothing is started.
    */
-  | { readonly kind: 'blocked' };
+  | { readonly kind: 'blocked' }
+  /** The device cannot say now whether one is unresolved: nothing is started. */
+  | { readonly kind: 'unreadable' };
 
 export interface ActionIntentStore {
-  /** The owner's unresolved send for the subject; entries of anyone else are deleted, never returned. */
+  /**
+   * For a screen being loaded, right after the server named the person: the owner's unresolved send
+   * for the subject; entries of anyone else are deleted, never returned.
+   */
   get(subjectId: string, ownerId: OwnerId): ActionIntent | undefined;
+  /**
+   * For a button or a send: the same, but nothing of anyone else is deleted. The screen may be an old
+   * one, and somebody else signed in in another tab by now.
+   */
+  peek(subjectId: string, ownerId: OwnerId): ActionIntent | undefined;
+  /** What `get` deletes, for a screen that is loaded and shows no stored send. */
+  claim(ownerId: OwnerId): void;
   /**
    * The owner's stored intent when it is the same action and payload; a new one (persisted at once)
    * when none; else blocked (blocked too when no owner is known: nothing is stored or sent).
@@ -114,8 +124,17 @@ export interface ActionIntentStore {
    * still never returned and never sent); undefined when there is none.
    */
   dropQueuedTap(subjectId: string): DroppedTap | undefined;
-  /** Removes the owner's intent for the subject: the server answered definitively. */
-  resolve(subjectId: string, ownerId: OwnerId): void;
+  /**
+   * Removes the owner's intent for the subject: the server answered definitively.
+   * With the key of the send that was answered or forgotten, only that send goes: a newer one for the
+   * same subject, and anyone else's, stay.
+   */
+  resolve(subjectId: string, ownerId: OwnerId, sentKey?: string): void;
+  /**
+   * The person forgets the send. False when the device refused the removal, or cannot say whether it
+   * still holds it: it is still kept then, and still shown.
+   */
+  forget(subjectId: string, ownerId: OwnerId, sentKey: string): boolean;
   /**
    * FIX-TECH-017 S-4 (with FIX-TECH-OWNER-BIND): every stored unresolved send of the owner, oldest
    * first (a Wave 4 queued tap is never returned); nothing for an unknown owner. Nothing is written.
@@ -123,6 +142,20 @@ export interface ActionIntentStore {
   list(ownerId: OwnerId): readonly ActionIntent[];
   /** FIX-TECH-017 S-5: whether any well-formed entry with an owner is stored, whoever's. */
   hasAny(): boolean;
+  /**
+   * Whether this send may go out, and what the screen says when it may not (`Standing`). Asked right
+   * before every attempt.
+   */
+  standing(ownerId: OwnerId, sendKey: string): Standing;
+  /** The person's tap to send it again: an earlier wish to forget it is over (`KeptSends.takeBack`). */
+  takeBack(ownerId: OwnerId, key: string): void;
+  /** False while the device cannot say what it keeps: an empty answer then means nothing. */
+  canRead(): boolean;
+  /**
+   * Whether this device still holds the send with this key, whoever's; undefined when its storage
+   * cannot be read.
+   */
+  holds(sendKey: string): boolean | undefined;
 }
 
 const isPlain = (value: unknown): value is Record<string, unknown> =>
@@ -140,173 +173,167 @@ export function canonical(value: unknown): string {
   return JSON.stringify(value);
 }
 
-/** Every well-formed, unexpired entry WITH an owner (any owner); the owner filter is the caller's. */
-function readAll(storage: StorageLike | undefined, nowMs: number): ActionIntent[] {
+/** One well-formed entry WITH an owner (any owner), or undefined; never a Wave 4 queued tap. */
+function intentOf(item: unknown): ActionIntent | undefined {
+  if (!isPlain(item) || isQueuedTap(item)) return undefined;
+  if (
+    typeof item.subjectId !== 'string' ||
+    !known(item.ownerId as OwnerId) ||
+    typeof item.action !== 'string' ||
+    !ACTIONS.includes(item.action) ||
+    !isUuid(item.idempotencyKey) ||
+    !isUuid(item.correlationId) ||
+    !isPlain(item.payload) ||
+    typeof item.createdAt !== 'number'
+  ) {
+    return undefined;
+  }
+  return {
+    subjectId: item.subjectId,
+    ownerId: item.ownerId as string,
+    action: item.action as ActionKind,
+    idempotencyKey: item.idempotencyKey,
+    correlationId: item.correlationId,
+    payload: item.payload,
+    createdAt: item.createdAt,
+  };
+}
+
+/** The entries of the earlier builds' single record, as stored; undefined when it cannot be read. */
+function recordItems(storage: StorageLike | undefined): readonly unknown[] | undefined {
   if (storage === undefined) return [];
-  let parsed: unknown;
+  let raw: string | null;
   try {
-    const raw = storage.getItem(ACTION_INTENTS_STORAGE_KEY);
-    if (raw === null) return [];
-    parsed = JSON.parse(raw);
+    raw = storage.getItem(ACTION_INTENTS_STORAGE_KEY);
+  } catch {
+    return undefined;
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw ?? 'null');
+    return isPlain(parsed) && Array.isArray(parsed.intents) ? (parsed.intents as unknown[]) : [];
   } catch {
     return [];
   }
-  if (!isPlain(parsed) || parsed.version !== 1 || !Array.isArray(parsed.intents)) return [];
-  const kept: ActionIntent[] = [];
-  for (const item of parsed.intents as unknown[]) {
-    if (!isPlain(item) || isQueuedTap(item)) continue;
-    if (
-      typeof item.subjectId === 'string' &&
-      known(item.ownerId as OwnerId) &&
-      typeof item.action === 'string' &&
-      ACTIONS.includes(item.action) &&
-      isUuid(item.idempotencyKey) &&
-      isUuid(item.correlationId) &&
-      isPlain(item.payload) &&
-      typeof item.createdAt === 'number' &&
-      nowMs - item.createdAt <= ACTION_INTENT_MAX_AGE_MS &&
-      !kept.some((k) => k.subjectId === item.subjectId)
-    ) {
-      kept.push({
-        subjectId: item.subjectId,
-        ownerId: item.ownerId as string,
-        action: item.action as ActionKind,
-        idempotencyKey: item.idempotencyKey,
-        correlationId: item.correlationId,
-        payload: item.payload,
-        createdAt: item.createdAt,
-      });
-    }
-  }
-  return kept;
 }
 
-/** The action of a Wave 4 queued tap stored for this subject, if any (never its key or body). */
+const holdsQueuedTap = (storage: StorageLike | undefined): boolean =>
+  recordItems(storage)?.some(isQueuedTap) === true;
+
+/**
+ * The action of a Wave 4 queued tap stored for this subject, if any (never its key or body). Only that
+ * build's single record ever held one.
+ */
 function queuedTapOf(
   storage: StorageLike | undefined,
   subjectId: string,
-): 'en_route' | 'arrived' | undefined {
-  if (storage === undefined) return undefined;
-  try {
-    const raw = storage.getItem(ACTION_INTENTS_STORAGE_KEY);
-    if (raw === null) return undefined;
-    const parsed: unknown = JSON.parse(raw);
-    if (!isPlain(parsed) || !Array.isArray(parsed.intents)) return undefined;
-    for (const item of parsed.intents as unknown[]) {
-      if (
-        isQueuedTap(item) &&
-        isPlain(item) &&
-        item.subjectId === subjectId &&
-        (item.action === 'en_route' || item.action === 'arrived')
-      )
-        return item.action;
-    }
-  } catch {
-    return undefined;
+): 'en_route' | 'arrived' | 'unreadable' | undefined {
+  const items = recordItems(storage);
+  if (items === undefined) return 'unreadable';
+  for (const item of items) {
+    if (
+      isQueuedTap(item) &&
+      isPlain(item) &&
+      item.subjectId === subjectId &&
+      (item.action === 'en_route' || item.action === 'arrived')
+    )
+      return item.action;
   }
   return undefined;
 }
 
-/** Whether the write was accepted by the device. */
-function writeAll(storage: StorageLike | undefined, intents: readonly ActionIntent[]): boolean {
-  if (storage === undefined) return false;
-  try {
-    storage.setItem(ACTION_INTENTS_STORAGE_KEY, JSON.stringify({ version: 1, intents }));
-    return true;
-  } catch {
-    // storage full or blocked: the intent lives in memory only
-    return false;
-  }
-}
-
 export function createActionIntentStore(
   storage: StorageLike | undefined,
-  options: { readonly now?: () => number; readonly generateId?: IdGenerator } = {},
+  options: IntentStoreOptions = {},
 ): ActionIntentStore {
   const now = options.now ?? (() => Date.now());
   const generateId = options.generateId ?? randomId;
-  const memory = new Map<string, ActionIntent>();
-  /** The owner's entries; anything else of the storage (another person, no owner, malformed) is deleted. */
-  const ownEntries = (ownerId: string): ActionIntent[] => {
-    const own = readAll(storage, now()).filter((i) => i.ownerId === ownerId);
-    if (storage !== undefined) {
-      let raw: string | null;
-      try {
-        raw = storage.getItem(ACTION_INTENTS_STORAGE_KEY);
-      } catch {
-        raw = null;
-      }
-      // rewrite when anything else was there (another person's entry never stays readable here)
-      if (raw !== null && raw !== JSON.stringify({ version: 1, intents: own })) {
-        writeAll(storage, own);
-      }
-    }
-    for (const [key, held] of memory) if (held.ownerId !== ownerId) memory.delete(key);
-    return own;
-  };
+  const kept = createKeptSends<ActionIntent>(
+    {
+      storageKey: ACTION_INTENTS_STORAGE_KEY,
+      list: 'intents',
+      parse: intentOf,
+      about: (intent) => ({
+        owner: intent.ownerId,
+        subject: intent.subjectId,
+        key: intent.idempotencyKey,
+        at: intent.createdAt,
+      }),
+      maxAgeMs: ACTION_INTENT_MAX_AGE_MS,
+    },
+    storage,
+    options,
+  );
   const find = (subjectId: string, ownerId: OwnerId): ActionIntent | undefined => {
     if (!known(ownerId)) return undefined;
-    const stored = ownEntries(ownerId).find((i) => i.subjectId === subjectId);
-    if (stored !== undefined) return stored;
-    const kept = memory.get(subjectId);
-    if (kept !== undefined && now() - kept.createdAt > ACTION_INTENT_MAX_AGE_MS) {
-      memory.delete(subjectId);
-      return undefined;
-    }
-    return kept?.ownerId === ownerId ? kept : undefined;
+    const held = kept.held(subjectId, ownerId);
+    return held.kind === 'held' ? held.send : undefined;
+  };
+  /** A Wave 4 queued tap goes with the next write of any screen; the record is left alone otherwise. */
+  const dropQueuedTaps = (): void => {
+    if (holdsQueuedTap(storage)) kept.tidy();
   };
   return Object.freeze({
-    get: find,
+    get(subjectId: string, ownerId: OwnerId) {
+      if (known(ownerId)) kept.claim(ownerId);
+      return find(subjectId, ownerId);
+    },
+    peek: find,
+    claim(ownerId: OwnerId) {
+      if (known(ownerId)) kept.claim(ownerId);
+    },
     begin(subjectId: string, ownerId: OwnerId, action: ActionKind, payload: Payload): Begun {
       if (!known(ownerId)) return { kind: 'blocked' };
-      const existing = find(subjectId, ownerId);
-      if (existing !== undefined) {
-        return existing.action === action && canonical(existing.payload) === canonical(payload)
-          ? { kind: 'intent', intent: existing }
-          : { kind: 'blocked' };
-      }
-      const made = createIntent(generateId);
-      const intent: ActionIntent = Object.freeze({
-        subjectId,
-        ownerId,
-        action,
-        idempotencyKey: made.idempotencyKey,
-        correlationId: made.correlationId,
-        payload: Object.freeze({ ...payload }),
-        createdAt: now(),
+      const begun = kept.begin(subjectId, ownerId, () => {
+        const made = createIntent(generateId);
+        return Object.freeze({
+          subjectId,
+          ownerId,
+          action,
+          idempotencyKey: made.idempotencyKey,
+          correlationId: made.correlationId,
+          payload: Object.freeze({ ...payload }),
+          createdAt: now(),
+        });
       });
-      memory.set(subjectId, intent);
-      // read-merge-write against what the store holds NOW, so another tab's entry for a different subject survives
-      writeAll(storage, [...ownEntries(ownerId).filter((i) => i.subjectId !== subjectId), intent]);
-      return { kind: 'intent', intent };
+      if (begun.kind === 'unreadable') return begun;
+      if (begun.kind === 'new') dropQueuedTaps();
+      const { send } = begun;
+      const same =
+        begun.kind === 'new' ||
+        (send.action === action && canonical(send.payload) === canonical(payload));
+      if (!same) return { kind: 'blocked' };
+      kept.takeBack(ownerId, send.idempotencyKey);
+      return { kind: 'intent', intent: send };
     },
     dropQueuedTap(subjectId: string): DroppedTap | undefined {
       const queued = queuedTapOf(storage, subjectId);
-      if (queued === undefined) return undefined;
-      // the write keeps only what readAll returns, so every Wave 4 queued tap goes, never sent
-      const written = writeAll(storage, readAll(storage, now()));
+      if (queued === undefined || queued === 'unreadable') return undefined;
+      // the write keeps only what is a send of this build, so every Wave 4 queued tap goes, never sent
+      const written = kept.tidy();
       return { action: queued, removed: written && queuedTapOf(storage, subjectId) === undefined };
     },
-    resolve(subjectId: string, ownerId: OwnerId) {
+    resolve(subjectId: string, ownerId: OwnerId, sentKey?: string) {
       if (!known(ownerId)) return;
-      if (memory.get(subjectId)?.ownerId === ownerId) memory.delete(subjectId);
-      writeAll(
-        storage,
-        ownEntries(ownerId).filter((i) => i.subjectId !== subjectId),
-      );
+      const key = sentKey ?? find(subjectId, ownerId)?.idempotencyKey;
+      // the answer counts also when another tab removed the send first
+      if (key !== undefined) kept.settle(ownerId, key);
+      dropQueuedTaps();
+    },
+    forget(_subjectId: string, ownerId: OwnerId, sentKey: string) {
+      return known(ownerId) && kept.forget(ownerId, sentKey);
     },
     list(ownerId: OwnerId) {
-      return Object.freeze(
-        known(ownerId)
-          ? readAll(storage, now())
-              .filter((i) => i.ownerId === ownerId)
-              .sort((a, b) => a.createdAt - b.createdAt)
-          : [],
-      );
+      return Object.freeze(known(ownerId) ? kept.list(ownerId) : []);
     },
-    hasAny() {
-      return readAll(storage, now()).length > 0;
+    hasAny: kept.hasAny,
+    standing(ownerId: OwnerId, sendKey: string) {
+      return known(ownerId) ? kept.standing(ownerId, sendKey) : 'gone';
     },
+    takeBack(ownerId: OwnerId, key: string) {
+      if (known(ownerId)) kept.takeBack(ownerId, key);
+    },
+    canRead: kept.canRead,
+    holds: kept.holds,
   });
 }
 
@@ -318,7 +345,7 @@ export function deviceActionIntentStore(): ActionIntentStore {
   } catch {
     storage = undefined;
   }
-  return createActionIntentStore(storage);
+  return createActionIntentStore(storage, thisPage());
 }
 
 /**
@@ -326,13 +353,7 @@ export function deviceActionIntentStore(): ActionIntentStore {
  * local job data clears on sign-out). It undoes nothing on the server.
  */
 export function clearActionIntents(storage: StorageLike | undefined): void {
-  if (storage === undefined) return;
-  try {
-    if (storage.removeItem === undefined) storage.setItem(ACTION_INTENTS_STORAGE_KEY, '');
-    else storage.removeItem(ACTION_INTENTS_STORAGE_KEY);
-  } catch {
-    // storage blocked: nothing could have been written either
-  }
+  clearKeptSends(ACTION_INTENTS_STORAGE_KEY, storage, thisPage().kept);
 }
 
 /**

@@ -56,6 +56,7 @@ import {
 } from './telemetry/abandonment';
 import { observeApi, startFieldTelemetry } from './telemetry/field-telemetry';
 import { SERVICE_WORKER_ENABLED } from './pwa/identity';
+import { followSignIns } from './shown-send';
 
 /**
  * The client services of the technician app (FIX-TECH-001 D1; the shape of FIX-HO-001 D3, D7,
@@ -121,6 +122,8 @@ function build(settings: ClientSettings): AppServices {
   // the offer responses (both stores are owner-bound as well)
   clearActionIntentsOnSignOut(session);
   clearOfferIntentsOnSignOut(session);
+  // and a sign-in on an open page counts as opening it: what others left on the device goes
+  followSignIns(session);
   // FIX-TECH-019 D-5, D-6: the strict reporter, stamped with the app, the build id and the network
   const reporter = createReporter(
     settings.appEnv === 'development' ? consoleSink : silentSink,

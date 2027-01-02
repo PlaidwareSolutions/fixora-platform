@@ -29,7 +29,6 @@ const UPLOAD_PROBLEMS = [
   'file_refused',
   'not_now',
   'forbidden',
-  'refused',
   'not_stored',
   'start_over',
   'not_taken',
@@ -51,7 +50,6 @@ const COMPLETION = [
   'invalid',
   'not_taken',
   'unconfirmed',
-  'refused',
   'failed',
 ] as const satisfies readonly CompletionSettled['kind'][];
 const completionComplete: Exhaustive<CompletionSettled['kind'], typeof COMPLETION> = true;

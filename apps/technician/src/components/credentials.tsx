@@ -1,8 +1,7 @@
 'use client';
 
-import { dayText } from '@fixora/shared-types';
 import Link from 'next/link';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
 import { type TechnicianContext, loadTechnicianContext } from '../lib/context';
@@ -16,9 +15,12 @@ import {
   isKnownReason,
   reasonWords,
 } from '../lib/credentials';
+import { type AccountRefusal, accountRefusalOf } from '../lib/refusal';
 import { ROUTES } from '../lib/routes';
+import { dayOf } from '../lib/time';
 import { useKeepFocus } from '../lib/use-keep-focus';
 import { useLoad, useReturn } from '../lib/use-load';
+import { codeWords } from '../lib/words';
 import { StateView } from './state-view';
 
 /**
@@ -44,8 +46,9 @@ function AlertText({ alert }: { readonly alert: CredentialAlert }) {
   }
   return (
     <>
-      Your {kindWord(alert.credential.kind).toLowerCase()} <code>{alert.credential.code}</code> has
-      expired. Ask your company to send Fixora the renewed one.
+      Your {kindWord(alert.credential.kind).toLowerCase()}{' '}
+      <strong>{codeWords(alert.credential.code)}</strong> has expired. Ask your company to send
+      Fixora the renewed one.
     </>
   );
 }
@@ -95,7 +98,12 @@ export function EligibilityAnswer({
     );
   }
   return (
-    <>
+    <div className="card answer" data-yes={view.eligible}>
+      <span
+        className="icon-chip"
+        data-icon={view.eligible ? 'check' : 'alert'}
+        aria-hidden="true"
+      />
       <p data-testid="eligibility-answer" data-eligible={view.eligible ? 'true' : 'false'}>
         Can you take new work?{' '}
         <strong>{view.eligible ? 'Yes, Fixora says you can.' : 'No, Fixora says not now.'}</strong>
@@ -116,7 +124,7 @@ export function EligibilityAnswer({
           ))}
         </ul>
       )}
-    </>
+    </div>
   );
 }
 
@@ -131,28 +139,33 @@ export function CredentialList({
     <section aria-labelledby={headingId}>
       <h3 id={headingId}>Your credentials</h3>
       {view.credentials.length === 0 ? (
-        <p data-testid="credentials-empty">
-          Fixora holds no credential of yours. Your company sends Fixora your credentials.
-        </p>
+        <div className="empty">
+          <span className="icon-chip" data-icon="badge" aria-hidden="true" />
+          <p data-testid="credentials-empty">
+            Fixora holds no credential of yours. Your company sends Fixora your credentials.
+          </p>
+        </div>
       ) : (
-        <ul className="credentials" data-testid="credential-list">
+        <ul className="rows" data-testid="credential-list">
           {view.credentials.map((credential) => {
             const copy = credentialStatusCopy(credential.status);
             return (
               <li key={credential.id} data-testid="credential-row">
-                <span>{kindWord(credential.kind)}</span> <code>{credential.code}</code>:{' '}
+                <span className="icon-chip" data-icon="badge" aria-hidden="true" />
+                <div className="row-text">
+                  <span className="row-title">{kindWord(credential.kind)}</span>{' '}
+                  <span className="row-note">
+                    {codeWords(credential.code)}
+                    {credential.expiresAt === null ? null : (
+                      <span data-testid="credential-expiry">
+                        , expiry date {dayOf(credential.expiresAt)}
+                      </span>
+                    )}
+                  </span>
+                </div>
                 <span className="badge" data-tone={copy.tone} data-testid="credential-state">
                   {copy.heading}
                 </span>
-                {credential.expiresAt === null ? null : (
-                  <>
-                    {' '}
-                    {/* a day, kept as its midnight in UTC: the same day in every zone */}
-                    <span data-testid="credential-expiry">
-                      (expiry date {dayText(credential.expiresAt, 'UTC')})
-                    </span>
-                  </>
-                )}
               </li>
             );
           })}
@@ -184,6 +197,7 @@ export function CredentialStatusPanel({
   technicianId,
   contractorName,
   full,
+  onRefused,
 }: {
   readonly technicianId: string;
   readonly contractorName: string | undefined;
@@ -192,6 +206,8 @@ export function CredentialStatusPanel({
    * the answer inside the company's card, which names it already.
    */
   readonly full: boolean;
+  /** The account is refused: nothing of any company is shown any more, not this one only. */
+  readonly onRefused?: ((refusal: AccountRefusal) => void) | undefined;
 }) {
   const { api } = useServices();
   // a read that fails on the way back shows its error: no "Yes" is ever drawn from an earlier answer
@@ -202,6 +218,15 @@ export function CredentialStatusPanel({
   useReturn(refresh);
   const box = useRef<HTMLElement>(null);
   useKeepFocus(box);
+  const refusal =
+    result.phase === 'error' ? accountRefusalOf({ ok: false, failure: result.failure }) : undefined;
+  const refusedState = refusal?.state;
+  const refusedReference = refusal?.reference;
+  useEffect(() => {
+    if (refusedState !== undefined && refusedReference !== undefined) {
+      onRefused?.({ state: refusedState, reference: refusedReference });
+    }
+  }, [refusedState, refusedReference, onRefused]);
   const id = `credentials-${technicianId}`;
   // the live region speaks after "Check with Fixora again" and when a return to the page brought news,
   // never on the first read
@@ -212,12 +237,7 @@ export function CredentialStatusPanel({
   };
   const title = contractorName ?? 'Your company';
   const checkAgain = (
-    <button
-      type="button"
-      className={full ? undefined : 'secondary'}
-      onClick={again}
-      data-testid="credential-refresh"
-    >
+    <button type="button" className="quiet" onClick={again} data-testid="credential-refresh">
       Check with Fixora again
     </button>
   );
@@ -226,7 +246,7 @@ export function CredentialStatusPanel({
     body = <StateView state="loading" />;
   } else if (result.phase === 'error') {
     body = NOT_AVAILABLE.has(result.state) ? (
-      <section className="state" data-testid="credential-status-unavailable">
+      <section className="state" data-icon="lock" data-testid="credential-status-unavailable">
         <p>
           Your credential status is not available here. Ask your company or Fixora support if this
           is not expected.
@@ -235,7 +255,12 @@ export function CredentialStatusPanel({
     ) : (
       <div data-testid="credential-status-error">
         <p>We could not check your credentials right now, so nothing is shown.</p>
-        <StateView state={result.state} reference={result.failure.correlationId} onRetry={again} />
+        <StateView
+          state={result.state}
+          reference={result.failure.correlationId}
+          onRetry={again}
+          alwaysRetry
+        />
       </div>
     );
   } else {
@@ -245,12 +270,14 @@ export function CredentialStatusPanel({
         <CredentialAlerts view={view} headingId={`${id}-alerts`} />
         <EligibilityAnswer view={view} checking={checking} />
         {full ? <CredentialList view={view} headingId={`${id}-list`} /> : null}
-        {full ? null : (
-          <p>
-            <Link href={ROUTES.credentials}>See your credentials</Link>
-          </p>
-        )}
-        {checkAgain}
+        <div className="actions">
+          {full ? null : (
+            <Link className="pill" href={ROUTES.credentials}>
+              See your credentials
+            </Link>
+          )}
+          {checkAgain}
+        </div>
       </>
     );
   }
@@ -290,7 +317,13 @@ export function CredentialStatusPanel({
 }
 
 /** The credential panels of every technician profile of the person, in the full view. */
-export function CredentialPanels({ context }: { readonly context: TechnicianContext }) {
+export function CredentialPanels({
+  context,
+  onRefused,
+}: {
+  readonly context: TechnicianContext;
+  readonly onRefused?: (refusal: AccountRefusal) => void;
+}) {
   if (context.kind === 'none') return null;
   return (
     <>
@@ -300,6 +333,7 @@ export function CredentialPanels({ context }: { readonly context: TechnicianCont
           technicianId={profile.technician.id}
           contractorName={profile.contractorName}
           full
+          onRefused={onRefused}
         />
       ))}
     </>
@@ -316,18 +350,37 @@ export function CredentialsScreen() {
     (correlationId) => loadTechnicianContext(api, correlationId),
     'credentials-context',
   );
+  const [refused, setRefused] = useState<AccountRefusal>();
+  if (refused !== undefined) {
+    return (
+      <StateView
+        state={refused.state}
+        reference={refused.reference}
+        onRetry={() => {
+          setRefused(undefined);
+          retry();
+        }}
+        alwaysRetry
+      />
+    );
+  }
   if (result.phase === 'loading') return <StateView state="loading" />;
   if (result.phase === 'error') {
     return (
-      <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
+      <StateView
+        state={result.state}
+        reference={result.failure.correlationId}
+        onRetry={retry}
+        alwaysRetry
+      />
     );
   }
   if (result.data.kind === 'none') {
     return (
-      <section className="state" data-state="no_technician_profile">
+      <section className="state" data-state="no_technician_profile" data-icon="account">
         <p>There is no technician profile for your account, so there are no credentials to show.</p>
       </section>
     );
   }
-  return <CredentialPanels context={result.data} />;
+  return <CredentialPanels context={result.data} onRefused={setRefused} />;
 }

@@ -2,7 +2,15 @@
 
 import { type ClientState, classifyFailure, createCorrelation } from '@fixora/api-client';
 import Link from 'next/link';
-import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  type Ref,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 
 import { useMountBinding, useServices } from '../lib/app-context';
 import { isRequestId } from '../lib/brief';
@@ -42,14 +50,23 @@ import {
 import { type ReadLabel, readLabelFor } from '../lib/label-photo/read';
 import { jobSendRefusal, ownerAllows } from '../lib/owner';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
+import {
+  type AccountRefusal,
+  accountRefusalOf,
+  isAccountRefusal,
+  isReadRefusal,
+} from '../lib/refusal';
 import { ROUTES, scopeChangePath, scopePath } from '../lib/routes';
 import { type TextProblem, textProblem } from '../lib/text-bound';
 import { whenHere } from '../lib/time';
 import { isExpiredAnswer } from '../lib/use-load';
+import { keptSend, refusedForget } from '../lib/kept-sends';
+import { endedElsewhere, stillStored, storedOutcome } from '../lib/shown-send';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { LabelPhoto } from './label-photo/label-photo';
 import { StateView } from './state-view';
+import { type SendNoticeKind, useSendNotice } from './send-notice';
 
 /**
  * The parts screen (FIX-TECH-011). "Parts recorded on this job" lists every part as the server holds
@@ -204,7 +221,6 @@ export const SETTLED_TITLES: Readonly<Record<Settled['kind'], string>> = Object.
   key_reused: 'This request saved nothing',
   not_delivered: 'Fixora could not take this part right now',
   unconfirmed: 'We could not confirm whether this part was recorded',
-  refused: 'Fixora did not take this request',
   failed: 'We could not confirm whether this part was recorded',
   offline: 'You are offline, so nothing was sent',
 });
@@ -225,8 +241,6 @@ export const SETTLED_BODIES: Readonly<Record<Settled['kind'], string>> = Object.
   not_delivered: 'It was not saved. Try again in a moment; your words are kept.',
   unconfirmed:
     'It may or may not have been saved. Checking with Fixora sends the same part again and cannot record it twice.',
-  refused:
-    'Nothing was saved. Fixora does not say why here. If you think this is wrong, contact your company or Fixora.',
   failed:
     'It may or may not have been saved. Checking with Fixora sends the same part again and cannot record it twice.',
   offline:
@@ -1191,6 +1205,13 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
   const draftRef = useRef<Draft>(EMPTY_DRAFT);
   const ownerRef = useRef<string | undefined>(undefined);
   const focusRef = useRef<HTMLElement>(null);
+  const { node: sendNotice, say, clear: clearNotice } = useSendNotice();
+  /** The send the page shows: its buttons mean that one, never another stored since. */
+  const shownKey = outcome?.kind === 'pending' ? outcome.intent.idempotencyKey : undefined;
+  const shownKeyRef = useRef(shownKey);
+  useLayoutEffect(() => {
+    shownKeyRef.current = shownKey;
+  }, [shownKey]);
   const inputRef = useRef<HTMLTextAreaElement & HTMLInputElement>(null);
   const route = '/jobs/[requestId]/parts';
   // FIX-TECH-019 Part 2: the screen's one holdsUnsent signal
@@ -1211,7 +1232,7 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
   /** The owner's unresolved send of this job; nothing while the owner is not known. */
   const held = useCallback((): PartIntent | undefined => {
     const owner = ownerRef.current;
-    return owner === undefined ? undefined : store.get(requestId, owner);
+    return owner === undefined ? undefined : store.peek(requestId, owner);
   }, [store, requestId]);
 
   const announce = useCallback((next: Outcome | undefined) => {
@@ -1228,76 +1249,120 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
     setAttempt((n) => n + 1);
   }, []);
 
-  /** Sends the stored intent; the screen only ever shows what the server answered. */
-  const run = useCallback(async () => {
-    const intent = held();
-    if (intent === undefined || sendingRef.current) return;
-    sendingRef.current = true;
-    // shown at once, so an earlier answer is never left on the page while the person is read
-    // again; a refusal drops it
-    announce({ kind: 'sending' });
-    try {
-      // G-OWNER-BIND-2: what a send stopped by the owner check does (lib/owner.ts)
-      const refusal = jobSendRefusal({
-        clearOutcome: () => {
-          if (mounted.current) setOutcome(undefined);
-        },
-        forget: () => {
-          if (!mounted.current) return;
-          setDraft(EMPTY_DRAFT);
-          setOutcome(undefined);
-          setProblems(NO_PROBLEMS);
-          setGone(undefined);
-        },
-        show: (next) => {
-          if (!mounted.current) return;
-          setScreen(next);
-          setRefreshing(false);
-        },
-        reload: () => {
-          if (mounted.current) setAttempt((n) => n + 1);
-        },
-      });
-      // G-OWNER-BIND-2: the person signed in is read again right before the stored key goes out;
-      // anyone else (or no answer) and nothing is sent
-      const gate = await ownerAllows(
-        api,
-        bound,
-        intent.ownerId,
-        createCorrelation().correlationId,
-        refusal,
-      );
-      if (gate === undefined) return;
-      const settled = settlePart(await sendPart(api, gate.session, intent));
-      // G-OWNER-BIND-2: a retry dropped after a renewal to someone else: nothing more is done here
-      if (gate.stopped()) return;
-      if (resolvesPart(settled)) store.resolve(requestId, intent.idempotencyKey);
-      if (!resolvesPart(settled)) {
-        announce({
-          kind: 'pending',
-          intent,
-          ...(settled.kind === 'not_delivered' ? { notTaken: true } : {}),
-          ...(settled.kind === 'failed' ? { reference: settled.reference } : {}),
-        });
-        return;
-      }
-      if (settled.kind === 'saved') {
-        reporter.report({ kind: 'funnel', name: 'installed_part_recorded', route });
-        if (mounted.current) {
-          setDraft(EMPTY_DRAFT);
-          setGone(undefined);
-        }
-      } else if (isRefusal(settled) && mounted.current) {
-        // a refusal loses no words: what was sent is what is kept, unless the person typed since
-        const sent = intent.body;
-        setDraft((current) => (isEmptyDraft(current) ? draftOfSent(sent) : current));
-      }
-      announce({ kind: 'settled', settled });
+  /** The send on the page is not the stored one any more: what is stored now is shown, nothing is sent. */
+  const showStored = useCallback(
+    (why: SendNoticeKind = 'elsewhere') => {
+      const now = held();
+      announce(now === undefined ? undefined : { kind: 'pending', intent: now, initial: true });
+      say(why);
       reread();
-    } finally {
-      sendingRef.current = false;
-    }
-  }, [api, bound, reporter, requestId, store, announce, held, reread]);
+    },
+    [announce, held, reread, say],
+  );
+
+  /**
+   * A send heard that the account is refused: nothing of the job stays on the page, and a read still
+   * out brings nothing back. The stored send and the words typed are kept.
+   */
+  const refused = useCallback(
+    (refusal: AccountRefusal) => {
+      if (!mounted.current) return;
+      gate.begin();
+      viewRef.current = undefined;
+      equipmentRef.current = { kind: 'not_read' };
+      setScreen({ phase: 'error', ...refusal });
+      setRefreshing(false);
+    },
+    [gate],
+  );
+
+  /** Sends the stored intent; the screen only ever shows what the server answered. */
+  const run = useCallback(
+    async (intent: PartIntent) => {
+      if (sendingRef.current) return;
+      sendingRef.current = true;
+      // shown at once, so an earlier answer is never left on the page while the person is read
+      // again; a refusal drops it
+      clearNotice();
+      announce({ kind: 'sending' });
+      try {
+        // G-OWNER-BIND-2: what a send stopped by the owner check does (lib/owner.ts)
+        const refusal = jobSendRefusal({
+          clearOutcome: () => {
+            if (mounted.current) setOutcome(undefined);
+          },
+          forget: () => {
+            if (!mounted.current) return;
+            setDraft(EMPTY_DRAFT);
+            setOutcome(undefined);
+            setProblems(NO_PROBLEMS);
+            setGone(undefined);
+          },
+          show: (next) => {
+            if (!mounted.current) return;
+            if (next.phase === 'error' && isAccountRefusal(next.state)) {
+              refused(next);
+              return;
+            }
+            setScreen(next);
+            setRefreshing(false);
+          },
+          reload: () => {
+            if (mounted.current) setAttempt((n) => n + 1);
+          },
+        });
+        // G-OWNER-BIND-2: the person signed in is read again right before the stored key goes out;
+        // anyone else (or no answer) and nothing is sent
+        const gate = await ownerAllows(
+          api,
+          bound,
+          intent.ownerId,
+          createCorrelation().correlationId,
+          refusal,
+          keptSend(
+            () =>
+              ownerRef.current === intent.ownerId
+                ? store.standing(intent.ownerId, intent.idempotencyKey)
+                : 'gone',
+            showStored,
+          ),
+        );
+        if (gate === undefined) return;
+        const outcomeOf = await sendPart(api, gate.session, intent);
+        // G-OWNER-BIND-2: a retry dropped after a renewal to someone else: nothing more is done here
+        if (gate.stopped()) return;
+        const settled = settlePart(outcomeOf);
+        const heard = accountRefusalOf(outcomeOf);
+        if (heard !== undefined) refused(heard);
+        if (resolvesPart(settled)) store.resolve(requestId, intent.idempotencyKey, intent.ownerId);
+        if (!resolvesPart(settled)) {
+          announce({
+            kind: 'pending',
+            intent,
+            ...(settled.kind === 'not_delivered' ? { notTaken: true } : {}),
+            ...(settled.kind === 'failed' ? { reference: settled.reference } : {}),
+          });
+          return;
+        }
+        if (settled.kind === 'saved') {
+          reporter.report({ kind: 'funnel', name: 'installed_part_recorded', route });
+          if (mounted.current) {
+            setDraft(EMPTY_DRAFT);
+            setGone(undefined);
+          }
+        } else if (isRefusal(settled) && mounted.current) {
+          // a refusal loses no words: what was sent is what is kept, unless the person typed since
+          const sent = intent.body;
+          setDraft((current) => (isEmptyDraft(current) ? draftOfSent(sent) : current));
+        }
+        announce({ kind: 'settled', settled });
+        if (heard === undefined) reread();
+      } finally {
+        sendingRef.current = false;
+      }
+    },
+    [api, bound, reporter, requestId, store, announce, refused, reread, showStored, clearNotice],
+  );
 
   useEffect(() => {
     const token = gate.begin();
@@ -1316,7 +1381,7 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
     const failed = (state: ClientState, reference: string): void => {
       if (!latest()) return;
       reporter.report({ kind: 'error', name: 'load_failed', route, state, correlationId });
-      if (background && viewRef.current !== undefined) {
+      if (background && viewRef.current !== undefined && !isReadRefusal(state)) {
         setRefreshing(false);
         setRereadFailed(true);
         return;
@@ -1351,11 +1416,12 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
       ownerRef.current = owner;
       // a stored send is shown first (never resent by itself)
       const still = store.get(requestId, owner);
-      if (still !== undefined && !sendingRef.current) {
-        setOutcome((current) =>
-          current?.kind === 'pending' ? current : { kind: 'pending', intent: still, initial: true },
-        );
-      }
+      // the send on the page ended in another tab: it does not go without a sentence
+      const ended = sendingRef.current
+        ? undefined
+        : endedElsewhere([store], requestId, owner, shownKeyRef.current);
+      if (ended !== undefined) say(ended);
+      if (!sendingRef.current) setOutcome((current) => storedOutcome(current, still));
       if (found.data.kind === 'absent') {
         viewRef.current = undefined;
         apply({ phase: 'absent' });
@@ -1391,6 +1457,11 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
           isExpiredAnswer,
         );
         if (!latest()) return;
+        const refusal = accountRefusalOf(listed);
+        if (refusal !== undefined) {
+          failed(refusal.state, refusal.reference);
+          return;
+        }
         equipment = listed.ok ? listed.data : { kind: 'failed' };
       }
       viewRef.current = view;
@@ -1414,7 +1485,7 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
       reporter.report({ kind: 'funnel', name: 'parts_viewed', route });
       apply({ phase: 'ready', view, equipment });
     })();
-  }, [api, session, reporter, requestId, attempt, store, valid, gate]);
+  }, [api, session, reporter, requestId, attempt, store, valid, gate, say]);
 
   // the controls that had focus are gone once a result replaces them: focus moves to the result
   const focusKey = takesFocus(outcome)
@@ -1479,30 +1550,46 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
         equipment_id: fitted === null ? null : fitted.id,
       };
       const begun = store.begin(requestId, owner, view.workOrderId, 'record', body);
+      if (begun.kind === 'unreadable') {
+        say('unchecked');
+        return;
+      }
       if (begun.kind === 'blocked') {
         // another send of this job is unresolved on this device: show it, send nothing new
         const other = held();
         if (other !== undefined) announce({ kind: 'pending', intent: other });
         return;
       }
-      void run();
+      void run(begun.intent);
     },
     // "Check with Fixora" / "Try again": the same stored key and body, so the server returns the prior result
     check: () => {
-      if (held() !== undefined) void run();
-      else reread();
+      const mine = stillStored(held(), shownKey);
+      if (mine !== undefined) {
+        store.takeBack(mine.ownerId, mine.idempotencyKey);
+        void run(mine);
+      } else showStored();
     },
     // the person may drop their own stored send; it undoes nothing on the server
     forget: () => {
       // Part 2 D-5: after "Forget it" nothing is reported until the person changes the form
       unsent.release();
-      const mine = held();
-      if (mine !== undefined) store.resolve(requestId, mine.idempotencyKey);
-      if (mine !== undefined && isEmptyDraft(draft)) {
+      const mine = stillStored(held(), shownKey);
+      if (mine === undefined) {
+        showStored();
+        return;
+      }
+      if (!store.forget(requestId, mine.idempotencyKey, mine.ownerId)) {
+        // the device refused the removal, or cannot say: the send is still kept, and the page says so
+        showStored(refusedForget(store.standing(mine.ownerId, mine.idempotencyKey)));
+        return;
+      }
+      if (isEmptyDraft(draft)) {
         // review m3: a forgotten correction comes back as the correction (the re-read drops the
         // target if the server no longer offers it)
         setDraft(draftOfSent(mine.body));
       }
+      clearNotice();
       announce(undefined);
       reread();
     },
@@ -1530,24 +1617,28 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
               setGone(undefined);
               handlers.reload();
             },
+            onRefused: refused,
           });
         }
       : undefined,
   };
 
   return (
-    <PartsBody
-      screen={screen}
-      draft={draft}
-      outcome={outcome}
-      handlers={handlers}
-      requestId={requestId}
-      problems={problems}
-      focusRef={focusRef}
-      inputRef={inputRef}
-      refreshing={refreshing}
-      rereadFailed={rereadFailed}
-      gone={gone}
-    />
+    <>
+      {sendNotice}
+      <PartsBody
+        screen={screen}
+        draft={draft}
+        outcome={outcome}
+        handlers={handlers}
+        requestId={requestId}
+        problems={problems}
+        focusRef={focusRef}
+        inputRef={inputRef}
+        refreshing={refreshing}
+        rereadFailed={rereadFailed}
+        gone={gone}
+      />
+    </>
   );
 }

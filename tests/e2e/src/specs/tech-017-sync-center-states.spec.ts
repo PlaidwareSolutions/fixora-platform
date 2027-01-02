@@ -8,6 +8,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import { deviceRefusesWrites, keptText } from '../harness/other-tab.js';
 
 /**
  * FIX-TECH-017: the Sync Center states the real server cannot be driven to on demand (a replay with
@@ -128,11 +129,11 @@ function writes(page: Page): { path: string; key: string | undefined }[] {
 }
 
 /** A queued finding as `offline-queue.ts` writes it. */
-const envelope = (owner = OWNER) => ({
+const envelope = (owner = OWNER, operationId = OP) => ({
   version: 1,
   operations: [
     {
-      operation_id: OP,
+      operation_id: operationId,
       operation_type: 'service.record_finding',
       operation_version: 1,
       entity_type: 'WorkOrder',
@@ -266,6 +267,23 @@ test('hand-off: an answer that arrives while another screen is open is announced
   );
   await page.getByTestId('nav-sync').click();
   await expect(page.getByTestId('sync-review-text')).toHaveText(WORDS);
+});
+
+test('phone: Sync is in the header only while something needs review', async ({
+  page,
+  signInAs,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signInAs('homeowner');
+  await mock(page, {
+    record: (route) => answer(route, 409, error('VERSION_CONFLICT', { current_version: 5 })),
+  });
+  await page.goto('/credentials');
+  await expect(page.getByTestId('nav-sync')).toBeHidden();
+  await seed(page, { 'fixora.technician.offline-queue.v1': envelope() });
+  await page.goto('/credentials');
+  await expect(page.getByTestId('nav-sync')).toHaveText('Sync (1 to review)');
+  await expect(page.getByTestId('nav-sync')).toBeVisible();
 });
 
 test('kept sends of every store are listed with their screens; another person’s is not; opening the page sends nothing', async ({
@@ -463,10 +481,13 @@ test('MINOR-3, MINOR-5: Send now that sends nothing says so and takes focus; a r
   await expect(page.getByTestId('sync-result')).toHaveText('Removed from this list.');
   await expect(page.getByTestId('sync-result')).toBeFocused();
 
-  // a second queued entry; the owner read now fails, so Send now can send nothing
-  await page.evaluate((value) => {
-    localStorage.setItem('fixora.technician.offline-queue.v1', JSON.stringify(value));
-  }, envelope());
+  // a second queued entry, a send of its own (the first one was answered and never comes back); the owner read now fails, so Send now can send nothing
+  await page.evaluate(
+    (value) => {
+      localStorage.setItem('fixora.technician.offline-queue.v1', JSON.stringify(value));
+    },
+    envelope(OWNER, 'aaaaaaaa-aaaa-4aaa-8aaa-0000000000f2'),
+  );
   await page.getByTestId('sync-check-again').click();
   await expect(page.getByTestId('sync-waiting-item')).toHaveCount(1);
   membershipsFail = true;
@@ -502,8 +523,7 @@ test('second review MINOR-1, MINOR-2: only another person’s finding send on th
     ],
   };
   await seed(page, { 'fixora.technician.finding-intents.v1': theirs });
-  const stored = () =>
-    page.evaluate(() => localStorage.getItem('fixora.technician.finding-intents.v1'));
+  const stored = () => keptText(page, 'fixora.technician.finding-intents.v1');
   const before = await stored();
   await page.goto('/sync');
   await expect(page.getByTestId('sync-others')).toBeVisible();
@@ -515,5 +535,91 @@ test('second review MINOR-1, MINOR-2: only another person’s finding send on th
   await expect(page.getByTestId('sync-empty')).toHaveCount(0);
   // the Sync Center's reads wrote nothing: the other person's entry is still there, unchanged
   expect(await stored()).toBe(before);
+  expect(sent).toEqual([]);
+});
+
+test('a kept send whose screen has nothing left to check can be forgotten: asked first, that one only, nothing sent', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const sent = writes(page);
+  await mock(page);
+  const kept = (subjectId: string, action: string, n: number) => ({
+    subjectId,
+    ownerId: OWNER,
+    action,
+    idempotencyKey: `bbbbbbbb-bbbb-4bbb-8bbb-00000000000${String(n)}`,
+    correlationId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+    payload: { expected_version: 1 },
+    createdAt: Date.now() - 60_000 + n,
+  });
+  await seed(page, {
+    'fixora.technician.action-intents.v1': {
+      version: 1,
+      intents: [
+        kept('profile_start:13131313-1313-4313-8313-131313131313', 'profile_start', 1),
+        kept(REQUEST, 'cancel', 2),
+      ],
+    },
+  });
+  await page.goto('/sync');
+  const items = page.getByTestId('sync-unconfirmed-item');
+  await expect(items).toHaveCount(2);
+  await expect(items.nth(0)).toContainText('Starting your technician profile');
+  await items.nth(0).getByTestId('sync-forget').click();
+  await expect(page.getByTestId('sync-forget-confirm')).toBeFocused();
+  await checkAccessibility();
+  await page.getByTestId('sync-forget-no').click();
+  await expect(items.nth(0).getByTestId('sync-forget')).toBeFocused();
+  await expect(items).toHaveCount(2);
+  await items.nth(0).getByTestId('sync-forget').click();
+  await page.getByTestId('sync-forget-yes').click();
+  await expect(items).toHaveCount(1);
+  await expect(items.nth(0)).toContainText('Cancelling an appointment');
+  await expect(page.getByTestId('sync-result')).toBeFocused();
+  await expect(page.getByTestId('sync-result')).toContainText('If Fixora already took it');
+  await page.reload();
+  await expect(items).toHaveCount(1);
+  expect(sent).toEqual([]);
+});
+
+test('a device that refuses to remove a kept send: the page says it is still kept, never that it is forgotten', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const sent = writes(page);
+  await mock(page);
+  await seed(page, {
+    'fixora.technician.action-intents.v1': {
+      version: 1,
+      intents: [
+        {
+          subjectId: REQUEST,
+          ownerId: OWNER,
+          action: 'cancel',
+          idempotencyKey: 'bbbbbbbb-bbbb-4bbb-8bbb-000000000001',
+          correlationId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+          payload: { reason_code: 'OTHER' },
+          createdAt: Date.now() - 60_000,
+        },
+      ],
+    },
+  });
+  await page.goto('/sync');
+  const items = page.getByTestId('sync-unconfirmed-item');
+  await expect(items).toHaveCount(1);
+  await deviceRefusesWrites(page);
+  await items.getByTestId('sync-forget').click();
+  await page.getByTestId('sync-forget-yes').click();
+  const result = page.getByTestId('sync-result');
+  await expect(result).toContainText('it is still kept here');
+  await expect(result).toBeFocused();
+  await expect(result).not.toContainText('Forgotten');
+  await expect(items).toHaveCount(1);
+  await checkAccessibility();
   expect(sent).toEqual([]);
 });

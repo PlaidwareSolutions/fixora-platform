@@ -9,6 +9,7 @@ import {
   START_STEP_MINUTES,
   isWindowRefusal,
   offerStarts,
+  stillAhead,
   refusalIsForTheJob,
   sentMinutesOf,
   windowFor,
@@ -169,13 +170,24 @@ describe('the offered starts (lead ruling items 1 and 3)', () => {
       120,
       at('2030-01-05T14:45:00Z'),
     );
-    // review m4: the meeting's own (clipped) start and its latest fitting start are offered too
+    // review m4: its latest fitting start is offered too; "now" itself never is (next test)
     expect(offer.kind === 'starts' && offer.starts.map((s) => new Date(s).toISOString())).toEqual([
-      '2030-01-05T14:45:00.000Z',
       '2030-01-05T15:00:00.000Z',
       '2030-01-05T15:30:00.000Z',
       '2030-01-05T16:00:00.000Z',
     ]);
+  });
+
+  it('a window already open starts at the next half-hour mark, never at the present moment', () => {
+    const first = (now: string) => {
+      const offer = offerStarts(home, open, 120, at(now));
+      return offer.kind === 'starts' ? new Date(offer.starts[0] ?? 0).toISOString() : offer.kind;
+    };
+    expect(first('2030-01-05T14:43:29.829Z')).toBe('2030-01-05T15:00:00.000Z');
+    // exactly on a mark: that start is past by the time it is sent
+    expect(first('2030-01-05T14:30:00.000Z')).toBe('2030-01-05T15:00:00.000Z');
+    // no later start fits any more
+    expect(first('2030-01-05T16:00:00.001Z')).toBe('no_fit');
   });
 
   it('review m4: a meeting off the step marks that holds exactly one window offers it, never no_fit', () => {
@@ -199,6 +211,96 @@ describe('the offered starts (lead ruling items 1 and 3)', () => {
     ]);
     const all = [{ startsAt: '2030-01-05T13:00:00Z', endsAt: '2030-01-05T19:00:00Z' }];
     expect(offerStarts(home, open, 120, now, all).kind).toBe('all_busy');
+  });
+
+  const isoOf = (offer: ReturnType<typeof offerStarts>): readonly string[] =>
+    offer.kind === 'starts'
+      ? offer.starts.map((s) => new Date(s).toISOString().slice(11, 16))
+      : [offer.kind];
+
+  it('near the end of an open window the starts that still fit are offered, not lost to the next mark', () => {
+    const window = [w('2030-01-05T14:00:00Z', '2030-01-05T16:20:00Z')];
+    const from = (time: string) => isoOf(offerStarts(window, open, 120, at(time)));
+    expect(from('2030-01-05T14:05:00Z')).toEqual(['14:10', '14:15', '14:20']);
+    expect(from('2030-01-05T14:18:30Z')).toEqual(['14:20']);
+    // whole minutes, and nothing at or before now
+    expect(from('2030-01-05T14:19:59.999Z')).toEqual(['14:20']);
+    expect(from('2030-01-05T14:20:00Z')).toEqual(['no_fit']);
+    const odd = [w('2030-01-05T14:00:00Z', '2030-01-05T16:23:40Z')];
+    expect(isoOf(offerStarts(odd, open, 120, at('2030-01-05T14:21:10Z')))).toEqual([
+      '14:22',
+      '14:23',
+    ]);
+  });
+
+  it('a gap between two appointments is offered from its own first minute', () => {
+    const day = [w('2030-01-05T10:00:00Z', '2030-01-05T15:00:00Z')];
+    const busy = [
+      w('2030-01-05T09:10:00Z', '2030-01-05T11:10:00Z'),
+      w('2030-01-05T13:10:00Z', '2030-01-05T15:10:00Z'),
+    ];
+    // the gap holds exactly one window, touching the visit before it and the one after it
+    expect(isoOf(offerStarts(day, day, 120, now, busy))).toEqual(['11:10']);
+    expect(isoOf(offerStarts(day, day, 90, now, busy))).toEqual(['11:10', '11:30', '11:40']);
+    expect(isoOf(offerStarts(day, day, 121, now, busy))).toEqual(['all_busy']);
+    // the order of the appointments and their overlap with each other change nothing
+    const more = [...busy, w('2030-01-05T10:30:00Z', '2030-01-05T11:00:00Z')].reverse();
+    expect(isoOf(offerStarts(day, day, 120, now, more))).toEqual(['11:10']);
+  });
+
+  it('appointments that touch leave nothing between them; one that covers everything is all_busy', () => {
+    const day = [w('2030-01-05T10:00:00Z', '2030-01-05T14:00:00Z')];
+    const touching = [
+      w('2030-01-05T10:00:00Z', '2030-01-05T12:00:00Z'),
+      w('2030-01-05T12:00:00Z', '2030-01-05T14:00:00Z'),
+    ];
+    expect(isoOf(offerStarts(day, day, 60, now, touching))).toEqual(['all_busy']);
+    expect(isoOf(offerStarts(day, day, 60, now, touching.slice(0, 1)))).toEqual([
+      '12:00',
+      '12:30',
+      '13:00',
+    ]);
+    const cover = [w('2030-01-05T00:00:00Z', '2030-01-06T00:00:00Z')];
+    expect(isoOf(offerStarts(day, day, 60, now, cover))).toEqual(['all_busy']);
+    // too short even without the appointment: that is the reason, not the appointment
+    expect(isoOf(offerStarts(day, day, 300, now, cover))).toEqual(['no_fit']);
+  });
+
+  it('every offered start fits one meeting, is ahead of now, is a whole minute and clashes with nothing', () => {
+    const home2 = [
+      w('2030-01-05T10:07:20Z', '2030-01-05T14:41:00Z'),
+      w('2030-01-05T13:00:00Z', '2030-01-05T18:13:00Z'),
+    ];
+    const own = [
+      w('2030-01-05T09:00:00Z', '2030-01-05T13:33:00Z'),
+      w('2030-01-05T13:33:00Z', '2030-01-05T20:00:00Z'),
+    ];
+    const busy = [w('2030-01-05T11:17:00Z', '2030-01-05T11:49:00Z')];
+    const length = 45 * 60_000;
+    const ranges = candidateRanges(home2, own, now);
+    for (let minute = 0; minute < 520; minute += 7) {
+      const clock = at('2030-01-05T09:30:11Z') + minute * 60_000;
+      const offer = offerStarts(home2, own, 45, clock, busy);
+      const valid = (s: number) =>
+        s > clock &&
+        ranges.some((r) => at(r.startsAt) <= s && s + length <= at(r.endsAt)) &&
+        !busy.some((b) => s < at(b.endsAt) && at(b.startsAt) < s + length);
+      const starts = offer.kind === 'starts' ? offer.starts : [];
+      expect(starts.filter((s) => !valid(s) || s % 60_000 !== 0)).toEqual([]);
+      // when some minute is valid, something is offered
+      let any = false;
+      for (let s = at('2030-01-05T09:00:00Z'); s < at('2030-01-05T19:00:00Z'); s += 60_000) {
+        any ||= valid(s);
+      }
+      expect(starts.length > 0, new Date(clock).toISOString()).toBe(any);
+    }
+  });
+
+  it('a start passes while the page is open', () => {
+    const starts = [at('2030-01-05T14:00:00Z'), at('2030-01-05T14:30:00Z')];
+    expect(stillAhead(starts, at('2030-01-05T13:59:59Z'))).toEqual(starts);
+    expect(stillAhead(starts, at('2030-01-05T14:00:00Z'))).toEqual(starts.slice(1));
+    expect(stillAhead(starts, at('2030-01-05T15:00:00Z'))).toEqual([]);
   });
 
   it('review M1: a refusal no other start can cure', () => {

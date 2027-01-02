@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHead } from '../../components/page-head';
 import { Protected } from '../../components/protected';
 import { SyncCenterScreen } from '../../components/sync-center';
 
@@ -7,7 +8,7 @@ import { SyncCenterScreen } from '../../components/sync-center';
 export default function SyncPage() {
   return (
     <Protected>
-      <h1>Sync</h1>
+      <PageHead title="Sync" lead="What this device still holds and Fixora has not confirmed." />
       <SyncCenterScreen />
     </Protected>
   );

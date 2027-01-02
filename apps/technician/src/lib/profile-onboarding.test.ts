@@ -1,20 +1,18 @@
 import type { ApiFailure, ApiResult } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
-import {
-  type ActionIntent,
-  ACTION_INTENTS_STORAGE_KEY,
-  createActionIntentStore,
-} from './action-intents';
+import { type ActionIntent, createActionIntentStore } from './action-intents';
 import {
   PROFILE_ACTION_OPERATIONS,
   awaitsSubmit,
-  beginStep,
+  beginStep as beginOrSay,
+  dropFinishedSteps,
   resolvesStep,
   sendStep,
   settleStep,
   subjectOf,
 } from './profile-onboarding';
+import { testDevice } from './device.test-support';
 
 const failure = (status: number, code: string): ApiResult<never> => ({
   ok: false,
@@ -79,16 +77,15 @@ const stored = (
   createdAt: 1,
 });
 
+/** The step a readable device gives. */
+const beginStep = (...args: Parameters<typeof beginOrSay>) => {
+  const begun = beginOrSay(...args);
+  if (begun === 'unreadable') throw new Error('the device can be read here');
+  return begun;
+};
+
 /** A storage double: what the device store would hold. */
-function memoryStorage() {
-  const data = new Map<string, string>();
-  return {
-    getItem: (key: string) => data.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      data.set(key, value);
-    },
-  };
-}
+const memoryStorage = testDevice;
 
 describe('the profile steps (FIX-VS-003 section 7.5)', () => {
   it('names exactly the two writes', () => {
@@ -225,13 +222,46 @@ describe('the stored intent of a step', () => {
   it("FIX-TECH-OWNER-BIND: another person's stored step is never taken up (a NEW key) and nothing is begun without an owner", () => {
     const storage = memoryStorage();
     const mine = beginStep(createActionIntentStore(storage), A, 'profile_start', 't1', 1);
+    // B's home screen is loaded before B can tap: A's step goes then
+    createActionIntentStore(storage).claim(B);
     const theirs = beginStep(createActionIntentStore(storage), B, 'profile_start', 't1', 1);
     expect(theirs?.idempotencyKey).toBeDefined();
     expect(theirs?.idempotencyKey).not.toBe(mine?.idempotencyKey);
     expect(theirs?.ownerId).toBe(B);
-    expect(storage.getItem(ACTION_INTENTS_STORAGE_KEY)).not.toContain(mine?.idempotencyKey ?? 'x');
+    expect(storage.text()).not.toContain(mine?.idempotencyKey ?? 'x');
     expect(beginStep(createActionIntentStore(storage), undefined, 'profile_start', 't1', 1)).toBe(
       undefined,
     );
+  });
+});
+
+describe('a stored step the fresh record shows to be over', () => {
+  const kept = (status: string, action: 'profile_start' | 'profile_submit', id = 't1') => {
+    const store = createActionIntentStore(memoryStorage(), { now: () => 1 });
+    beginStep(store, 'user-a', action, id, 1);
+    dropFinishedSteps(store, 'user-a', [technician(status, 3)] as never);
+    return store.list('user-a').length === 1;
+  };
+
+  it('a submit is dropped once the record no longer waits for it, and kept while it does', () => {
+    expect(kept('IDENTITY_PENDING', 'profile_submit')).toBe(false);
+    expect(kept('ACTIVE', 'profile_submit')).toBe(false);
+    expect(kept('PROFILE_STARTED', 'profile_submit')).toBe(true);
+    expect(kept('INVITED', 'profile_submit')).toBe(true);
+  });
+
+  it('a start is dropped once the record is started, and kept before', () => {
+    expect(kept('PROFILE_STARTED', 'profile_start')).toBe(false);
+    expect(kept('IDENTITY_PENDING', 'profile_start')).toBe(false);
+    expect(kept('INVITED', 'profile_start')).toBe(true);
+  });
+
+  it('nothing is dropped for another record, another person, or no owner', () => {
+    expect(kept('IDENTITY_PENDING', 'profile_submit', 't2')).toBe(true);
+    const store = createActionIntentStore(memoryStorage(), { now: () => 1 });
+    beginStep(store, 'user-a', 'profile_submit', 't1', 1);
+    dropFinishedSteps(store, 'user-b', [technician('ACTIVE', 3)] as never);
+    dropFinishedSteps(store, undefined, [technician('ACTIVE', 3)] as never);
+    expect(store.list('user-a')).toHaveLength(1);
   });
 });

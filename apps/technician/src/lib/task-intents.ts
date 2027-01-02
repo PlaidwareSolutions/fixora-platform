@@ -1,4 +1,4 @@
-import { type IdGenerator, isUuid } from '@fixora/api-client';
+import { isUuid } from '@fixora/api-client';
 import type { SessionController } from '@fixora/auth-client';
 
 import {
@@ -14,6 +14,7 @@ import {
   isPlainRecord,
   storedVersion,
 } from './job-intents';
+import { thisPage } from './shown-send';
 
 /**
  * The unresolved send of recording a work task (FIX-TECH-022 D-6): a fifth kind of the job intent
@@ -63,14 +64,14 @@ const TASK_KIND: JobIntentKind<TaskBody> = Object.freeze({
 
 export function createTaskIntentStore(
   storage: StorageLike | undefined,
-  options: { readonly now?: () => number; readonly generateId?: IdGenerator } = {},
+  options: Parameters<typeof createJobIntentStore>[2] = {},
 ): TaskIntentStore {
   return createJobIntentStore(TASK_KIND, storage, options);
 }
 
 /** The store over this device's storage, or over nothing when the browser refuses access. */
 export function deviceTaskIntentStore(): TaskIntentStore {
-  return createTaskIntentStore(deviceStorage());
+  return createTaskIntentStore(deviceStorage(), thisPage());
 }
 
 /** OD-W5-12 option A: every unresolved task send on this device is removed. It undoes nothing on the server. */

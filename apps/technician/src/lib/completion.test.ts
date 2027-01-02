@@ -288,7 +288,11 @@ describe('settleCompletion (plan section 3)', () => {
     ['unexpected', apiFailure(500, 'DATABASE_COMMIT_UNKNOWN'), { kind: 'unconfirmed' }],
     ['timeout', undefined, { kind: 'unconfirmed' }],
     ['offline', undefined, { kind: 'unconfirmed' }],
-    ['not_registered', apiFailure(403, 'API_ACTOR_NOT_REGISTERED'), { kind: 'refused' }],
+    [
+      'not_registered',
+      apiFailure(403, 'API_ACTOR_NOT_REGISTERED'),
+      { kind: 'failed', reference: 'ref-1' },
+    ],
     [
       'account_restricted',
       apiFailure(403, 'IDENTITY_ACCOUNT_RESTRICTED'),
@@ -302,6 +306,7 @@ describe('settleCompletion (plan section 3)', () => {
   it('only an answer that leaves the outcome unknown or not taken keeps the key for Try again', () => {
     const kept = cases.map(([, , settled]) => settled).filter(retriesSameKey);
     expect(kept.map((s) => s.kind).sort()).toEqual([
+      'failed',
       'failed',
       'not_taken',
       'not_taken',

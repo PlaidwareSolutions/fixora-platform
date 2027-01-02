@@ -16,14 +16,17 @@ test('a page that fails while it is drawn: words and a retry, the menu stays, on
         if (report.name === 'runtime_error') reports.push(report);
       });
   });
-  await page.route('**/api/v1/technician/appointments*', (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      headers: { 'access-control-allow-origin': '*' },
-      body: JSON.stringify({ data: { appointments: [] }, meta: { correlation_id: 'c' } }),
-    }),
-  );
+  // the schedule reads both lists: neither may refuse this person before the page is drawn
+  for (const list of ['appointments', 'assignments']) {
+    await page.route(`**/api/v1/technician/${list}*`, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'access-control-allow-origin': '*' },
+        body: JSON.stringify({ data: { [list]: [] }, meta: { correlation_id: 'c' } }),
+      }),
+    );
+  }
   // a browser that fails at the first time it has to write
   await page.addInitScript(() => {
     Object.assign(window, { broken: true });

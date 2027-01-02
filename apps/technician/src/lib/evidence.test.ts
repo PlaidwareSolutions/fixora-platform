@@ -334,7 +334,7 @@ describe('problemOf: every answer read by its code, plan section 3', () => {
     ['unavailable', apiFailure(503, 'SERVICE_PORT_UNAVAILABLE'), 'not_taken'],
     ['rate_limited', apiFailure(429, 'RATE_LIMITED'), 'not_taken'],
     ['session_expired', apiFailure(401, 'AUTH_CREDENTIAL_EXPIRED'), 'not_taken'],
-    ['not_registered', apiFailure(403, 'API_ACTOR_NOT_REGISTERED'), 'refused'],
+    ['not_registered', apiFailure(403, 'API_ACTOR_NOT_REGISTERED'), 'failed'],
     ['timeout', { kind: 'timeout', correlationId: 'ref-1' }, 'unknown'],
     ['offline', { kind: 'network', correlationId: 'ref-1' }, 'unknown'],
     ['unexpected', apiFailure(500, 'INTERNAL_UNEXPECTED'), 'unknown'],
@@ -363,7 +363,7 @@ describe('problemOf: every answer read by its code, plan section 3', () => {
 
   it('only the answers no retry can change are final', () => {
     expect([...FINAL].sort()).toEqual(
-      ['file_refused', 'forbidden', 'not_accepted', 'not_now', 'not_set_up', 'refused'].sort(),
+      ['file_refused', 'forbidden', 'not_accepted', 'not_now', 'not_set_up'].sort(),
     );
   });
 });

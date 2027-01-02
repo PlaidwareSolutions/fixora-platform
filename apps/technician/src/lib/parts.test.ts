@@ -327,7 +327,7 @@ describe('the settle table (plan section 3)', () => {
     ['rate_limited', 'RATE_LIMITED', {}, 'not_delivered'],
     ['session_expired', 'AUTH_REQUIRED', {}, 'not_delivered'],
     ['provider_unavailable', 'AUTH_PROVIDER_UNAVAILABLE', {}, 'not_delivered'],
-    ['not_registered', 'API_ACTOR_NOT_REGISTERED', {}, 'refused'],
+    ['not_registered', 'API_ACTOR_NOT_REGISTERED', {}, 'failed'],
     ['unavailable', 'DATABASE_COMMIT_UNKNOWN', {}, 'unconfirmed'],
     ['timeout', 'API_REQUEST_TIMEOUT', {}, 'unconfirmed'],
     ['offline', 'X', {}, 'unconfirmed'],
@@ -372,7 +372,6 @@ describe('the settle table (plan section 3)', () => {
       'correction_stale',
       'changed',
       'key_reused',
-      'refused',
     ] as const) {
       expect(resolvesPart({ kind }), kind).toBe(true);
     }

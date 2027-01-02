@@ -242,7 +242,6 @@ describe('truthful copy (rule 4) and completability (rule 7)', () => {
       'changed',
       'invalid',
       'key_reused',
-      'refused',
     ] as const) {
       expect(SETTLED_BODIES[kind], kind).toMatch(/^Nothing was saved/);
     }

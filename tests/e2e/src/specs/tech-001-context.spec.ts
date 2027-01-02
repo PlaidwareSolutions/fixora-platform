@@ -10,6 +10,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import { anotherTab, expectSaidElsewhere, keptText } from '../harness/other-tab.js';
 
 /**
  * FIX-TECH-001 in the browser. The sign-in, the signed-out redirect, the unregistered state and the
@@ -259,6 +260,39 @@ test('an outage on the self read is a retryable error, never "no technician prof
   await expect(page.getByTestId('service-profile')).toHaveText('Approved');
 });
 
+test('phone: a failed or waiting read of the profile still leads to the sections that are not in the bottom bar', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signInAs('homeowner');
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await mockContext(page, {
+    self: async (route) => {
+      await held;
+      await answer(route, 503, error('DATABASE_UNAVAILABLE'));
+    },
+  });
+  const ways = async () => {
+    for (const name of ['Availability', 'Credentials', 'Earnings', 'Sync']) {
+      await expect(page.locator('main').getByRole('link', { name, exact: true })).toBeVisible();
+    }
+  };
+  await page.goto('/home');
+  await expect(page.locator('main [data-state="loading"]')).toBeVisible();
+  await ways();
+  release();
+  await expect(page.locator('main [data-state="unavailable"]')).toBeVisible();
+  await ways();
+  await checkAccessibility();
+  await page.locator('main').getByRole('link', { name: 'Earnings', exact: true }).click();
+  await expect(page).toHaveURL(/\/earnings$/);
+});
+
 test('a technician not found (unclaimed slot) in an organization is the "no profile" state', async ({
   page,
   signInAs,
@@ -429,6 +463,28 @@ test('profile start: a claim lost to someone else reloads the state once and, wi
   await checkAccessibility();
 });
 
+test('profile start: the account refused by the step itself: no company is shown, and "Try again" reads all', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await mockContext(page, {
+    self: (route) => answer(route, 404, error('SUPPLY_TECHNICIAN_NOT_FOUND')),
+  });
+  await page.route(`${API_ORIGIN}/api/v1/contractors/*/technicians/claimable`, (route) =>
+    route.request().method() === 'GET' ? answer(route, 200, claimable(SLOT)) : route.continue(),
+  );
+  await mockSteps(page, {
+    start: (route) => answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED')),
+  });
+  await page.goto('/home');
+  await page.getByTestId('profile-start').click();
+  await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+  await expect(page.locator('main')).not.toContainText('Acme Heating LLC');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByTestId('profile-start')).toBeVisible();
+});
+
 test('profile start: no answer is not final, and "Try again" sends the same key', async ({
   page,
   signInAs,
@@ -457,6 +513,76 @@ test('profile start: no answer is not final, and "Try again" sends the same key'
   await page.getByTestId('profile-again').click();
   await expect(page.getByRole('button', { name: 'Submit profile for review' })).toBeVisible();
   expect(new Set(sent.map((s) => s.key)).size).toBe(1);
+});
+
+test('profile start: the step is forgotten in another tab while Fixora is asked who is signed in: it is not sent', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await mockContext(page, {
+    self: (route) => answer(route, 404, error('SUPPLY_TECHNICIAN_NOT_FOUND')),
+  });
+  let tapped = false;
+  await page.route(`${API_ORIGIN}/api/v1/me/organization-memberships`, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    if (tapped) {
+      tapped = false;
+      await anotherTab(page, 'fixora.technician.action-intents.v1', 'forgot');
+    }
+    return answer(route, 200, memberships);
+  });
+  await page.route(`${API_ORIGIN}/api/v1/contractors/*/technicians/claimable`, (route) =>
+    route.request().method() === 'GET' ? answer(route, 200, claimable(SLOT)) : route.continue(),
+  );
+  const sent = await mockSteps(page, {
+    start: (route) => answer(route, 200, slotRecord('PROFILE_STARTED', 2)),
+  });
+  await page.goto('/home');
+  const start = page.getByRole('button', { name: 'Start your technician profile' });
+  await expect(start).toBeVisible();
+  tapped = true;
+  await start.click();
+  await expectSaidElsewhere(page);
+  await page.waitForTimeout(700); // a send would have gone out by now
+  expect(sent).toHaveLength(0);
+  // the step is still offered, and a new tap sends it
+  await start.click();
+  await expect(page.getByRole('button', { name: 'Submit profile for review' })).toBeVisible();
+  await expect(page.getByTestId('send-notice')).toHaveCount(0);
+  expect(sent).toHaveLength(1);
+});
+
+test('profile start: no answer, then the step is forgotten in another tab: "Try again" sends nothing', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await mockContext(page, {
+    self: (route) => answer(route, 404, error('SUPPLY_TECHNICIAN_NOT_FOUND')),
+  });
+  await page.route(`${API_ORIGIN}/api/v1/contractors/*/technicians/claimable`, (route) =>
+    route.request().method() === 'GET' ? answer(route, 200, claimable(SLOT)) : route.continue(),
+  );
+  let reachable = false;
+  const sent = await mockSteps(page, {
+    start: (route) =>
+      reachable ? answer(route, 200, slotRecord('PROFILE_STARTED', 2)) : route.abort('failed'),
+  });
+  await page.goto('/home');
+  await page.getByTestId('profile-start').click();
+  await expect(page.locator('[data-state="profile_unconfirmed"]')).toBeVisible();
+  const before = sent.length;
+  reachable = true;
+  await anotherTab(page, 'fixora.technician.action-intents.v1', 'forgot');
+  await page.getByTestId('profile-again').click();
+  await expectSaidElsewhere(page);
+  await page.waitForTimeout(700); // a send would have gone out by now
+  expect(sent).toHaveLength(before);
+  // the step is still offered, and a new tap sends it once
+  await page.getByTestId('profile-start').click();
+  await expect(page.getByRole('button', { name: 'Submit profile for review' })).toBeVisible();
+  expect(sent).toHaveLength(before + 1);
 });
 
 test('G-OWNER-BIND-1: the profile start answers 401 and the renewal lands on another person: exactly one POST', async ({
@@ -492,13 +618,11 @@ test('G-OWNER-BIND-1: the profile start answers 401 and the renewal lands on ano
   await expect(page.locator('[data-state="profile_unconfirmed"]')).toHaveCount(0);
   await expect(page.locator('[data-state="profile_started"]')).toHaveCount(0);
   await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
-  // A's start is kept, still A's, until B's own read of the store deletes it (it is never sent)
-  const stored = await page.evaluate(() =>
-    localStorage.getItem('fixora.technician.action-intents.v1'),
-  );
+  // A's start is never sent, and B's own read of the home screen has deleted it
+  const stored = await keptText(page, 'fixora.technician.action-intents.v1');
   const kept = (JSON.parse(stored ?? '{"intents":[]}') as { intents: { ownerId: string }[] })
     .intents;
-  expect(kept.map((k) => k.ownerId)).toEqual(['44444444-4444-4444-8444-444444444444']);
+  expect(kept.map((k) => k.ownerId)).toEqual([]);
 });
 
 test('profile start: a started record on a later visit offers the submit; a later status does not', async ({
@@ -521,6 +645,38 @@ test('profile start: a started record on a later visit offers the submit; a late
     'IDENTITY_PENDING',
   );
   await expect(page.getByRole('button', { name: 'Submit profile for review' })).toHaveCount(0);
+});
+test('profile submit: the answer is lost, the retry finds the account refused, then Fixora shows it submitted: nothing is left to check', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  let status = 'PROFILE_STARTED';
+  await mockContext(page, { self: (route) => answer(route, 200, technician(status)) });
+  let lost = true;
+  const sent = await mockSteps(page, {
+    submit: (route) =>
+      lost ? route.abort('failed') : answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED')),
+  });
+  const stored = async () => (await keptText(page, 'fixora.technician.action-intents.v1')) ?? '';
+  await page.goto('/home');
+  await page.getByTestId('profile-submit').click();
+  await expect(page.locator('[data-state="profile_unconfirmed"]')).toBeVisible();
+  lost = false;
+  await page.getByTestId('profile-again').click();
+  await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+  // the refusal says nothing of the first try, so the send and its key are still kept
+  expect(await stored()).toContain('profile_submit');
+  expect(new Set(sent.map((s) => s.key)).size).toBe(1);
+  status = 'IDENTITY_PENDING';
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByTestId('technician-status')).toHaveAttribute(
+    'data-status',
+    'IDENTITY_PENDING',
+  );
+  await expect.poll(stored).not.toContain('profile_submit');
+  await page.goto('/sync');
+  await expect(page.getByTestId('sync-empty')).toBeVisible();
 });
 
 /** Another window takes the focus and gives it back: the page itself stays visible all the time. */
@@ -670,7 +826,7 @@ test('news on a return is said, and the focus stays in the card of the company',
   await expect(check).toBeVisible();
   await expect(news).toHaveText('');
   // the step to do comes first; the check is the smaller button below it
-  await expect(check).toHaveClass(/secondary/);
+  await expect(check).toHaveClass(/quiet/);
   const top = async (one: typeof submit) => (await one.boundingBox())?.y ?? 0;
   expect(await top(submit)).toBeLessThan(await top(check));
 
@@ -734,7 +890,7 @@ test('a read from before a step was sent never takes back what the step did', as
   expect(sent).toHaveLength(1);
 });
 
-for (const width of [1280, 800]) {
+for (const width of [1280, 1000, 800]) {
   test(`the menu, the title and the cards start and end on the same lines at ${String(width)} pixels`, async ({
     page,
     signInAs,
@@ -751,16 +907,25 @@ for (const width of [1280, 800]) {
       );
       return {
         card: [box('main article')?.left, box('main article')?.right],
+        header: box('header.shell')?.right,
         brand: box('header.shell .brand')?.left,
         title: box('main h1')?.left,
-        first: Math.min(...entries.map((e) => e.left)),
+        menu: [box('header.shell ul')?.left, box('header.shell ul')?.right],
         last: Math.max(...entries.map((e) => e.right)),
       };
     });
     const [left = 0, right = 0] = edges.card;
-    expect(edges.brand).toBeCloseTo(left, 0);
     expect(edges.title).toBeCloseTo(left, 0);
-    expect(edges.first).toBeCloseTo(left, 0);
-    expect(edges.last).toBeLessThanOrEqual(right + 1);
+    expect(edges.last).toBeLessThanOrEqual((edges.menu[1] ?? 0) + 1);
+    if (width >= 1024) {
+      // the menu stands beside the page, its name over it
+      expect(edges.header).toBeLessThanOrEqual(left);
+      expect(edges.brand).toBeGreaterThanOrEqual(edges.menu[0] ?? 0);
+      expect(edges.menu[1]).toBeLessThanOrEqual(left);
+    } else {
+      expect(edges.brand).toBeCloseTo(left, 0);
+      expect(edges.menu[0]).toBeCloseTo(left, 0);
+      expect(edges.menu[1]).toBeCloseTo(right, 0);
+    }
   });
 }

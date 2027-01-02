@@ -18,6 +18,10 @@ const UPDATE_COPY: Readonly<Record<Exclude<UpdateNotice, 'none'>, readonly [stri
     'A new version of Fixora Technician is ready',
     'It will be offered once nothing you wrote is waiting here: changes kept on this device and words Fixora did not save wait until you have sent or removed them. Nothing reloads until then.',
   ],
+  ready_unread: [
+    'A new version of Fixora Technician is ready',
+    'This device cannot show right now whether changes you wrote are waiting on it, so the update waits. It is offered here once that can be read. If this stays, close every tab of the app and open it again.',
+  ],
   updated_elsewhere: [
     'Fixora Technician was updated',
     'It was updated in another tab or window. Reload this page when you are ready. Until you do, this page does not send the changes kept on this device.',
@@ -82,7 +86,7 @@ export function UpdateNoticeView({
           </>
         )}
       </div>
-      {actionable || notice === 'ready_pending' ? (
+      {actionable || notice === 'ready_pending' || notice === 'ready_unread' ? (
         <p className="pwa-actions">
           {actionable ? (
             <button type="button" onClick={onUpdate}>

@@ -32,13 +32,18 @@ import {
   type PendingIntent,
   deviceIntentStore,
 } from '../lib/pending-intents';
+import { isReadRefusal } from '../lib/refusal';
 import { ROUTES } from '../lib/routes';
 import { isExpiredAnswer } from '../lib/use-load';
+import { keptSend } from '../lib/kept-sends';
+import { stillStored } from '../lib/shown-send';
 import { whenHere } from '../lib/time';
-import { OfferCard } from './job-offers';
+import { OfferCard, windowText } from './job-offers';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
+import { Sheet } from './sheet';
 import { StateView } from './state-view';
+import { useSendNotice } from './send-notice';
 
 /** The detail screen's whole state: a function of what the server said, plus what is in flight. */
 export type Detail =
@@ -61,6 +66,8 @@ export type Detail =
   | { readonly phase: 'sending'; readonly offer: DetailOffer; readonly action: OfferAction }
   | {
       readonly phase: 'unconfirmed';
+      /** The key of the send this screen shows: Check means that one, never another stored since. */
+      readonly sendKey: string;
       readonly offer: DetailOffer;
       readonly action: OfferAction;
       /** Shown from a stored response on opening (review MAJOR-1): it does not take focus. */
@@ -91,30 +98,40 @@ const BACK = (
 
 function Assignment({ assignment }: { readonly assignment: AssignmentView }) {
   return (
-    <section className="profile" aria-labelledby="assignment-heading" data-testid="assignment">
+    <section
+      className="profile job-card"
+      aria-labelledby="assignment-heading"
+      data-testid="assignment"
+    >
       <h3 id="assignment-heading">Your assignment</h3>
-      <dl>
-        <dt>Assigned at</dt>
-        <dd>
-          <time dateTime={assignment.assignedAt}>{whenHere(assignment.assignedAt)}</time>
-        </dd>
-        <dt>Trade</dt>
-        <dd data-testid="assignment-trade">{assignment.tradeCode}</dd>
-        <dt>Area</dt>
-        <dd data-testid="assignment-area">{assignment.postalCode ?? 'Area not stated'}</dd>
+      <dl className="facts">
+        <div className="fact" data-icon="clock">
+          <dt>Assigned at</dt>
+          <dd>
+            <time dateTime={assignment.assignedAt}>{whenHere(assignment.assignedAt)}</time>
+          </dd>
+        </div>
+        <div className="fact" data-icon="tools">
+          <dt>Trade</dt>
+          <dd data-testid="assignment-trade">{assignment.tradeCode}</dd>
+        </div>
+        <div className="fact" data-icon="pin">
+          <dt>Area</dt>
+          <dd data-testid="assignment-area">{assignment.postalCode ?? 'Area not stated'}</dd>
+        </div>
         {assignment.windows.length > 0 ? (
-          <>
+          <div className="fact" data-icon="calendar">
             <dt>Homeowner is available</dt>
             <dd>
               <ul className="plain">
                 {assignment.windows.map((w) => (
                   <li key={`${w.startsAt}|${w.endsAt}`} data-testid="assignment-window">
-                    {whenHere(w.startsAt)} to {whenHere(w.endsAt)}
+                    {windowText(w.startsAt, w.endsAt)}
                   </li>
                 ))}
               </ul>
             </dd>
-          </>
+          </div>
         ) : null}
       </dl>
       <p className="notice" data-testid="assignment-note">
@@ -257,7 +274,19 @@ function SettledView({
       return (
         <>
           <Result kind="forbidden" title="This offer is not available to you" focusRef={focusRef}>
-            <p>The server did not allow this. Nothing was accepted or declined.</p>
+            {settled.unconfirmed === undefined ? (
+              <p>
+                {settled.read === true
+                  ? 'Fixora is not showing you this offer.'
+                  : 'The server did not allow this. Nothing was accepted or declined.'}
+              </p>
+            ) : (
+              <p>
+                Fixora is not showing you this offer any more, so we could not confirm your{' '}
+                {settled.unconfirmed === 'accept' ? 'acceptance' : 'decline'}. Do not travel for it.
+                Contact your company or Fixora.
+              </p>
+            )}
           </Result>
           {BACK}
         </>
@@ -438,87 +467,103 @@ function DetailContent({
   return (
     <>
       {BACK}
-      <OfferCard offer={offer} nowMs={nowMs} />
-      {sending ? (
-        <section className="state" data-state="sending" tabIndex={-1} ref={focusRef}>
-          <h2>{detail.action === 'accept' ? 'Sending your acceptance' : 'Sending your decline'}</h2>
-          <p>It is not confirmed yet. Wait for Fixora to answer.</p>
-        </section>
-      ) : null}
-      {detail.phase === 'unconfirmed' ? (
-        <section className="state" data-state="unconfirmed" tabIndex={-1} ref={focusRef}>
-          <h2>
-            {detail.action === 'accept'
-              ? 'We could not confirm your acceptance'
-              : 'We could not confirm your decline'}
-          </h2>
-          <p>
-            It is not final. Fixora may or may not have received it. Check with Fixora to find out;
-            this cannot create a second {detail.action === 'accept' ? 'assignment' : 'response'}.
-          </p>
-          <p>
-            <button type="button" onClick={handlers.check}>
-              Check with Fixora
-            </button>
-          </p>
-        </section>
-      ) : null}
-      {detail.phase === 'ready' && detail.offline === true ? (
-        <section
-          className="state"
-          data-state="accept_offline"
-          tabIndex={-1}
-          ref={focusRef}
-          data-testid="offline-refusal"
-        >
-          <h2>{OFFLINE_TITLE}</h2>
-          <p>{OFFLINE_BODY}</p>
-        </section>
-      ) : null}
-      {detail.phase === 'ready' && detail.blocked === true ? (
-        <p className="notice" data-testid="intent-blocked">
-          Another response to this offer has not been confirmed yet on this device. Reload the page
-          to check it.
-        </p>
-      ) : null}
-      {detail.phase === 'ready' && open ? (
-        detail.confirmingDecline ? (
-          <section
-            className="state"
-            data-state="confirm_decline"
-            role="group"
-            aria-labelledby="confirm-heading"
-            tabIndex={-1}
-            ref={focusRef}
-          >
-            <h2 id="confirm-heading">Decline this offer?</h2>
-            <p>Declining is final for this offer. No reason is asked for.</p>
-            <p>
-              <button type="button" onClick={handlers.confirmDecline}>
-                Confirm decline
-              </button>{' '}
-              <button type="button" onClick={handlers.keepOffer}>
-                Keep the offer
-              </button>
+      <div className="split">
+        <OfferCard offer={offer} nowMs={nowMs} />
+        <div>
+          {sending ? (
+            <section className="state" data-state="sending" tabIndex={-1} ref={focusRef}>
+              <h2>
+                {detail.action === 'accept' ? 'Sending your acceptance' : 'Sending your decline'}
+              </h2>
+              <p>It is not confirmed yet. Wait for Fixora to answer.</p>
+            </section>
+          ) : null}
+          {detail.phase === 'unconfirmed' ? (
+            <section className="state" data-state="unconfirmed" tabIndex={-1} ref={focusRef}>
+              <h2>
+                {detail.action === 'accept'
+                  ? 'We could not confirm your acceptance'
+                  : 'We could not confirm your decline'}
+              </h2>
+              <p>
+                It is not final. Fixora may or may not have received it. Check with Fixora to find
+                out; this cannot create a second{' '}
+                {detail.action === 'accept' ? 'assignment' : 'response'}.
+              </p>
+              <p>
+                <button type="button" onClick={handlers.check}>
+                  Check with Fixora
+                </button>
+              </p>
+            </section>
+          ) : null}
+          {detail.phase === 'ready' && detail.offline === true ? (
+            <section
+              className="state"
+              data-state="accept_offline"
+              tabIndex={-1}
+              ref={focusRef}
+              data-testid="offline-refusal"
+            >
+              <h2>{OFFLINE_TITLE}</h2>
+              <p>{OFFLINE_BODY}</p>
+            </section>
+          ) : null}
+          {detail.phase === 'ready' && detail.blocked === true ? (
+            <p className="notice" data-testid="intent-blocked">
+              Another response to this offer has not been confirmed yet on this device. Reload the
+              page to check it.
             </p>
-          </section>
-        ) : (
-          <p data-testid="offer-actions">
-            <button type="button" onClick={handlers.accept} data-testid="accept">
-              Accept this job
-            </button>{' '}
-            <button type="button" onClick={handlers.decline} data-testid="decline">
-              Decline
-            </button>
-          </p>
-        )
-      ) : null}
-      {detail.phase === 'ready' && !open ? (
-        <p className="notice" data-testid="not-open">
-          This offer is not open any more, so it cannot be accepted or declined. Fixora will confirm
-          its state when you reload.
-        </p>
-      ) : null}
+          ) : null}
+          {detail.phase === 'ready' && open ? (
+            detail.confirmingDecline ? (
+              <Sheet
+                state="confirm_decline"
+                titleId="confirm-heading"
+                title="Decline this offer?"
+                onDismiss={handlers.keepOffer}
+                focusRef={focusRef}
+              >
+                <p>Declining is final for this offer. No reason is asked for.</p>
+                <p className="stacked">
+                  <button type="button" onClick={handlers.confirmDecline}>
+                    Confirm decline
+                  </button>
+                  <button type="button" className="quiet" onClick={handlers.keepOffer}>
+                    Keep the offer
+                  </button>
+                </p>
+              </Sheet>
+            ) : (
+              <>
+                <p className="footnote">
+                  The job is yours once Fixora confirms your answer. You then set your arrival time
+                  from My jobs, inside the homeowner's times.
+                </p>
+                <p className="stacked" data-testid="offer-actions">
+                  <button type="button" onClick={handlers.accept} data-testid="accept">
+                    Accept this job
+                  </button>
+                  <button
+                    type="button"
+                    className="quiet"
+                    onClick={handlers.decline}
+                    data-testid="decline"
+                  >
+                    Decline
+                  </button>
+                </p>
+              </>
+            )
+          ) : null}
+          {detail.phase === 'ready' && !open ? (
+            <p className="notice" data-testid="not-open">
+              This offer is not open any more, so it cannot be accepted or declined. Fixora will
+              confirm its state when you reload.
+            </p>
+          ) : null}
+        </div>
+      </div>
     </>
   );
 }
@@ -552,12 +597,15 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
   const [store] = useState<IntentStore>(() => deviceIntentStore());
   const live = useRef(true);
   const sendingRef = useRef(false);
+  /** "Check with Fixora" is reading the offer: a second tap asks nothing, so no older answer lands late. */
+  const checkingRef = useRef(false);
   const offerRef = useRef<DetailOffer | undefined>(undefined);
   /** FIX-TECH-OWNER-BIND: the signed-in person as the server names them; the owner of the stored response. */
   const ownerRef = useRef<string | undefined>(undefined);
   /** FIX-TECH-016 review MINOR-2: refusals counted, so a repeated one is announced and focused again. */
   const refusalsRef = useRef(0);
   const focusRef = useRef<HTMLElement>(null);
+  const { node: sendNotice, say, clear: clearNotice } = useSendNotice();
   const [attempt, setAttempt] = useState(0);
   const route = '/offers/[offerId]';
   // FIX-TECH-019 Part 2: the screen's one holdsUnsent signal
@@ -594,8 +642,17 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
               setAttempt((n) => n + 1);
             },
           },
+          keptSend(
+            () => store.standing(intent.ownerId, intent.idempotencyKey),
+            (why) => {
+              say(why);
+              show({ phase: 'loading' });
+              setAttempt((n) => n + 1);
+            },
+          ),
         );
         if (gate === undefined) return;
+        clearNotice();
         show({ phase: 'sending', offer, action });
         let settled =
           action === 'accept'
@@ -615,42 +672,61 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
         }
         // G-CMD-RETRY-PERSON-1: the person may have changed during the re-read: nothing is applied
         if (!gate.current()) return;
-        if (resolvesIntent(settled)) store.resolve(offer.id, ownerRef.current);
+        if (resolvesIntent(settled))
+          store.resolve(offer.id, ownerRef.current, intent.idempotencyKey);
         if (settled.kind === 'accepted') {
           reporter.report({ kind: 'funnel', name: 'job_offer_accept_confirmed', route });
         } else if (settled.kind === 'declined') {
           reporter.report({ kind: 'funnel', name: 'job_offer_decline_confirmed', route });
         }
-        if (settled.kind === 'unconfirmed') show({ phase: 'unconfirmed', offer, action });
+        if (settled.kind === 'unconfirmed')
+          show({ phase: 'unconfirmed', sendKey: intent.idempotencyKey, offer, action });
         else show({ phase: 'settled', offer, settled });
       } finally {
         sendingRef.current = false;
       }
     },
-    [api, bound, reporter, show, store],
+    [api, bound, reporter, show, store, say, clearNotice],
   );
 
   // first load: read the offer, then reconcile a stored intent against it (D6.4)
   useEffect(() => {
     live.current = true;
     // read through a function: `live` changes while a read is awaited, which narrowing cannot see
-    const isLive = (): boolean => live.current;
+    // and `live` is shared by every attempt: an earlier attempt's late answer is not this one's
+    let mine = true;
+    const isLive = (): boolean => mine && live.current;
     const { correlationId } = createCorrelation();
     void (async () => {
       const answer = await session.withRenewal(
         () => loadOffer(api, offerId, correlationId),
         isExpiredAnswer,
       );
-      if (!live.current) return;
+      if (!isLive()) return;
       if (!answer.ok) {
         const state = classifyFailure(answer.failure);
         reporter.report({ kind: 'error', name: 'load_failed', route, state, correlationId });
-        // a refused read is the offer being unavailable to this person, said once and plainly
-        show(
-          state === 'forbidden'
-            ? { phase: 'settled', offer: undefined, settled: { kind: 'forbidden' } }
-            : { phase: 'error', state, reference: answer.failure.correlationId },
+        if (state !== 'forbidden') {
+          show({ phase: 'error', state, reference: answer.failure.correlationId });
+          return;
+        }
+        // a refused read is the offer being unavailable to this person, said once and plainly, with
+        // their own response of which the outcome is not known, if this device keeps one
+        const reader = await session.withRenewal(
+          () => loadOwner(api, correlationId),
+          isExpiredAnswer,
         );
+        if (!isLive()) return;
+        const kept = reader.ok ? store.get(offerId, reader.data) : undefined;
+        show({
+          phase: 'settled',
+          offer: undefined,
+          settled: {
+            kind: 'forbidden',
+            read: true,
+            ...(kept === undefined ? {} : { unconfirmed: kept.action }),
+          },
+        });
         return;
       }
       // FIX-TECH-OWNER-BIND: only the signed-in person's stored response is shown or sent; without
@@ -672,35 +748,45 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
       // person's "Check with Fixora" sends it, after the offer is read again
       const { stored, step } = loadedStep(store, offer, owner.data);
       if (step.kind === 'unconfirmed' && stored !== undefined) {
-        show({ phase: 'unconfirmed', offer, action: stored.action, initial: true });
+        show({
+          phase: 'unconfirmed',
+          sendKey: stored.idempotencyKey,
+          offer,
+          action: stored.action,
+          initial: true,
+        });
         return;
       }
+      // only the response that was read: one begun since, in another tab, is not what the server settled
+      const settle = (): void => {
+        if (stored === undefined) return;
+        store.resolve(offer.id, owner.data, stored.idempotencyKey);
+        clearNotice(); // "could not confirm" said of it is over: the offer as read says what came of it
+      };
       if (step.kind === 'confirm_declined') {
-        store.resolve(offer.id, owner.data);
+        settle();
         show({ phase: 'settled', offer, settled: { kind: 'declined' } });
         return;
       }
       if (step.kind === 'confirm_accepted' || step.kind === 'clear') {
-        store.resolve(offer.id, owner.data);
+        settle();
       }
       if (offer.state === 'OFFERED') {
         show({ phase: 'ready', offer, confirmingDecline: false });
       } else if (offer.state === 'ACCEPTED') {
         // accepted already (this tab's earlier answer or the person's other device): the assignment
         // as the server reveals it, or the plain state when it cannot be read
-        show({
-          phase: 'settled',
-          offer,
-          settled: await settleAcceptedRead(api, offer, correlationId),
-        });
+        const settled = await settleAcceptedRead(api, offer, correlationId);
+        if (isLive()) show({ phase: 'settled', offer, settled });
       } else {
         show({ phase: 'settled', offer, settled: settleState(offer.state) });
       }
     })();
     return () => {
+      mine = false;
       live.current = false;
     };
-  }, [api, session, reporter, offerId, attempt, run, show, store]);
+  }, [api, session, reporter, offerId, attempt, run, show, store, clearNotice]);
 
   // the countdown ticks on the device clock (display only); the server decides on every action
   useEffect(() => {
@@ -717,6 +803,16 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
   useEffect(() => {
     if (focusKey !== '') focusRef.current?.focus();
   }, [focusKey]);
+
+  // the dialog closed without an answer: the focus goes back to the button that opened it
+  const asking = detail.phase === 'ready' && detail.confirmingDecline;
+  const wasAsking = useRef(false);
+  useEffect(() => {
+    if (wasAsking.current && !asking) {
+      document.querySelector<HTMLElement>('[data-testid="decline"]')?.focus();
+    }
+    wasAsking.current = asking;
+  }, [asking]);
 
   const start = useCallback(
     (action: OfferAction) => {
@@ -737,12 +833,20 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
       }
       const intent = store.begin(offer.id, ownerRef.current, action);
       if (intent === undefined) {
-        show({ phase: 'ready', offer, confirmingDecline: false, blocked: true });
+        // the device cannot say whether an answer is kept: nothing is begun, and that is what is said
+        const unchecked = !store.canRead();
+        if (unchecked) say('unchecked');
+        show({
+          phase: 'ready',
+          offer,
+          confirmingDecline: false,
+          ...(unchecked ? {} : { blocked: true }),
+        });
         return;
       }
       void run(offer, action, intent);
     },
-    [run, show, store],
+    [run, say, show, store],
   );
 
   const handlers: DetailHandlers = {
@@ -763,19 +867,44 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
     // "Check with Fixora": the offer is read again first; the stored response is sent with the SAME
     // key only if the server still offers it (review MAJOR-1), else the server's state is shown
     check: () => {
+      if (checkingRef.current) return;
       const offer = offerRef.current;
-      const stored = offer === undefined ? undefined : store.get(offer.id, ownerRef.current);
+      const shownKey = detail.phase === 'unconfirmed' ? detail.sendKey : undefined;
+      const stored =
+        offer === undefined
+          ? undefined
+          : stillStored(store.peek(offer.id, ownerRef.current), shownKey);
       if (offer === undefined || stored === undefined || sendingRef.current) {
+        if (offer !== undefined && shownKey !== undefined && stored === undefined) say('elsewhere');
         setAttempt((n) => n + 1);
         return;
       }
+      checkingRef.current = true;
+      // at the tap: a "Forget it" that comes while the offer is read again still counts
+      store.takeBack(stored.ownerId, stored.idempotencyKey);
       void (async () => {
         const again = await loadOffer(api, offer.id, createCorrelation().correlationId);
         // G-CMD-RETRY-PERSON-1: the person may have changed during the read: nothing more is done
         if (!bound.current()) return;
         if (!again.ok) {
+          if (isReadRefusal(classifyFailure(again.failure))) {
+            // the offer is not shown to this person any more: nothing of it stays on the page. The
+            // stored response is kept: whether it was received is not known
+            offerRef.current = undefined;
+            show({
+              phase: 'settled',
+              offer: undefined,
+              settled: { kind: 'forbidden', read: true, unconfirmed: stored.action },
+            });
+            return;
+          }
           // nothing was sent; the stored response stays for the next tap
-          show({ phase: 'unconfirmed', offer, action: stored.action });
+          show({
+            phase: 'unconfirmed',
+            sendKey: stored.idempotencyKey,
+            offer,
+            action: stored.action,
+          });
           return;
         }
         offerRef.current = again.data;
@@ -784,7 +913,8 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
           await run(again.data, stored.action, stored);
           return;
         }
-        store.resolve(offer.id, ownerRef.current);
+        store.resolve(offer.id, ownerRef.current, stored.idempotencyKey);
+        clearNotice();
         if (step.kind === 'confirm_declined') {
           show({ phase: 'settled', offer: again.data, settled: { kind: 'declined' } });
         } else if (step.kind === 'confirm_accepted') {
@@ -798,7 +928,9 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
         } else {
           show({ phase: 'settled', offer: again.data, settled: settleState(again.data.state) });
         }
-      })();
+      })().finally(() => {
+        checkingRef.current = false;
+      });
     },
     reload: () => {
       show({ phase: 'loading' });
@@ -806,5 +938,10 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
     },
   };
 
-  return <DetailBody detail={detail} nowMs={nowMs} handlers={handlers} focusRef={focusRef} />;
+  return (
+    <>
+      {sendNotice}
+      <DetailBody detail={detail} nowMs={nowMs} handlers={handlers} focusRef={focusRef} />
+    </>
+  );
 }

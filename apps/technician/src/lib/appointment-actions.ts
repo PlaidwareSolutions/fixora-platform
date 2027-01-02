@@ -11,6 +11,8 @@ import { type SendSession, runBound } from './owner';
 import type { ActionIntent } from './action-intents';
 import { type AppointmentView, toView } from './appointments';
 import { PROGRESS_BODY } from './location-eta';
+import { saysOnlyAccount } from './refusal';
+import { windowRefusalOf } from './visit-time';
 
 /**
  * Rescheduling and cancelling an appointment (FIX-TECH-004). Everything here is the server's answer,
@@ -152,12 +154,17 @@ export function sendProgress(
   );
 }
 
+/** The answers that say the step was done, each with the appointment as it then is. */
+export type Done = 'rescheduled' | 'cancelled' | 'en_route' | 'arrived';
+
 /** What the screen shows once the server has answered (or could not be reached). */
 export type Settled =
   | { readonly kind: 'rescheduled'; readonly appointment: AppointmentView }
   | { readonly kind: 'cancelled'; readonly appointment: AppointmentView }
   | { readonly kind: 'en_route'; readonly appointment: AppointmentView }
   | { readonly kind: 'arrived'; readonly appointment: AppointmentView }
+  /** The step was done, and the server does not show the visit to the person any more: nothing of it is kept. */
+  | { readonly kind: 'done_not_shown'; readonly done: Done }
   /** `FULFILLMENT_INVALID_STATE_TRANSITION`: the server does not allow this step in the state it holds; the state is re-read. */
   | { readonly kind: 'not_allowed'; readonly appointment?: AppointmentView | undefined }
   /** `FULFILLMENT_PRECONDITION_NOT_MET`: a condition the step depends on is not met; no condition is named. */
@@ -166,8 +173,8 @@ export type Settled =
   | { readonly kind: 'limit' }
   /** `FULFILLMENT_APPOINTMENT_OVERLAP`: the window overlaps another appointment of yours. */
   | { readonly kind: 'overlap' }
-  /** `FULFILLMENT_APPOINTMENT_WINDOW_INVALID`: the server did not accept the window; no reason is claimed. */
-  | { readonly kind: 'window_invalid' }
+  /** `FULFILLMENT_APPOINTMENT_WINDOW_INVALID`: the server did not accept the window; `cause` is this app's name of the closed reason it sent, when it is one we know. */
+  | { readonly kind: 'window_invalid'; readonly cause?: string }
   /** A refused request (validation); nothing was changed. */
   | { readonly kind: 'invalid' }
   | { readonly kind: 'forbidden' }
@@ -185,6 +192,7 @@ const NO_ANSWER: ReadonlySet<string> = new Set([
   'unavailable',
   'in_progress',
   'rate_limited',
+  'provider_unavailable',
   'session_expired',
   // an outcome this app cannot read (malformed 2xx, ambiguous 5xx, abort) is UNKNOWN: the key stays
   'unexpected',
@@ -228,7 +236,10 @@ function settleFailure(outcome: Extract<CommandOutcome<unknown>, { ok: false }>)
   const code = failure.kind === 'api' ? failure.code : '';
   if (code === 'FULFILLMENT_RESCHEDULE_LIMIT') return { kind: 'limit' };
   if (code === 'FULFILLMENT_APPOINTMENT_OVERLAP') return { kind: 'overlap' };
-  if (code === 'FULFILLMENT_APPOINTMENT_WINDOW_INVALID') return { kind: 'window_invalid' };
+  if (code === 'FULFILLMENT_APPOINTMENT_WINDOW_INVALID' && failure.kind === 'api') {
+    const cause = windowRefusalOf(failure.details.reason);
+    return { kind: 'window_invalid', ...(cause === 'window_invalid' ? {} : { cause }) };
+  }
   if (state === 'forbidden') return { kind: 'forbidden' };
   if (state === 'conflict' || code === 'FULFILLMENT_INVALID_STATE_TRANSITION') {
     return { kind: 'reread' };
@@ -240,5 +251,5 @@ function settleFailure(outcome: Extract<CommandOutcome<unknown>, { ok: false }>)
 
 /** Whether the intent is finished: only a definitive answer resolves it; "no answer" and an unreadable answer keep the key for another try. */
 export function resolvesIntent(settled: Settled): boolean {
-  return settled.kind !== 'unconfirmed';
+  return settled.kind !== 'unconfirmed' && !saysOnlyAccount(settled);
 }

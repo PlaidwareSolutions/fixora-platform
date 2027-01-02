@@ -11,6 +11,10 @@ import {
   loadedStep,
   takesFocus,
 } from './job-offer-detail';
+import { testDevice } from '../lib/device.test-support';
+
+/** The key of the unresolved send a screen shows. */
+const SHOWN_KEY = 'aaaaaaaa-0000-4000-8000-00000000000a';
 
 const NOW = Date.parse('2026-11-20T12:00:00Z');
 const offer = (over: Partial<DetailOffer> = {}): DetailOffer => ({
@@ -86,6 +90,7 @@ describe('the offer detail states (FIX-TECH-003)', () => {
   it('review MAJOR-1: a stored response shown on opening is "not confirmed", offers the check, and takes no focus', () => {
     const detail: Detail = {
       phase: 'unconfirmed',
+      sendKey: SHOWN_KEY,
       offer: offer(),
       action: 'decline',
       initial: true,
@@ -94,7 +99,9 @@ describe('the offer detail states (FIX-TECH-003)', () => {
     expect(out).toContain('We could not confirm your decline');
     expect(out).toContain('Check with Fixora');
     expect(takesFocus(detail)).toBe(false);
-    expect(takesFocus({ phase: 'unconfirmed', offer: offer(), action: 'accept' })).toBe(true);
+    expect(
+      takesFocus({ phase: 'unconfirmed', sendKey: SHOWN_KEY, offer: offer(), action: 'accept' }),
+    ).toBe(true);
   });
 
   it('decline asks one confirmation with no reason and no text field', () => {
@@ -125,7 +132,12 @@ describe('the offer detail states (FIX-TECH-003)', () => {
   });
 
   it('unconfirmed says it is not final and offers the check with the same key', () => {
-    const out = html({ phase: 'unconfirmed', offer: offer(), action: 'accept' });
+    const out = html({
+      phase: 'unconfirmed',
+      sendKey: SHOWN_KEY,
+      offer: offer(),
+      action: 'accept',
+    });
     expect(out).toContain('We could not confirm your acceptance');
     expect(out).toContain('not final');
     expect(out).toContain('Check with Fixora');
@@ -248,7 +260,7 @@ describe('the offer detail states (FIX-TECH-003)', () => {
 describe('FIX-TECH-OWNER-BIND: the offer opened by another person shows nothing of the first', () => {
   const KEY = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
   const device = () => {
-    let value: string | null = JSON.stringify({
+    const value: string | null = JSON.stringify({
       version: 1,
       intents: [
         {
@@ -261,13 +273,7 @@ describe('FIX-TECH-OWNER-BIND: the offer opened by another person shows nothing 
         },
       ],
     });
-    return {
-      getItem: (key: string) => (key === INTENTS_STORAGE_KEY ? value : null),
-      setItem: (_key: string, next: string) => {
-        value = next;
-      },
-      raw: () => value,
-    };
+    return testDevice({ [INTENTS_STORAGE_KEY]: value });
   };
   /** What the screen shows after its read, exactly as `JobOfferDetailScreen` decides it for an open offer. */
   const shown = (owner: string | undefined, storage = device()) => {
@@ -275,7 +281,13 @@ describe('FIX-TECH-OWNER-BIND: the offer opened by another person shows nothing 
     const { stored, step } = loadedStep(store, offer(), owner);
     const detail: Detail =
       step.kind === 'unconfirmed' && stored !== undefined
-        ? { phase: 'unconfirmed', offer: offer(), action: stored.action, initial: true }
+        ? {
+            phase: 'unconfirmed',
+            sendKey: stored.idempotencyKey,
+            offer: offer(),
+            action: stored.action,
+            initial: true,
+          }
         : { phase: 'ready', offer: offer(), confirmingDecline: false };
     return { out: html(detail), stored };
   };
@@ -294,7 +306,7 @@ describe('FIX-TECH-OWNER-BIND: the offer opened by another person shows nothing 
     expect(out).not.toContain('We could not confirm');
     expect(out).not.toContain('Check with Fixora');
     expect(out).toContain('data-testid="accept"');
-    expect(storage.raw()).not.toContain(KEY);
+    expect(storage.text()).not.toContain(KEY);
   });
 
   it('no owner known: nothing stored is shown', () => {

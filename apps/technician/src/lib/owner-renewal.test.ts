@@ -5,6 +5,14 @@ import { describe, expect, it } from 'vitest';
 import { ownerAllows } from './owner';
 import { isExpiredAnswer } from './use-load';
 
+/** The device keeps the send throughout. */
+const kept = {
+  still: () => true,
+  gone: () => {
+    throw new Error('the send is still kept');
+  },
+};
+
 /**
  * G-OWNER-BIND-1 on the REAL session controller: a send whose first attempt answers "session
  * expired" is renewed by `withRenewal`; the gate's session reads the owner again after that renewal
@@ -105,7 +113,7 @@ function world(after: string | null, providerAfter?: string) {
 
 async function gateOf(w: ReturnType<typeof world>) {
   await w.session.restore(); // signed in as A (the restore before the renewal names A)
-  const gate = await ownerAllows(w.api, w.session, A, 'c', w.refuse);
+  const gate = await ownerAllows(w.api, w.session, A, 'c', w.refuse, kept);
   if (gate === undefined) throw new Error('the gate refused the owner');
   return gate;
 }

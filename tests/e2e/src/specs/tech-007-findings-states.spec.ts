@@ -11,6 +11,15 @@ import {
   test,
 } from '../harness/index.js';
 import {
+  anotherTab,
+  deviceAcceptsWrites,
+  deviceRefusesWrites,
+  expectOldScreenHarmless,
+  expectSaidElsewhere,
+  expectSaidStillKept,
+  keptText,
+} from '../harness/other-tab.js';
+import {
   pageErrors,
   pastTheWait,
   signOutThenSignInB,
@@ -95,6 +104,8 @@ interface Mocks {
   readonly memberships?: Handler;
   /** G-OWNER-BIND-2 review M-1: the work-order list read fails while this says so. */
   readonly failWorkOrders?: () => boolean;
+  /** The work-order list names no job any more while this says so. */
+  readonly noWorkOrders?: () => boolean;
   readonly findings?: Handler;
   readonly record?: Handler;
   readonly accept?: Handler;
@@ -145,7 +156,9 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<void> {
     if (path === `/technician/contractors/${CONTRACTOR}/work-orders`) {
       if (mocks.failWorkOrders?.() === true)
         return answer(route, 500, error('INTERNAL_UNEXPECTED'));
-      return answer(route, 200, { data: { work_orders: [workOrder(3)] } });
+      return answer(route, 200, {
+        data: { work_orders: mocks.noWorkOrders?.() === true ? [] : [workOrder(3)] },
+      });
     }
     if (path === `/technician/service-requests/${REQUEST}/diagnostic-brief`) {
       return answer(route, 409, error('DIAGNOSIS_RESULT_NOT_READY'));
@@ -214,6 +227,170 @@ test('signed-out access to the findings redirects to sign-in and calls no API', 
 });
 
 test.describe('Findings (mocked states)', () => {
+  test('findings refused after a good read: nothing of the brief stays under the refusal; shown again, it is read again', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let refused = false;
+    let briefs = 0;
+    page.on('request', (request: Request) => {
+      if (request.method() === 'GET' && request.url().endsWith('/diagnostic-brief')) briefs += 1;
+    });
+    await mock(page, {
+      findings: (route) =>
+        refused
+          ? answer(route, 403, error('SERVICE_ACTOR_NOT_PERMITTED'))
+          : answer(route, 200, findingsBody()),
+    });
+    await page.goto(`/jobs/${REQUEST}/findings`);
+    await expect(page.getByTestId('finding-form')).toBeVisible();
+    await expect(page.getByTestId('ai-hypothesis')).toBeVisible();
+    refused = true;
+    await page.getByTestId('findings-refresh').click();
+    await expect(page.getByTestId('findings-refused')).toBeVisible();
+    await expect(page.getByTestId('ai-hypothesis')).toHaveCount(0);
+    refused = false;
+    const before = briefs;
+    await page.getByTestId('findings-refresh').click();
+    await expect(page.getByTestId('ai-hypothesis')).toBeVisible();
+    expect(briefs).toBeGreaterThan(before);
+  });
+
+  test('the account refused by the brief alone: the findings beside it are not shown; "Try again" reads both', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page);
+    let refused = true;
+    await page.route('**/diagnostic-brief', (route) =>
+      refused && route.request().method() === 'GET'
+        ? answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED'))
+        : route.fallback(),
+    );
+    await page.goto(`/jobs/${REQUEST}/findings`);
+    await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+    await expect(page.getByTestId('finding-form')).toHaveCount(0);
+    await expect(page.getByTestId('findings-scope-link')).toHaveCount(0);
+    refused = false;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByTestId('finding-form')).toBeVisible();
+    await expect(page.getByTestId('ai-hypothesis')).toBeVisible();
+  });
+
+  test('the account refused by the send itself: nothing of the job stays, also when the next reading fails', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    await mock(page, {
+      record: (route) => answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED')),
+    });
+    await openAndWrite(page);
+    await expect(page.getByTestId('ai-hypothesis')).toBeVisible();
+    await page.getByTestId('save-finding').click();
+    await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+    await expect(page.getByTestId('ai-hypothesis')).toHaveCount(0);
+    await expect(page.getByTestId('finding-form')).toHaveCount(0);
+    // the server's findings read still answers, but nothing is read again until the person asks
+    await page.waitForTimeout(500);
+    await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+    await page.getByRole('button', { name: 'Try again' }).click();
+    // the refusal was of the account, not of the finding: it is kept as sent, and checking it is the
+    // same command, never a second one
+    await expect(page.getByTestId('finding-sent-text')).toHaveText(WORDS);
+    await page.getByTestId('finding-check').click();
+    await expect.poll(() => posts.length).toBe(2);
+    expect(posts[0]?.key).toBeTruthy();
+    expect(posts[1]).toEqual(posts[0]);
+  });
+
+  test('the account refused by the send, the send forgotten, the next reading fails: the earlier brief does not come back', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let down = false;
+    await mock(page, {
+      failWorkOrders: () => down,
+      record: (route) => answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED')),
+    });
+    await page.route('**/diagnostic-brief', (route) =>
+      down && route.request().method() === 'GET'
+        ? answer(route, 503, error('SERVICE_UNAVAILABLE'))
+        : route.fallback(),
+    );
+    await openAndWrite(page);
+    const brief = page.getByTestId('ai-hypothesis');
+    await expect(brief.getByTestId('ai-not-ready')).toBeVisible();
+    await page.getByTestId('save-finding').click();
+    await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+    await expect(brief).toHaveCount(0);
+    down = true;
+    await page.getByTestId('finding-forget').click();
+    await expect(page.locator('[data-state="account_restricted"]')).toHaveCount(0);
+    await expect(brief.getByTestId('ai-failed')).toBeVisible();
+    await expect(brief.getByTestId('ai-not-ready')).toHaveCount(0);
+    down = false;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(brief.getByTestId('ai-not-ready')).toBeVisible();
+    await expect(page.getByTestId('finding-form')).toBeVisible();
+  });
+
+  test('a finding with no answer, then checked while the account is refused: the next check is still the same command', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    let step: 'lost' | 'refused' | 'answered' = 'lost';
+    await mock(page, {
+      record: (route) =>
+        step === 'lost'
+          ? route.abort('connectionreset')
+          : step === 'refused'
+            ? answer(route, 403, error('API_ACTOR_NOT_REGISTERED'))
+            : answer(route, 200, recorded),
+    });
+    await openAndWrite(page);
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('finding-check')).toBeVisible({ timeout: 20_000 });
+    step = 'refused';
+    await page.getByTestId('finding-check').click();
+    await expect(page.locator('[data-state="not_registered"]')).toBeVisible();
+    step = 'answered';
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await page.getByTestId('finding-check').click();
+    await expect(page.getByTestId('finding-result')).toContainText(
+      'Finding saved. Fixora confirmed it.',
+    );
+    expect(new Set(posts.map((p) => p.key)).size).toBe(1);
+    expect(new Set(posts.map((p) => p.body)).size).toBe(1);
+  });
+
+  test('a save refused and the job gone from the list: nothing of the brief stays, the words do', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let gone = false;
+    await mock(page, {
+      noWorkOrders: () => gone,
+      record: async (route) => {
+        gone = true;
+        await answer(route, 403, error('SERVICE_ACTOR_NOT_PERMITTED'));
+      },
+    });
+    await openAndWrite(page);
+    await expect(page.getByTestId('ai-hypothesis')).toBeVisible();
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('findings-absent')).toBeVisible();
+    await expect(page.getByTestId('ai-hypothesis')).toHaveCount(0);
+    await expect(page.getByTestId('finding-unsaved-text')).toContainText(WORDS);
+  });
+
   test('a lost response is "may or may not"; the check resends the SAME key and body; then saved, and nothing stays on the device', async ({
     page,
     signInAs,
@@ -250,7 +427,7 @@ test.describe('Findings (mocked states)', () => {
       description: WORDS,
       supersedes_finding_id: null,
     });
-    const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+    const stored = await keptText(page, INTENTS_KEY);
     expect(stored?.includes(REQUEST) ?? false).toBe(false);
   });
 
@@ -283,6 +460,70 @@ test.describe('Findings (mocked states)', () => {
     await tab.close();
   });
 
+  test('another tab forgot this send, or sent something else in its place: the old screen sends and removes nothing', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const sent = findingPosts(page);
+    await mock(page, { record: (route) => route.abort('connectionreset') });
+    await openAndWrite(page);
+    await page.getByTestId('save-finding').click();
+    await expectOldScreenHarmless({
+      page,
+      storageKey: INTENTS_KEY,
+      sent,
+      shown: page.getByTestId('finding-sent-text'),
+      check: page.getByTestId('finding-check'),
+      forget: page.getByTestId('finding-forget'),
+    });
+  });
+
+  test('the send is forgotten in another tab while a retry waits: it does not go out again', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    await mock(page, {
+      record: async (route) => {
+        await anotherTab(page, INTENTS_KEY, 'forgot');
+        return answer(route, 503, error('SERVICE_UNAVAILABLE'));
+      },
+    });
+    await openAndWrite(page);
+    await page.getByTestId('save-finding').click();
+    await expectSaidElsewhere(page);
+    await page.waitForTimeout(2_500); // both retries would have gone out by now
+    expect(posts).toHaveLength(1);
+    await expect(page.getByTestId('finding-sent-text')).toHaveCount(0);
+    // the words are still in the form
+    await expect(page.getByTestId('finding-input')).toHaveValue(WORDS);
+  });
+
+  test('"Forget it" on a device that refuses the removal: the page says it is still kept', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page, { record: (route) => route.abort('connectionreset') });
+    await openAndWrite(page);
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('finding-sent-text')).toBeVisible();
+    await deviceRefusesWrites(page);
+    await page.getByTestId('finding-forget').click();
+    await expectSaidStillKept(page);
+    await expect(page.getByTestId('finding-sent-text')).toHaveText(WORDS);
+    await checkAccessibility();
+    // room is made and "Forget it" pressed again: nothing says any more that it is kept
+    await deviceAcceptsWrites(page);
+    await page.getByTestId('finding-forget').click();
+    await expect(page.getByTestId('finding-sent-text')).toHaveCount(0);
+    await expect(page.getByTestId('send-notice')).toHaveCount(0);
+    await expect(page.getByTestId('finding-input')).toHaveValue(WORDS);
+  });
+
   test('"Forget it on this device" removes the stored send and gives the text back to the form', async ({
     page,
     signInAs,
@@ -298,7 +539,7 @@ test.describe('Findings (mocked states)', () => {
     await expect(page.getByTestId('finding-form')).toBeVisible();
     await expect(page.getByTestId('finding-input')).toHaveValue(WORDS);
     const sent = posts.length;
-    const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+    const stored = await keptText(page, INTENTS_KEY);
     expect(stored?.includes(REQUEST) ?? false).toBe(false);
     expect(posts.length).toBe(sent);
   });
@@ -361,7 +602,7 @@ test.describe('Findings (mocked states)', () => {
         await expect(result).not.toContainText(/suspend|ended|assign|status/i);
       }
       await checkAccessibility();
-      const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+      const stored = await keptText(page, INTENTS_KEY);
       expect(stored?.includes(REQUEST) ?? false).toBe(false);
     });
   }
@@ -534,6 +775,72 @@ test.describe('Findings (mocked states)', () => {
     expect(reads).toBe(2);
   });
 
+  test('phone: the second tap of a double tap on Save never follows a link that moved under the finger; the confirmation is read, then the link works', async ({
+    page,
+    signInAs,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signInAs('homeowner');
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const posts = findingPosts(page);
+    await mock(page, {
+      record: async (route) => {
+        await held;
+        await answer(route, 200, recorded);
+      },
+    });
+    await openAndWrite(page);
+    const save = page.getByTestId('save-finding');
+    await save.scrollIntoViewIfNeeded();
+    const box = await save.boundingBox();
+    if (box === null) throw new Error('the Save button has no box');
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    // the form is replaced at the first tap and the page moves up; whatever the layout, the link
+    // is put exactly where the finger is
+    await page.evaluate(
+      ([left, top]) => {
+        document.addEventListener(
+          'submit',
+          () => {
+            const link = document.querySelector<HTMLElement>('main a[href="/jobs"]');
+            link?.setAttribute(
+              'style',
+              `position:fixed;z-index:99;left:${String(left - 40)}px;top:${String(top - 22)}px;width:80px;height:44px`,
+            );
+          },
+          { once: true },
+        );
+      },
+      [x, y] as const,
+    );
+    await page.mouse.click(x, y);
+    await page.mouse.click(x, y);
+    await page.mouse.click(x, y); // and an impatient third
+    await expect(page.getByTestId('finding-result')).toContainText('Saving your finding');
+    expect(
+      await page.evaluate(
+        ([left, top]) =>
+          document.elementFromPoint(left, top)?.closest('a')?.getAttribute('href') ?? null,
+        [x, y] as const,
+      ),
+    ).toBe('/jobs');
+    // the message keeps the focus: pressing the link took nothing from it
+    await expect(page.getByTestId('finding-result')).toBeFocused();
+    release();
+    await expect(page.getByTestId('finding-result')).toContainText(
+      'Finding saved. Fixora confirmed it.',
+    );
+    await expect(page).toHaveURL(new RegExp(`/jobs/${REQUEST}/findings$`));
+    expect(posts).toHaveLength(1);
+    await page.waitForTimeout(600); // a later tap is a new one
+    await page.mouse.click(x, y);
+    await expect(page).toHaveURL(/\/jobs$/);
+  });
+
   test('while a save is in flight no re-read is offered; the answer, not a stale "may or may not", is shown', async ({
     page,
     signInAs,
@@ -569,7 +876,7 @@ test.describe('Findings (mocked states)', () => {
     await openAndWrite(page);
     await page.getByTestId('save-finding').click();
     await expect(page.getByTestId('finding-result')).toContainText('may or may not');
-    expect(await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY)).toContain(WORDS);
+    expect(await keptText(page, INTENTS_KEY)).toContain(WORDS);
     const sentByA = posts.length;
     // person B signs in on the same tab (the session is replaced without the Sign out button)
     const b = await mintPrincipal('homeowner');
@@ -589,9 +896,7 @@ test.describe('Findings (mocked states)', () => {
     await expect(page.locator('main')).not.toContainText(WORDS);
     expect(posts.length).toBe(sentByA);
     // and A's text is gone from the device, not only hidden
-    expect(
-      (await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY)) ?? '',
-    ).not.toContain(WORDS);
+    expect((await keptText(page, INTENTS_KEY)) ?? '').not.toContain(WORDS);
   });
 
   test('review M2: while the job is read again after an accept, no second accept can be pressed', async ({
@@ -660,10 +965,10 @@ test.describe('Findings (mocked states)', () => {
     await openAndWrite(page);
     await page.getByTestId('save-finding').click();
     await expect(page.getByTestId('finding-result')).toContainText('may or may not');
-    expect(await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY)).toContain(WORDS);
+    expect(await keptText(page, INTENTS_KEY)).toContain(WORDS);
     await page.getByRole('button', { name: 'Sign out' }).click();
     await expect(page).not.toHaveURL(/findings/);
-    expect(await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY)).toBeNull();
+    expect(await keptText(page, INTENTS_KEY)).toBeNull();
   });
 });
 
@@ -690,8 +995,7 @@ const membershipsOf =
   };
 const PERSON_A = '44444444-4444-4444-8444-444444444444';
 const PERSON_B = '45555555-4444-4444-8444-444444444444';
-const storedText = async (page: Page): Promise<string> =>
-  (await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY)) ?? '';
+const storedText = async (page: Page): Promise<string> => (await keptText(page, INTENTS_KEY)) ?? '';
 
 test.describe('G-OWNER-BIND-2: the person is read again right before a stored finding is sent', () => {
   test('another person at the FIRST save: nothing is sent, the screen reads again as them, nothing of the first person kept', async ({
@@ -856,7 +1160,7 @@ test.describe('G-OWNER-BIND-2: the person is read again right before a stored fi
     await expect(page.getByTestId('finding-result')).toHaveCount(0);
     await expect(page.getByTestId('accept-sent')).toHaveCount(0);
     // and B's stored accept is gone from the device after A's read
-    expect(JSON.parse(await storedText(page))).toEqual({ version: 1, intents: [] });
+    expect(await storedText(page)).toBe('');
   });
 });
 

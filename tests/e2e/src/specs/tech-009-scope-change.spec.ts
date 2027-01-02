@@ -18,6 +18,7 @@ import {
   test,
 } from '../harness/index.js';
 import type { TestPrincipal } from '../harness/index.js';
+import { keptText } from '../harness/other-tab.js';
 
 /**
  * FIX-TECH-009 against the REAL E2E composition (plan section 5, AC-1 to AC-3): no `page.route` and
@@ -321,9 +322,7 @@ test.describe.serial('FIX-TECH-009 Request a scope change on the real server', (
     expect((await serverHistory(job)).changes).toHaveLength(1);
     // FIX-TECH-021 D-9: the proposed version shows its price; nothing stays on the device
     await expect(page.getByTestId('change-proposed-price-total')).toContainText('$145.50');
-    expect(await page.evaluate((key) => localStorage.getItem(key), CHANGE_INTENTS)).toBe(
-      JSON.stringify({ version: 1, intents: [] }),
-    );
+    expect(await keptText(page, CHANGE_INTENTS)).toBeNull();
     await checkAccessibility();
 
     // AC-3: the creating homeowner approves through the real route; the screen shows the server's answer

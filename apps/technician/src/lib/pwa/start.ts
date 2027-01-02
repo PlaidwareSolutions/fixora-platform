@@ -15,29 +15,46 @@ import type { UpdateController } from './update-controller';
 
 /** A return to the tab looks for a new build at most this often (an engineering value, not a founder one). */
 export const CHECK_INTERVAL_MS = 15 * 60 * 1000;
+/** While something waits, the queue is looked at again this often (an engineering value). */
+export const LOOK_AGAIN_MS = 15 * 1000;
 
 /**
  * D6 `pending` (review M1): a waiting build is held while the device keeps a queued change, while a
  * replay is in flight (its answer may hand words back), and while this tab holds words the device
  * no longer keeps (a conflict or refusal not yet back on its screen; with FIX-TECH-017 also the
- * Sync Center's log of them). Recomputed whenever the queue or the gate says something changed.
+ * Sync Center's log of them). Recomputed whenever the queue or the gate says something changed, and
+ * again and again while something holds it: a device that could not be read tells nobody when it can be.
  */
 export function connectPendingHold(
   updates: Pick<UpdateController, 'setPending' | 'setWordsHeld'>,
-  queue: Pick<OfflineQueue, 'hasAny' | 'subscribe'>,
+  queue: Pick<OfflineQueue, 'hasAny' | 'hasReadable' | 'readsNow' | 'subscribe'>,
   gate: Pick<ReplayGate, 'inFlight' | 'subscribe'> & {
     readonly replayer: Pick<ReplayGate['replayer'], 'holdsWords'>;
   },
+  later: (look: () => void) => () => void = (look) => {
+    const timer = setTimeout(look, LOOK_AGAIN_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  },
 ): () => void {
+  let stopLooking: (() => void) | undefined;
   const sync = (): void => {
+    stopLooking?.();
     const words = gate.replayer.holdsWords();
     updates.setWordsHeld(words);
-    updates.setPending(queue.hasAny() || gate.inFlight() || words);
+    const waits = queue.hasAny();
+    stopLooking = waits ? later(sync) : undefined;
+    const other = gate.inFlight() || words;
+    // nothing is known to wait: the page then says only that it cannot be read
+    const unread = waits && !other && !queue.readsNow() && !queue.hasReadable();
+    updates.setPending(waits || other, unread);
   };
   sync();
   const stopQueue = queue.subscribe(sync);
   const stopGate = gate.subscribe(sync);
   return () => {
+    stopLooking?.();
     stopQueue();
     stopGate();
   };
@@ -45,7 +62,7 @@ export function connectPendingHold(
 
 export function startPwa(
   pwa: { readonly updates: UpdateController; readonly gate: ReplayGate },
-  queue: Pick<OfflineQueue, 'hasAny' | 'subscribe'>,
+  queue: Pick<OfflineQueue, 'hasAny' | 'hasReadable' | 'readsNow' | 'subscribe'>,
   builtRuntime: boolean,
 ): () => void {
   if (typeof window === 'undefined') return () => undefined;

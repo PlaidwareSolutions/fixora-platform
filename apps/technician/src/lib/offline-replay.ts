@@ -3,7 +3,9 @@ import type { BoundSession, SessionController } from '@fixora/auth-client';
 
 import type { FindingIntent } from './finding-intents';
 import { type FindingSettled, sendFinding, settleFinding } from './findings';
+import { type Standing, mayGoByItself, maySend } from './kept-sends';
 import type { OfflineOperation, OfflineQueue } from './offline-queue';
+import { type AccountRefusal, accountRefusalOf } from './refusal';
 import type { ClientReporter } from './reporting';
 import { isExpiredAnswer } from './use-load';
 
@@ -35,9 +37,9 @@ export function classifyReplay(settled: FindingSettled): ReplayClass {
     case 'correction_stale':
     case 'not_now':
       return 'CONFLICT';
-    // review MINOR-2: `failed` is reached only by `provider_unavailable`, `not_registered` and
-    // `account_restricted`, answers about the sign-in, not about this finding: the server wrote
-    // nothing and refused nothing of it, so it stays queued and claims no refusal
+    // review MINOR-2: `failed` is reached only by `not_registered` and `account_restricted`, answers
+    // about the account, not about this finding: the server wrote nothing and refused nothing of it,
+    // so it stays queued with its key (the job leaves the page: `onAccountRefused`)
     case 'unconfirmed':
     case 'not_delivered':
     case 'failed':
@@ -84,10 +86,19 @@ export interface LoggedAnswer {
 }
 
 export interface Replayer {
-  /** Sends the owner's queued operations now (single flight: a second call joins the running one). */
-  replay(): Promise<readonly ReplayResult[]>;
+  /**
+   * Sends the owner's queued operations now (one round at a time: a call for what the running round
+   * already sends joins it). `only`: the ones a person's tap shows. Whatever was kept in their place
+   * since is not theirs to send: it goes at the next trigger, or when it is itself shown and tapped.
+   */
+  replay(only?: readonly string[]): Promise<readonly ReplayResult[]>;
   /** Called with each answered operation. */
   onResult(listener: (result: ReplayResult) => void): () => void;
+  /**
+   * Called when a request of a round (the owner read or a send) hears that the account is refused.
+   * It is the person's, not one job's: a screen that shows a job takes it off the page.
+   */
+  onAccountRefused(listener: (refusal: AccountRefusal) => void): () => void;
   /**
    * The latest answer for a job of this owner that no screen has shown yet, removed as it is taken
    * (a replay can finish before the job's screen is open). Held in this tab's memory only.
@@ -105,6 +116,8 @@ export interface Replayer {
   answers(): readonly LoggedAnswer[];
   /** FIX-TECH-017: the last try of a still-queued operation that got no definite answer, if any. */
   lastTry(operationId: string): FindingSettled | undefined;
+  /** Whether a try of it went out whose outcome no result has told: Fixora may have it. */
+  wentOut(operationId: string): boolean;
   /** FIX-TECH-017: the person removes an answer from the list (its words go with it). */
   dismiss(operationId: string): void;
   /**
@@ -145,8 +158,9 @@ export interface ReplayerOptions {
   /** Passed to the command runner (tests shorten its waits). */
   readonly command?: RunCommandOptions;
   /**
-   * FIX-TECH-015 review m3: checked before every send of a round; false stops the round (the rest
-   * stay queued). The app passes "this page's build was not replaced".
+   * FIX-TECH-015 review m3: checked right before every request of a round, the read of the person,
+   * every retry and the one after a renewed sign-in included; false stops the round (the rest stay
+   * queued). The app passes "this page's build was not replaced".
    */
   readonly mayContinue?: () => boolean;
 }
@@ -154,17 +168,31 @@ export interface ReplayerOptions {
 export function createReplayer(options: ReplayerOptions): Replayer {
   const { api, session, queue, reporter } = options;
   const listeners = new Set<(result: ReplayResult) => void>();
+  const refusals = new Set<(refusal: AccountRefusal) => void>();
   const changes = new Set<() => void>();
   const unseen = new Map<string, ReplayResult>();
   /** FIX-TECH-017: the log (definite answers) and the last try of a retryable one, memory only. */
   const log = new Map<string, { readonly entry: LoggedAnswer; readonly result: ReplayResult }>();
   const tries = new Map<string, FindingSettled>();
+  /** The operations a try of which went out and that no result has been given for since. */
+  const untold = new Set<string>();
   let seq = 0;
   let remembered: { readonly id: string; readonly epoch: number } | undefined;
-  let running: Promise<readonly ReplayResult[]> | undefined;
+  let running:
+    | {
+        readonly only: readonly string[] | undefined;
+        readonly round: Promise<readonly ReplayResult[]>;
+      }
+    | undefined;
+  /** The operations the running round came to; a tap on any other is still to be sent. */
+  let reached = new Set<string>();
 
   const changed = (): void => {
     for (const listener of [...changes]) listener();
+  };
+  const accountRefused = (answer: Parameters<typeof accountRefusalOf>[0]): void => {
+    const refusal = accountRefusalOf(answer);
+    if (refusal !== undefined) for (const listener of [...refusals]) listener(refusal);
   };
   const epochNow = (): number => session.getState().epoch ?? 0;
   const remember = (id: string): void => {
@@ -208,12 +236,16 @@ export function createReplayer(options: ReplayerOptions): Replayer {
       () => caller.call('getOrganizationMemberships', { correlationId }),
       isExpiredAnswer,
     );
-    if (!answer.ok) return undefined;
+    if (!answer.ok) {
+      if (round.current()) accountRefused(answer);
+      return undefined;
+    }
     const id = answer.data.user_id;
     return typeof id === 'string' && id !== '' ? id : undefined;
   }
 
-  async function run(): Promise<readonly ReplayResult[]> {
+  async function run(only?: readonly string[]): Promise<readonly ReplayResult[]> {
+    reached = new Set<string>();
     const start = session.getState();
     // final-tip review MINOR-1: no round (not even the owner read) for entries this build cannot send
     if (start.status !== 'signed_in' || !queue.hasReadable()) return [];
@@ -228,9 +260,10 @@ export function createReplayer(options: ReplayerOptions): Replayer {
      */
     const same = (): boolean => round.current() && session.getState().status === 'signed_in';
     // every request of the round goes through this check first, the runner's retries included
+    const mayContinue = (): boolean => options.mayContinue?.() !== false;
     const guarded: Caller = {
       call: ((operation: string, input: { readonly correlationId?: string }) =>
-        same()
+        same() && mayContinue()
           ? (api.call as (o: string, i: unknown) => Promise<unknown>)(operation, input)
           : Promise.resolve({
               ok: false,
@@ -241,28 +274,63 @@ export function createReplayer(options: ReplayerOptions): Replayer {
     if (ownerId === undefined || !same()) return [];
     remember(ownerId);
     const results: ReplayResult[] = [];
-    for (const listed of queue.list(ownerId)) {
-      // read again: another tab may have sent or forgotten it meanwhile
-      const operation = queue.get(listed.subject_id, ownerId);
-      if (operation?.operation_id !== listed.operation_id) continue;
+    for (const operation of queue.list(ownerId)) {
+      const id = operation.operation_id;
+      // the tap was for what it showed, whatever was kept since then
+      if (only !== undefined && !only.includes(id)) continue;
+      // FIX-TECH-015 review m3: a page whose build was replaced mid-round sends nothing more
+      if (!same() || !mayContinue()) break;
+      // asked again: another tab may have sent or forgotten it meanwhile, and a device that cannot be
+      // read does not say that it is still wanted (it stays kept for the next round)
+      // a tap of the person settles a finding that the device never confirmed. One they asked to forget
+      // stays out of every round: the tap itself took an earlier wish back, so this one came after it
+      if (only !== undefined) queue.confirm(ownerId, id);
+      const allowed = only === undefined ? mayGoByItself : maySend;
+      if (!allowed(queue.standing(ownerId, id))) continue;
+      // from here on a tap on it is answered by this round; one that is left out has a round of its own
+      reached.add(id);
       // only an allowlisted type is ever read back from the queue (offline-queue.ts); the allowlist
       // holds one type today (`service.record_finding`), so there is one sender; a new type adds its own
-      if (!same()) break;
-      // FIX-TECH-015 review m3: a page whose build was replaced mid-round sends nothing more
-      if (options.mayContinue?.() === false) break;
-      const outcome = await sendFinding(
-        guarded,
-        round,
-        findingIntentOf(operation),
-        options.command,
-      );
+      // asked before every attempt, retries and the one after a renewal included: another tab may have
+      // sent or forgotten it since, and it never goes out then
+      const sent: { stopped: Standing | 'stale' | undefined } = { stopped: undefined };
+      const kept: Caller = {
+        call: ((name: string, input: { readonly correlationId?: string }) => {
+          const stands = mayContinue() ? queue.standing(ownerId, id) : 'stale';
+          if (stands !== 'stale' && allowed(stands)) {
+            if (same()) untold.add(id);
+            return (guarded.call as (o: string, i: unknown) => Promise<unknown>)(name, input);
+          }
+          sent.stopped = stands;
+          return Promise.resolve({
+            ok: false,
+            failure: { kind: 'aborted', correlationId: input.correlationId ?? '' },
+          });
+        }) as Caller['call'],
+      };
+      const outcome = await sendFinding(kept, round, findingIntentOf(operation), options.command);
       // the session changed during the send: nothing of the answer is applied or kept
       if (!same()) break;
-      const settled = settleFinding(outcome);
+      // not this tab's to tell: whoever sent or forgot it was told. One that cannot be asked about now
+      // is still kept, with what was heard of it
+      const unsureAfterTry =
+        sent.stopped !== undefined &&
+        sent.stopped !== 'gone' &&
+        sent.stopped !== 'missing' &&
+        untold.has(id);
+      if (sent.stopped !== undefined && !unsureAfterTry) {
+        if (sent.stopped === 'stale') break;
+        if (sent.stopped === 'gone' && tries.delete(id)) changed();
+        continue;
+      }
+      // a try of it had gone out before the device could not be read: that one has no answer
+      const settled: FindingSettled = unsureAfterTry
+        ? { kind: 'unconfirmed' }
+        : settleFinding(outcome);
       const replay = classifyReplay(settled);
       const route = '/jobs/[requestId]/findings';
       if (replay === 'COMMITTED') {
-        queue.remove(operation.operation_id);
+        queue.remove(operation.operation_id, ownerId);
         // FIX-TECH-019 D-10: the correlation id the replayed request sent (the envelope's own)
         reporter?.report({
           kind: 'funnel',
@@ -272,7 +340,7 @@ export function createReplayer(options: ReplayerOptions): Replayer {
         });
       } else if (replay === 'CONFLICT' || replay === 'REJECTED') {
         // review MAJOR-1: nothing refused or conflicted stays on the device
-        queue.remove(operation.operation_id);
+        queue.remove(operation.operation_id, ownerId);
         reporter?.report({
           kind: 'funnel',
           name: replay === 'CONFLICT' ? 'offline_operation_conflict' : 'offline_operation_rejected',
@@ -288,6 +356,7 @@ export function createReplayer(options: ReplayerOptions): Replayer {
         settled,
       });
       results.push(result);
+      untold.delete(id);
       unseen.set(operation.subject_id.toLowerCase(), result);
       // FIX-TECH-017 S-6: the Sync Center's log (memory only) and the last retryable try
       const entry = logged(result);
@@ -298,25 +367,41 @@ export function createReplayer(options: ReplayerOptions): Replayer {
       }
       changed();
       for (const listener of [...listeners]) listener(result);
+      accountRefused(outcome);
       // no definite answer: the connection is not usable yet; the rest wait for the next trigger, in order
       if (replay === 'RETRYABLE_FAILURE') break;
     }
     return results;
   }
 
+  function replay(only?: readonly string[]): Promise<readonly ReplayResult[]> {
+    if (running !== undefined) {
+      const { round, only: its } = running;
+      const covered = (): boolean =>
+        only === undefined ? its === undefined : only.every((id) => reached.has(id));
+      // a round for everything, asked for while only some are sent, or a tap on one that the running
+      // round does not come to, has its own round afterwards
+      return round.then((results) => (covered() ? results : replay(only)));
+    }
+    const round = run(only).finally(() => {
+      running = undefined;
+    });
+    running = { only, round };
+    return round;
+  }
+
   return Object.freeze({
-    replay() {
-      if (running !== undefined) return running;
-      const current = run().finally(() => {
-        running = undefined;
-      });
-      running = current;
-      return current;
-    },
+    replay,
     onResult(listener: (result: ReplayResult) => void) {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
+      };
+    },
+    onAccountRefused(listener: (refusal: AccountRefusal) => void) {
+      refusals.add(listener);
+      return () => {
+        refusals.delete(listener);
       };
     },
     take(subjectId: string, ownerId: string) {
@@ -330,6 +415,7 @@ export function createReplayer(options: ReplayerOptions): Replayer {
       unseen.clear();
       log.clear();
       tries.clear();
+      untold.clear();
       remembered = undefined;
       changed();
     },
@@ -338,6 +424,9 @@ export function createReplayer(options: ReplayerOptions): Replayer {
     },
     lastTry(operationId: string) {
       return tries.get(operationId);
+    },
+    wentOut(operationId: string) {
+      return untold.has(operationId);
     },
     dismiss(operationId: string) {
       const held = log.get(operationId);

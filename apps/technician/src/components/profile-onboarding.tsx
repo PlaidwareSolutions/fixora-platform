@@ -20,7 +20,11 @@ import {
   settleStep,
   subjectOf,
 } from '../lib/profile-onboarding';
+import { keptSend } from '../lib/kept-sends';
+import { stillStored } from '../lib/shown-send';
+import { type AccountRefusal, isAccountRefusal } from '../lib/refusal';
 import { StateView } from './state-view';
+import type { SendNoticeKind } from './send-notice';
 
 /**
  * The technician's own start and submit (FIX-VS-003 section 7.5). Shown on the home screen where the
@@ -98,7 +102,7 @@ function NoticeView({
   switch (notice.kind) {
     case 'unconfirmed':
       return (
-        <section className="state" data-state="profile_unconfirmed">
+        <section className="state" data-state="profile_unconfirmed" data-icon="alert">
           <h3>We could not confirm this with Fixora</h3>
           <p>
             It is not final: Fixora may or may not have received it. Try again; it cannot be done
@@ -115,7 +119,7 @@ function NoticeView({
       return <StateView state="offline" onRetry={onAgain} alwaysRetry />;
     case 'forbidden':
       return (
-        <section className="state" data-state="profile_forbidden">
+        <section className="state" data-state="profile_forbidden" data-icon="lock">
           <h3>This is not available to you</h3>
           <p>The server did not allow this. Nothing was changed.</p>
         </section>
@@ -165,6 +169,7 @@ export function FlowBody({
         <section
           className="state"
           data-state="profile_submitted"
+          data-icon="check"
           aria-labelledby="profile-submitted-heading"
           data-card={base.technician.id}
           tabIndex={-1}
@@ -184,6 +189,7 @@ export function FlowBody({
         <section
           className="state"
           data-state="profile_claimable"
+          data-icon="flag"
           aria-labelledby={`profile-start-${base.slot.id}`}
         >
           <h2 id={`profile-start-${base.slot.id}`}>Start your technician profile</h2>
@@ -281,6 +287,8 @@ export function ProfileOnboarding({
   onSend,
   onBusy,
   onOwnerChanged,
+  onSentElsewhere,
+  onAccountRefused,
   cardFor,
 }: {
   readonly initial: Exclude<Base, { kind: 'submitted' }>;
@@ -294,6 +302,10 @@ export function ProfileOnboarding({
   readonly onBusy?: (busy: boolean) => void;
   /** Review MINOR-1: the server now names someone else; the context is read again, nothing is sent. */
   readonly onOwnerChanged?: () => void;
+  /** Another tab answered or forgot this step: the screen says so, over the state it reads again. */
+  readonly onSentElsewhere?: (why: SendNoticeKind) => void;
+  /** The account is refused, by the step or the check before it: no company is shown any more. */
+  readonly onAccountRefused?: (refusal: AccountRefusal) => void;
   readonly cardFor: (technician: TechnicianResponse) => ReactNode;
 }) {
   const { api, reporter } = useServices();
@@ -303,6 +315,8 @@ export function ProfileOnboarding({
   const [flow, setFlow] = useState<Flow>({ base: initial, sending: false });
   const live = useRef(true);
   const sendingRef = useRef(false);
+  /** The key of this screen's send while it has no final answer: its buttons mean that very send. */
+  const unanswered = useRef<string | undefined>(undefined);
   const focusRef = useRef<HTMLElement>(null);
   useEffect(() => {
     live.current = true;
@@ -314,6 +328,13 @@ export function ProfileOnboarding({
     if (live.current) setFlow(next);
   }, []);
 
+  const { notice } = flow;
+  useEffect(() => {
+    if (notice?.kind === 'failed' && isAccountRefusal(notice.state)) {
+      onAccountRefused?.({ state: notice.state, reference: notice.reference });
+    }
+  }, [notice, onAccountRefused]);
+
   const run = useCallback(
     async (base: Base) => {
       const action = actionOf(base);
@@ -324,8 +345,33 @@ export function ProfileOnboarding({
         show({ base, sending: false, notice: { kind: 'offline' } });
         return;
       }
+      const sentElsewhere = (why: SendNoticeKind = 'elsewhere'): void => {
+        // one that cannot be checked now is still the one this page waits for
+        if (why === 'elsewhere' || why === 'missing') unanswered.current = undefined;
+        show({ base, sending: false });
+        onSentElsewhere?.(why);
+        onOwnerChanged?.();
+      };
+      // answered or forgotten in another tab since: nothing is sent in its place under a new key
+      if (
+        unanswered.current !== undefined &&
+        stillStored(store.peek(subjectOf(action, id), ownerId), unanswered.current) === undefined
+      ) {
+        sentElsewhere();
+        return;
+      }
       const intent = beginStep(store, ownerId, action, id, version);
-      if (intent === undefined) return;
+      if (intent === 'unreadable') {
+        show({ base, sending: false });
+        onSentElsewhere?.('unchecked');
+        return;
+      }
+      if (intent === undefined) {
+        // no owner known, or a newer screen has already sent a later step: the record is read again
+        onOwnerChanged?.();
+        return;
+      }
+      unanswered.current = intent.idempotencyKey;
       const setBusy = (busy: boolean): void => {
         sendingRef.current = busy;
         onBusy?.(busy);
@@ -339,6 +385,7 @@ export function ProfileOnboarding({
           intent.ownerId,
           createCorrelation().correlationId,
           stepRefusal(base, show, onOwnerChanged),
+          keptSend(() => store.standing(intent.ownerId, intent.idempotencyKey), sentElsewhere),
         );
         if (gate === undefined) return;
         onSend?.();
@@ -346,7 +393,10 @@ export function ProfileOnboarding({
         const settled = settleStep(await sendStep(api, gate.session, id, intent));
         // G-OWNER-BIND-1: a retry dropped after a renewal to someone else: nothing more is done here
         if (gate.stopped()) return;
-        if (resolvesStep(settled)) store.resolve(subjectOf(action, id), ownerId);
+        if (resolvesStep(settled)) {
+          store.resolve(subjectOf(action, id), ownerId, intent.idempotencyKey);
+          unanswered.current = undefined;
+        }
         const route = '/home';
         switch (settled.kind) {
           case 'done':
@@ -399,7 +449,19 @@ export function ProfileOnboarding({
         setBusy(false);
       }
     },
-    [api, bound, reporter, store, ownerId, show, onRefused, onSend, onBusy, onOwnerChanged],
+    [
+      api,
+      bound,
+      reporter,
+      store,
+      ownerId,
+      show,
+      onRefused,
+      onSend,
+      onBusy,
+      onOwnerChanged,
+      onSentElsewhere,
+    ],
   );
 
   const focusKey = `${flow.base.kind}:${flow.notice?.kind ?? ''}:${String(flow.sending)}`;

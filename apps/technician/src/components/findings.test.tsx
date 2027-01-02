@@ -24,6 +24,7 @@ const F2 = '22222222-2222-4222-8222-222222222222';
 const handlers = {
   edit: () => undefined,
   save: () => undefined,
+  saveAsNew: () => undefined,
   accept: () => undefined,
   check: () => undefined,
   forget: () => undefined,
@@ -54,7 +55,13 @@ const view = (over: Partial<FindingsView> = {}): FindingsView => ({
   ...over,
 });
 const EMPTY: Draft = { text: '', correcting: null };
-const render = (screen: Screen, draft: Draft = EMPTY, outcome?: Outcome, problem?: TextProblem) =>
+const render = (
+  screen: Screen,
+  draft: Draft = EMPTY,
+  outcome?: Outcome,
+  problem?: TextProblem,
+  triedBefore = false,
+) =>
   renderToStaticMarkup(
     <FindingsBody
       screen={screen}
@@ -62,6 +69,7 @@ const render = (screen: Screen, draft: Draft = EMPTY, outcome?: Outcome, problem
       outcome={outcome}
       handlers={handlers}
       problem={problem}
+      triedBefore={triedBefore}
     />,
   );
 /** The markup of one `data-testid` element (the first), to assert what a region holds. */
@@ -453,7 +461,25 @@ describe('FIX-TECH-016: a finding kept in the offline queue (D-8, D-9)', () => {
     expect(html).not.toMatch(/Finding saved|Fixora confirmed it/);
   });
 
-  it('a try with no answer says "may or may not"; not taken says it was not saved', () => {
+  it('one the device never confirmed is said to go by a tap only; one on the page alone says so', () => {
+    const shown = (stands: 'stored' | 'provisional' | 'memory' | 'suspended') =>
+      render({ phase: 'ready', view: view() }, EMPTY, { kind: 'queued', operation, stands });
+    const byTap = shown('provisional');
+    expect(byTap).toContain('data-testid="finding-queued-by-tap"');
+    expect(byTap).toContain('the app does not send it by itself');
+    expect(byTap).not.toContain('The app sends it when the connection is back');
+    expect(byTap).not.toContain('not sent yet');
+    expect(byTap).toContain('data-testid="finding-send-now"');
+    expect(byTap).toContain('data-testid="finding-forget"');
+    expect(shown('memory')).toContain('Kept on this page only, not sent yet');
+    expect(shown('memory')).toContain('lost if you close this page');
+    expect(shown('suspended')).toContain('You asked to forget this finding');
+    expect(shown('suspended')).toContain('may still send it');
+    expect(shown('suspended')).not.toContain('The app sends it when the connection is back');
+    expect(shown('stored')).not.toMatch(/finding-queued-(by-tap|page-only|forget-not-done)/);
+  });
+
+  it('a try with no answer says "may or may not"; not taken claims nothing of an earlier try', () => {
     const lost = render({ phase: 'ready', view: view() }, EMPTY, {
       kind: 'queued',
       operation,
@@ -466,7 +492,9 @@ describe('FIX-TECH-016: a finding kept in the offline queue (D-8, D-9)', () => {
       operation,
       lastTry: 'not_delivered',
     });
-    expect(refused).toContain('It was not saved.');
+    expect(refused).toContain(
+      'Fixora did not take the last try. An earlier try may have been saved.',
+    );
   });
 
   it('a queued finding answered with a conflict keeps the text and says it will not be sent again', () => {
@@ -549,5 +577,17 @@ describe('FIX-TECH-016: a finding kept in the offline queue (D-8, D-9)', () => {
     expect(announcementOf({ kind: 'queued', operation, initial: true })).toBe('');
     expect(takesFocus({ kind: 'queued', operation, initial: true })).toBe(false);
     expect(takesFocus({ kind: 'queued', operation })).toBe(true);
+  });
+});
+
+describe('FIX-TECH-017 section 10: words that were tried before', () => {
+  it('the form offers to record them as a new finding, only then', () => {
+    const ready: Screen = { phase: 'ready', view: view() };
+    const words: Draft = { text: 'A worn valve.', correcting: null };
+    expect(render(ready, words)).not.toContain('finding-save-as-new');
+    const asked = render(ready, words, undefined, undefined, true);
+    expect(asked).toContain('Record it as a new finding');
+    expect(asked).toContain('Fixora may already have recorded them');
+    expect(asked).toContain('A worn valve.');
   });
 });

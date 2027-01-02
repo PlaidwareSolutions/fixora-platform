@@ -22,8 +22,11 @@ export default function EntryPage() {
   }
   return (
     <>
-      <h1>Fixora for technicians</h1>
-      <p>Sign in to see your profile and your onboarding status.</p>
+      <div className="welcome-head">
+        <span className="logo" aria-hidden="true" />
+        <h1>Fixora for technicians</h1>
+        <p className="lead">Sign in to see your profile and your onboarding status.</p>
+      </div>
       <SessionNotice />
       {status === 'unavailable' ? (
         <StateView
@@ -36,10 +39,26 @@ export default function EntryPage() {
       {provider.methods.length === 0 ? (
         <StateView state="sign_in_unavailable" />
       ) : (
-        <p>
-          <Link href={ROUTES.signIn}>Sign in</Link>
-        </p>
+        <div className="stacked">
+          <Link className="button" href={ROUTES.signIn}>
+            Sign in
+          </Link>
+        </div>
       )}
+      <ul className="plain promises" aria-label="In this app">
+        <li data-icon="inbox">
+          <strong>Job offers</strong> See what is open and accept or decline it.
+        </li>
+        <li data-icon="calendar">
+          <strong>Your visits</strong> Set a visit time, follow it and copy it to your calendar.
+        </li>
+        <li data-icon="tools">
+          <strong>The work itself</strong> Findings, scope, photos, parts and tasks in one place.
+        </li>
+      </ul>
+      <p className="footnote">
+        New here? Your company invites you. Open the link in the email it sent you.
+      </p>
     </>
   );
 }

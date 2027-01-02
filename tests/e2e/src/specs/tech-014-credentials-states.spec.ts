@@ -177,7 +177,7 @@ test.describe('Credential alerts (mocked states)', () => {
       const alert = page.getByTestId('credential-alert');
       await expect(alert).toHaveCount(1);
       await expect(alert).toHaveAttribute('data-alert', 'expired');
-      await expect(alert).toContainText('Your licence FIXTURE_CODE has expired.');
+      await expect(alert).toContainText('Your licence Fixture code has expired.');
       await expect(page.getByTestId('eligibility-answer')).toHaveAttribute(
         'data-eligible',
         'false',
@@ -186,6 +186,49 @@ test.describe('Credential alerts (mocked states)', () => {
     }
     await expect(page.getByTestId('credential-state')).toHaveText('Expired');
     expect(seen.methods.every((m) => m === 'GET')).toBe(true);
+  });
+
+  for (const at of ['/home', '/credentials'] as const) {
+    test(`the account refused by the credential reading on ${at}: no company is shown; "Try again" reads all`, async ({
+      page,
+      signInAs,
+    }) => {
+      await signInAs('homeowner');
+      let refused = false;
+      await mock(page, (route) =>
+        refused
+          ? answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED'))
+          : answer(route, 200, snapshot()),
+      );
+      await page.goto(at);
+      await expect(page.getByTestId('credential-status')).toContainText('Can you take new work?');
+      await expect(page.locator('main')).toContainText('Acme Heating LLC');
+      refused = true;
+      await page.getByTestId('credential-refresh').click();
+      await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+      await expect(page.locator('main')).not.toContainText('Acme Heating LLC');
+      refused = false;
+      await page.getByRole('button', { name: 'Try again' }).click();
+      await expect(page.getByTestId('credential-status')).toContainText('Can you take new work?');
+      await expect(page.locator('main')).toContainText('Acme Heating LLC');
+    });
+  }
+
+  test('the account refused by the company reading: said so, not a company without a name', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page, (route) => answer(route, 200, snapshot()));
+    await page.route(`${API_ORIGIN}/api/v1/contractors/${CONTRACTOR}`, (route) =>
+      route.request().method() === 'OPTIONS'
+        ? route.fallback()
+        : answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED')),
+    );
+    await page.goto('/credentials');
+    await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+    await expect(page.getByTestId('credential-status')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
   });
 
   test('AC-2: an EXPIRING credential (the server window) shows no alert, no warning, and reads Verified', async ({

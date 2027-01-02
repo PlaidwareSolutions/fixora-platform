@@ -1,5 +1,9 @@
-import { type IdGenerator, createIntent, isUuid, randomId } from '@fixora/api-client';
+import { createIntent, isUuid, randomId } from '@fixora/api-client';
 import type { SessionController } from '@fixora/auth-client';
+
+import type { IntentStoreOptions } from './job-intents';
+import { type Standing, type StorageLike, clearKeptSends, createKeptSends } from './kept-sends';
+import { thisPage } from './shown-send';
 
 /**
  * The in-flight intent of an offer response (FIX-TECH-003 D6; Client Experience Standard sections
@@ -34,12 +38,6 @@ export const INTENTS_STORAGE_KEY = 'fixora.technician.offer-intents.v1';
 /** FD-14 statement 8: after 30 days the server forgets an idempotency key, so a stored one is useless. */
 export const INTENT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
-interface StorageLike {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-  removeItem?(key: string): void;
-}
-
 /** The signed-in person as the server names them; `undefined` (or empty) when not known: fail closed. */
 export type OwnerId = string | undefined;
 
@@ -47,155 +45,149 @@ const known = (ownerId: OwnerId): ownerId is string =>
   typeof ownerId === 'string' && ownerId !== '';
 
 export interface IntentStore {
-  /** The owner's unresolved intent for an offer, if any; anyone else's is deleted, never returned. */
+  /**
+   * For a screen being loaded, right after the server named the person: the owner's unresolved intent
+   * for an offer, if any; anyone else's is deleted, never returned.
+   */
   get(offerId: string, ownerId: OwnerId): PendingIntent | undefined;
+  /**
+   * For a button or a send: the same, but nothing of anyone else is deleted. The screen may be an old
+   * one, and somebody else signed in in another tab by now.
+   */
+  peek(offerId: string, ownerId: OwnerId): PendingIntent | undefined;
   /**
    * The intent to send for this offer and action: the owner's stored one when it is the same action,
    * a new one (persisted at once) otherwise. `undefined` when a DIFFERENT action is still unresolved,
-   * or when no owner is known (nothing is stored or sent).
+   * when no owner is known, or when the device cannot say now whether one is (`canRead`): nothing is
+   * stored or sent.
    */
   begin(offerId: string, ownerId: OwnerId, action: OfferAction): PendingIntent | undefined;
-  /** Removes the owner's intent: the server answered definitively. */
-  resolve(offerId: string, ownerId: OwnerId): void;
+  /**
+   * Removes the owner's intent: the server answered definitively.
+   * With the key of the send that was answered or forgotten, only that send goes: a newer one for the
+   * same subject, and anyone else's, stay.
+   */
+  resolve(offerId: string, ownerId: OwnerId, sentKey?: string): void;
+  /**
+   * The person forgets the send. False when the device refused the removal, or cannot say whether it
+   * still holds it: it is still kept then, and still shown.
+   */
+  forget(offerId: string, ownerId: OwnerId, sentKey: string): boolean;
   /** FIX-TECH-017 S-4: the owner's stored offer responses, oldest first; nothing for an unknown owner. Nothing is written. */
   list(ownerId: OwnerId): readonly PendingIntent[];
   /** FIX-TECH-017 S-5: whether any well-formed entry with an owner is stored, whoever's. */
   hasAny(): boolean;
+  /**
+   * Whether this send may go out, and what the screen says when it may not (`Standing`). Asked right
+   * before every attempt.
+   */
+  standing(ownerId: OwnerId, sendKey: string): Standing;
+  /** The person's tap to send it again: an earlier wish to forget it is over (`KeptSends.takeBack`). */
+  takeBack(ownerId: OwnerId, key: string): void;
+  /** False while the device cannot say what it keeps: an empty answer then means nothing. */
+  canRead(): boolean;
+  /**
+   * Whether this device still holds the send with this key, whoever's; undefined when its storage
+   * cannot be read.
+   */
+  holds(sendKey: string): boolean | undefined;
 }
 
-/** Every well-formed, unexpired entry WITH an owner (any owner); the owner filter is the caller's. */
-function readAll(storage: StorageLike | undefined, nowMs: number): PendingIntent[] {
-  if (storage === undefined) return [];
-  let raw: string | null;
-  try {
-    raw = storage.getItem(INTENTS_STORAGE_KEY);
-  } catch {
-    return [];
+/** One well-formed entry WITH an owner (any owner), or undefined. */
+function intentOf(item: unknown): PendingIntent | undefined {
+  if (typeof item !== 'object' || item === null) return undefined;
+  const e = item as Record<string, unknown>;
+  if (
+    typeof e.offerId !== 'string' ||
+    !known(e.ownerId as OwnerId) ||
+    (e.action !== 'accept' && e.action !== 'decline') ||
+    !isUuid(e.idempotencyKey) ||
+    !isUuid(e.correlationId) ||
+    typeof e.createdAt !== 'number'
+  ) {
+    return undefined;
   }
-  if (raw === null) return [];
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return [];
-  }
-  if (typeof parsed !== 'object' || parsed === null) return [];
-  const list = (parsed as { intents?: unknown }).intents;
-  if ((parsed as { version?: unknown }).version !== 1 || !Array.isArray(list)) return [];
-  const kept: PendingIntent[] = [];
-  for (const item of list as unknown[]) {
-    if (typeof item !== 'object' || item === null) continue;
-    const e = item as Record<string, unknown>;
-    if (
-      typeof e.offerId === 'string' &&
-      known(e.ownerId as OwnerId) &&
-      (e.action === 'accept' || e.action === 'decline') &&
-      isUuid(e.idempotencyKey) &&
-      isUuid(e.correlationId) &&
-      typeof e.createdAt === 'number' &&
-      nowMs - e.createdAt <= INTENT_MAX_AGE_MS &&
-      !kept.some((k) => k.offerId === e.offerId)
-    ) {
-      kept.push({
-        offerId: e.offerId,
-        ownerId: e.ownerId as string,
-        action: e.action,
-        idempotencyKey: e.idempotencyKey,
-        correlationId: e.correlationId,
-        createdAt: e.createdAt,
-      });
-    }
-  }
-  return kept;
-}
-
-function writeAll(storage: StorageLike | undefined, intents: readonly PendingIntent[]): void {
-  if (storage === undefined) return;
-  try {
-    storage.setItem(INTENTS_STORAGE_KEY, JSON.stringify({ version: 1, intents }));
-  } catch {
-    // storage full or blocked: the intent lives in memory only
-  }
+  return {
+    offerId: e.offerId,
+    ownerId: e.ownerId as string,
+    action: e.action,
+    idempotencyKey: e.idempotencyKey,
+    correlationId: e.correlationId,
+    createdAt: e.createdAt,
+  };
 }
 
 export function createIntentStore(
   storage: StorageLike | undefined,
-  options: { readonly now?: () => number; readonly generateId?: IdGenerator } = {},
+  options: IntentStoreOptions = {},
 ): IntentStore {
   const now = options.now ?? (() => Date.now());
   const generateId = options.generateId ?? randomId;
-  // the memory copy keeps the intent when storage refuses to hold it
-  const memory = new Map<string, PendingIntent>();
-  /** The owner's entries; anything else of the storage (another person, no owner, malformed) is deleted. */
-  const ownEntries = (ownerId: string): PendingIntent[] => {
-    const own = readAll(storage, now()).filter((i) => i.ownerId === ownerId);
-    if (storage !== undefined) {
-      let raw: string | null;
-      try {
-        raw = storage.getItem(INTENTS_STORAGE_KEY);
-      } catch {
-        raw = null;
-      }
-      // rewrite when anything else was there (another person's entry never stays readable here)
-      if (raw !== null && raw !== JSON.stringify({ version: 1, intents: own })) {
-        writeAll(storage, own);
-      }
-    }
-    for (const [key, held] of memory) if (held.ownerId !== ownerId) memory.delete(key);
-    return own;
-  };
+  const kept = createKeptSends<PendingIntent>(
+    {
+      storageKey: INTENTS_STORAGE_KEY,
+      list: 'intents',
+      parse: intentOf,
+      about: (intent) => ({
+        owner: intent.ownerId,
+        subject: intent.offerId,
+        key: intent.idempotencyKey,
+        at: intent.createdAt,
+      }),
+      maxAgeMs: INTENT_MAX_AGE_MS,
+    },
+    storage,
+    options,
+  );
   const find = (offerId: string, ownerId: OwnerId): PendingIntent | undefined => {
     if (!known(ownerId)) return undefined;
-    const stored = ownEntries(ownerId).find((i) => i.offerId === offerId);
-    if (stored !== undefined) return stored;
-    const kept = memory.get(offerId);
-    // the memory copy ages like a stored one (the server forgets the key at 30 days either way)
-    if (kept !== undefined && now() - kept.createdAt > INTENT_MAX_AGE_MS) {
-      memory.delete(offerId);
-      return undefined;
-    }
-    return kept?.ownerId === ownerId ? kept : undefined;
+    const held = kept.held(offerId, ownerId);
+    return held.kind === 'held' ? held.send : undefined;
   };
   return Object.freeze({
-    get: find,
+    get(offerId: string, ownerId: OwnerId) {
+      if (known(ownerId)) kept.claim(ownerId);
+      return find(offerId, ownerId);
+    },
+    peek: find,
     begin(offerId: string, ownerId: OwnerId, action: OfferAction) {
       if (!known(ownerId)) return undefined;
-      const existing = find(offerId, ownerId);
-      if (existing !== undefined) return existing.action === action ? existing : undefined;
-      const made = createIntent(generateId);
-      const intent: PendingIntent = Object.freeze({
-        offerId,
-        ownerId,
-        action,
-        idempotencyKey: made.idempotencyKey,
-        correlationId: made.correlationId,
-        createdAt: now(),
+      const begun = kept.begin(offerId, ownerId, () => {
+        const made = createIntent(generateId);
+        return Object.freeze({
+          offerId,
+          ownerId,
+          action,
+          idempotencyKey: made.idempotencyKey,
+          correlationId: made.correlationId,
+          createdAt: now(),
+        });
       });
-      memory.set(offerId, intent);
-      // read-merge-write against what the store holds NOW, so another tab's entry for a different offer survives
-      writeAll(storage, [...ownEntries(ownerId).filter((i) => i.offerId !== offerId), intent]);
-      return intent;
+      if (begun.kind === 'unreadable' || begun.send.action !== action) return undefined;
+      kept.takeBack(ownerId, begun.send.idempotencyKey);
+      return begun.send;
     },
-    resolve(offerId: string, ownerId: OwnerId) {
+    resolve(offerId: string, ownerId: OwnerId, sentKey?: string) {
       if (!known(ownerId)) return;
-      if (memory.get(offerId)?.ownerId === ownerId) memory.delete(offerId);
-      writeAll(
-        storage,
-        ownEntries(ownerId).filter((i) => i.offerId !== offerId),
-      );
+      const key = sentKey ?? find(offerId, ownerId)?.idempotencyKey;
+      // the answer counts also when another tab removed the send first
+      if (key !== undefined) kept.settle(ownerId, key);
+    },
+    forget(_offerId: string, ownerId: OwnerId, sentKey: string) {
+      return known(ownerId) && kept.forget(ownerId, sentKey);
     },
     list(ownerId: OwnerId) {
-      return Object.freeze(
-        known(ownerId)
-          ? readAll(storage, now())
-              .filter((i) => i.ownerId === ownerId)
-              .sort((a, b) => a.createdAt - b.createdAt)
-          : [],
-      );
+      return Object.freeze(known(ownerId) ? kept.list(ownerId) : []);
     },
-    hasAny() {
-      return readAll(storage, now()).length > 0;
+    hasAny: kept.hasAny,
+    standing(ownerId: OwnerId, sendKey: string) {
+      return known(ownerId) ? kept.standing(ownerId, sendKey) : 'gone';
     },
+    takeBack(ownerId: OwnerId, key: string) {
+      if (known(ownerId)) kept.takeBack(ownerId, key);
+    },
+    canRead: kept.canRead,
+    holds: kept.holds,
   });
 }
 
@@ -207,7 +199,7 @@ export function deviceIntentStore(): IntentStore {
   } catch {
     storage = undefined;
   }
-  return createIntentStore(storage);
+  return createIntentStore(storage, thisPage());
 }
 
 /**
@@ -215,13 +207,7 @@ export function deviceIntentStore(): IntentStore {
  * OD-W5-12 option A). It undoes nothing on the server.
  */
 export function clearOfferIntents(storage: StorageLike | undefined): void {
-  if (storage === undefined) return;
-  try {
-    if (storage.removeItem === undefined) storage.setItem(INTENTS_STORAGE_KEY, '');
-    else storage.removeItem(INTENTS_STORAGE_KEY);
-  } catch {
-    // storage blocked: nothing could have been written either
-  }
+  clearKeptSends(INTENTS_STORAGE_KEY, storage, thisPage().kept);
 }
 
 /**

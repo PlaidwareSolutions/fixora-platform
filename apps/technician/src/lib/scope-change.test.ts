@@ -392,7 +392,7 @@ describe('the request settle table (plan section 3)', () => {
     ['offline', 'X', {}, 'request_unconfirmed'],
     ['in_progress', 'IDEMPOTENCY_REQUEST_IN_PROGRESS', {}, 'request_unconfirmed'],
     ['unexpected', 'X', {}, 'request_unconfirmed'],
-    ['not_registered', 'API_ACTOR_NOT_REGISTERED', {}, 'request_refused'],
+    ['not_registered', 'API_ACTOR_NOT_REGISTERED', {}, 'request_failed'],
     ['account_restricted', 'IDENTITY_ACCOUNT_RESTRICTED', {}, 'request_failed'],
   ])('%s %s %j -> %s', (state, code, details, kind) => {
     expect(settleRequest(answerOf(state, code, details)).kind).toBe(kind);
@@ -452,7 +452,6 @@ describe('the request settle table (plan section 3)', () => {
       'request_pending',
       'request_conflict',
       'request_key_reused',
-      'request_refused',
     ] as const) {
       expect(resolvesChange({ kind }), kind).toBe(true);
       expect(isRequestRefusal({ kind }), kind).toBe(true);
@@ -475,7 +474,7 @@ describe('the path settle table (plan section 3)', () => {
     ['provider_unavailable', 'AUTH_PROVIDER_UNAVAILABLE', 'path_not_delivered'],
     ['unavailable', 'DATABASE_COMMIT_UNKNOWN', 'path_unconfirmed'],
     ['timeout', 'X', 'path_unconfirmed'],
-    ['not_registered', 'API_ACTOR_NOT_REGISTERED', 'path_refused'],
+    ['not_registered', 'API_ACTOR_NOT_REGISTERED', 'path_failed'],
     ['account_restricted', 'IDENTITY_ACCOUNT_RESTRICTED', 'path_failed'],
   ])('%s %s -> %s', (state, code, kind) => {
     expect(settlePath(answerOf(state, code)).kind).toBe(kind);

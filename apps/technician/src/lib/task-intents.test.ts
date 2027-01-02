@@ -10,6 +10,7 @@ import {
   clearTaskIntentsOnSignOut,
   createTaskIntentStore,
 } from './task-intents';
+import { testDevice } from './device.test-support';
 
 const REQUEST = '99999999-9999-4999-8999-999999999999';
 const OTHER_REQUEST = '88888888-8888-4888-8888-888888888888';
@@ -18,19 +19,7 @@ const V1 = '33333333-3333-4333-8333-333333333333';
 const A = '44444444-4444-4444-8444-444444444444';
 const B = '45555555-4444-4444-8444-444444444444';
 
-const deviceStorage = () => {
-  const values = new Map<string, string>();
-  return {
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, next: string) => {
-      values.set(key, next);
-    },
-    removeItem: (key: string) => {
-      values.delete(key);
-    },
-    raw: (key: string) => values.get(key) ?? null,
-  };
-};
+const deviceStorage = testDevice;
 const ids = () => {
   let n = 0;
   return () => `aaaaaaaa-aaaa-4aaa-8aaa-${String((n += 1)).padStart(12, '0')}`;
@@ -80,7 +69,7 @@ describe('the task intent store (D-6): one persisted key and exact body per job,
       BODY,
     );
     expect(createTaskIntentStore(storage).get(REQUEST, B)).toBeUndefined();
-    expect(storage.raw(TASK_INTENTS_STORAGE_KEY)).not.toContain('Cleared');
+    expect(storage.text()).not.toContain('Cleared');
   });
 
   it('resolve removes only the send whose key was answered; the 30-day bound drops an old one', () => {

@@ -18,9 +18,15 @@ export default function SignInPage() {
   }, [status, router, destinations]);
   return (
     <>
-      <h1>Sign in</h1>
+      <div className="welcome-head">
+        <span className="logo" aria-hidden="true" />
+        <h1>Sign in</h1>
+        <p className="lead">Use the email address your company invited.</p>
+      </div>
       <SessionNotice />
-      <SignInMethods />
+      <div className="card">
+        <SignInMethods />
+      </div>
     </>
   );
 }

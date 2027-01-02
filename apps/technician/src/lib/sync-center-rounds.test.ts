@@ -57,6 +57,8 @@ describe('roundOfSendNow (narrow review 4)', () => {
         asked.push(ownerId);
         return ownerId === 'B' ? 3 : 0;
       },
+      canRead: () => true,
+      wentOut: () => false,
     });
     expect(asked).toEqual(['A']);
     expect(outcome).toBe('done');
@@ -67,8 +69,50 @@ describe('roundOfSendNow (narrow review 4)', () => {
       ownerNow: () => undefined,
       run: () => Promise.resolve([]),
       waitingFor: () => 9,
+      canRead: () => true,
+      wentOut: () => false,
     });
     expect(outcome).toBe('nothing_left');
+  });
+
+  it('a device that cannot be read: nothing was sent, and it is not said that nothing waits', async () => {
+    const outcome = await roundOfSendNow({
+      ownerNow: () => 'A',
+      run: () => Promise.resolve([]),
+      waitingFor: () => 0,
+      canRead: () => false,
+      wentOut: () => false,
+    });
+    expect(outcome).toBe('unchecked');
+    expect(resultText(outcome)).toContain('cannot read what it keeps right now');
+    expect(toldText(outcome)).toBe(resultText(outcome));
+  });
+});
+
+describe('a round of Send now whose answer never came', () => {
+  const round = (wentOut: boolean, waiting: number, readable = true) =>
+    roundOfSendNow({
+      ownerNow: () => 'A',
+      run: () => Promise.resolve([]),
+      waitingFor: () => waiting,
+      canRead: () => readable,
+      wentOut: () => wentOut,
+    });
+
+  it('a try went out and the round was stopped: not confirmed, whatever still waits', async () => {
+    for (const waiting of [0, 1]) {
+      expect(await round(true, waiting)).toBe('unconfirmed');
+      expect(await round(true, waiting, false)).toBe('unconfirmed');
+    }
+    expect(resultText('unconfirmed')).toContain('may or may not have received it');
+    expect(resultText('unconfirmed')).not.toMatch(/nothing was sent/i);
+    expect(toldText('unconfirmed')).toBe(resultText('unconfirmed'));
+  });
+
+  it('no try went out: what the page said before stays', async () => {
+    expect(await round(false, 0)).toBe('nothing_left');
+    expect(await round(false, 1)).toBe('not_sent');
+    expect(await round(false, 1, false)).toBe('unchecked');
   });
 });
 

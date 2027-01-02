@@ -131,14 +131,7 @@ describe('the form (D-4, D-10): ARIA, problems and the server bound', () => {
 
 describe('truthful copy (rule 4) and completability (rule 7)', () => {
   it('a proven refusal says nothing was saved; an unknown outcome says may or may not, keeps the key, offers Check and Forget', () => {
-    for (const kind of [
-      'forbidden',
-      'not_now',
-      'changed',
-      'invalid',
-      'key_reused',
-      'refused',
-    ] as const) {
+    for (const kind of ['forbidden', 'not_now', 'changed', 'invalid', 'key_reused'] as const) {
       expect(SETTLED_BODIES[kind], kind).toMatch(/^Nothing was saved/);
     }
     for (const kind of ['unconfirmed', 'failed'] as const) {

@@ -2421,6 +2421,10 @@
           "text": "export const EMPTY_DRAFT: Draft = '';"
         },
         {
+          "file": "apps/technician/src/components/visit-time.tsx",
+          "text": "const NO_STARTS: readonly number[] = [];"
+        },
+        {
           "file": "apps/technician/src/lib/pwa/replay-gate.ts",
           "text": "const NOTHING: readonly ReplayResult[] = Object.freeze([]);"
         },

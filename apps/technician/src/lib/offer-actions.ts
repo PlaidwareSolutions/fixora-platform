@@ -12,7 +12,8 @@ import type {
 
 import { type SendSession, runBound } from './owner';
 import { type OfferView, toView } from './offers';
-import type { PendingIntent } from './pending-intents';
+import type { OfferAction, PendingIntent } from './pending-intents';
+import { saysOnlyAccount } from './refusal';
 
 /**
  * Accepting and declining an offer (FIX-TECH-003). Everything here is the server's answer, mapped:
@@ -143,7 +144,11 @@ export type Settled =
       readonly reference: string;
       readonly cause: 'not_eligible' | 'unconfirmed';
     }
-  | { readonly kind: 'forbidden' }
+  /**
+   * `read`: the offer itself is not shown to the person, which says nothing of an earlier response;
+   * `unconfirmed`: such a response is kept on this device, its outcome open.
+   */
+  | { readonly kind: 'forbidden'; readonly read?: true; readonly unconfirmed?: OfferAction }
   /** A conflict on an offer that is still open: nothing changed, the person may try again. */
   | { readonly kind: 'conflict' }
   /** No answer could be had (outage, timeout, offline, expired session): NOT final, the key is kept. */
@@ -164,6 +169,7 @@ const NO_ANSWER: ReadonlySet<string> = new Set([
   'unavailable',
   'in_progress',
   'rate_limited',
+  'provider_unavailable',
   'session_expired',
   // an outcome this app cannot read (malformed 2xx, ambiguous 5xx) is UNKNOWN: the key stays
   'unexpected',
@@ -233,7 +239,7 @@ function settleFailure(outcome: Extract<CommandOutcome<unknown>, { ok: false }>)
 
 /** Whether the intent is finished: "no answer" and an unreadable answer keep the key for another try. */
 export function resolvesIntent(settled: Settled): boolean {
-  return settled.kind !== 'unconfirmed';
+  return settled.kind !== 'unconfirmed' && !saysOnlyAccount(settled);
 }
 
 /**

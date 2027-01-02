@@ -10,6 +10,7 @@
 export const ROUTE_TEMPLATES = Object.freeze([
   '/',
   '/availability',
+  '/calendar',
   '/credentials',
   '/earnings',
   '/home',

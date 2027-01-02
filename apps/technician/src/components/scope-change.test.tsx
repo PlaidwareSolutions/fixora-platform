@@ -329,7 +329,7 @@ describe('the scope-change screen (FIX-TECH-009)', () => {
   });
 
   it('refusals say nothing was saved; unknown outcomes say "may or may not" and keep the key', () => {
-    for (const kind of ['request_forbidden', 'request_pending', 'request_refused'] as const) {
+    for (const kind of ['request_forbidden', 'request_pending'] as const) {
       const html = render(ready(view()), { outcome: { kind: 'settled', settled: { kind } } });
       expect(html, kind).toContain('Nothing was saved');
     }

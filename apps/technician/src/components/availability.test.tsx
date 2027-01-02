@@ -5,6 +5,9 @@ import { type AvailabilityView, rowOf } from '../lib/availability';
 import { type Editor, EditorBody, announcementOf, takesFocus } from './availability';
 import { TypedTimeNote } from './typed-time-note';
 
+/** The key of the unresolved send a screen shows. */
+const SHOWN_KEY = 'aaaaaaaa-0000-4000-8000-00000000000a';
+
 const view: AvailabilityView = {
   technicianId: 't1',
   version: 2,
@@ -27,7 +30,7 @@ describe('the availability editor (FIX-TECH-004, OD-W4-11)', () => {
   it('shows what the server holds and an editor, both in the zone of the device, which is named', () => {
     const out = html({ phase: 'ready' });
     expect(out).toContain('What Fixora holds for you now');
-    expect(out).toContain('Sat, Jan 5, 9:00 AM CST');
+    expect(out.replace(/<[^>]+>/g, '')).toContain('Sat, Jan 5, 9:00 AM to 1:00 PM CST');
     expect(out).toContain('value="2030-01-05T09:00"');
     expect(out).toContain('>Window 1 starts</label>');
     expect(out).toContain('data-testid="device-zone">Central Time (America/Indiana/Knox)</span>');
@@ -69,7 +72,7 @@ describe('the availability editor (FIX-TECH-004, OD-W4-11)', () => {
     expect(sending).not.toContain('Fixora confirmed it');
   });
   it('a lost response is "not final" with a check; the form is hidden meanwhile', () => {
-    const out = html({ phase: 'unconfirmed' });
+    const out = html({ phase: 'unconfirmed', sendKey: SHOWN_KEY });
     expect(out).toContain('It is not final');
     expect(out).toContain('Check with Fixora');
     expect(out).not.toContain('data-testid="save"');
@@ -102,8 +105,8 @@ describe('the availability editor (FIX-TECH-004, OD-W4-11)', () => {
     expect(takesFocus({ phase: 'ready', notice: { kind: 'saved' } })).toBe(true);
     expect(takesFocus({ phase: 'sending' })).toBe(true);
     // in-session transition takes focus; the same state shown from a stored intent on first load does not
-    expect(takesFocus({ phase: 'unconfirmed' })).toBe(true);
-    expect(takesFocus({ phase: 'unconfirmed', initial: true })).toBe(false);
+    expect(takesFocus({ phase: 'unconfirmed', sendKey: SHOWN_KEY })).toBe(true);
+    expect(takesFocus({ phase: 'unconfirmed', sendKey: SHOWN_KEY, initial: true })).toBe(false);
     expect(html({ phase: 'loading' }, undefined)).toContain('data-testid="live-region"');
   });
 });

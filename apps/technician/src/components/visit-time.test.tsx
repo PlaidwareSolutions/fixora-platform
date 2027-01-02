@@ -1,11 +1,14 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { AppointmentView } from '../lib/appointments';
 import type { JobView } from '../lib/jobs';
 import type { Offer, ScheduleSettled } from '../lib/visit-time';
 import { deviceZone, zoneOf } from '../lib/zoned-time';
 import { type Visit, VisitBody, announcementOf, takesFocus } from './visit-time';
+
+/** The key of the unresolved send a screen shows. */
+const SHOWN_KEY = 'aaaaaaaa-0000-4000-8000-00000000000a';
 
 const REQUEST = '99999999-9999-4999-8999-999999999999';
 const APPT = '77777777-7777-4777-8777-777777777777';
@@ -70,6 +73,22 @@ describe('the visit-time form (lead ruling items 1 to 3)', () => {
     // the job card on its own page does not link to itself; the request id appears only in hrefs
     expect(out).not.toContain('/visit-time"');
     expect(out.replace(/href="[^"]*"/g, '')).not.toContain('99999999');
+  });
+
+  it('starts that pass while the page is open are not offered; when all have, it says so and reads again', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime('2030-01-05T15:00:00Z');
+      const later = html(form());
+      expect(later).toContain('data-testid="visit-form"');
+      vi.setSystemTime('2030-01-05T15:30:00Z');
+      const none = html(form());
+      expect(none).toContain('data-state="starts_passed"');
+      expect(none).toContain('Read the times again');
+      expect(none).not.toContain('data-testid="visit-form"');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('without a stated zone the times are in the zone of the device and say so', () => {
@@ -139,12 +158,19 @@ describe('the visit-time form (lead ruling items 1 to 3)', () => {
   it('sending, not confirmed and not taken show the window sent, in the zone; an orphaned send can be forgotten', () => {
     const sent = { startsAt: '2030-01-05T15:00:00.000Z', endsAt: '2030-01-05T17:00:00.000Z' };
     expect(html({ phase: 'sending', zone: CHICAGO, sent })).toContain('It is not confirmed yet');
-    const unknown = html({ phase: 'unconfirmed', job: job(), zone: CHICAGO, sent });
-    expect(unknown).toContain('Sat, Jan 5, 9:00 AM CST');
+    const unknown = html({
+      phase: 'unconfirmed',
+      sendKey: SHOWN_KEY,
+      job: job(),
+      zone: CHICAGO,
+      sent,
+    });
+    expect(unknown.replace(/<[^>]+>/g, '')).toContain('Sat, Jan 5, 9:00 AM to 11:00 AM CST');
     expect(unknown).toContain('may or may not have received it');
     expect(unknown).not.toContain('visit-forget');
     const notTaken = html({
       phase: 'unconfirmed',
+      sendKey: SHOWN_KEY,
       job: job(),
       zone: CHICAGO,
       sent,
@@ -152,7 +178,13 @@ describe('the visit-time form (lead ruling items 1 to 3)', () => {
     });
     expect(notTaken).toContain('so it was not set');
     expect(notTaken).not.toContain('may or may not');
-    const orphan = html({ phase: 'unconfirmed', job: undefined, zone: deviceZone(), sent });
+    const orphan = html({
+      phase: 'unconfirmed',
+      sendKey: SHOWN_KEY,
+      job: undefined,
+      zone: deviceZone(),
+      sent,
+    });
     expect(orphan).toContain('data-testid="visit-forget"');
     expect(orphan).toContain('does not undo anything');
   });
@@ -162,7 +194,7 @@ describe('the settled states: truthful copy and a way forward', () => {
   it('confirmed: the window in the zone and a link to the appointment page', () => {
     const out = settled({ kind: 'scheduled', appointment });
     expect(out).toContain('Visit time set. Fixora confirmed it.');
-    expect(out).toContain('Sat, Jan 5, 9:00 AM CST');
+    expect(out.replace(/<[^>]+>/g, '')).toContain('Sat, Jan 5, 9:00 AM to 11:00 AM CST');
     expect(out).toContain(`href="/schedule/${APPT}"`);
     expect(out).toContain('href="/jobs"');
   });
@@ -239,6 +271,7 @@ describe('announcements and focus', () => {
     expect(
       announcementOf({
         phase: 'unconfirmed',
+        sendKey: SHOWN_KEY,
         job: job(),
         zone: deviceZone(),
         sent,
@@ -249,9 +282,24 @@ describe('announcements and focus', () => {
       'That window overlaps another appointment',
     );
     expect(
-      takesFocus({ phase: 'unconfirmed', job: job(), zone: deviceZone(), sent, initial: true }),
+      takesFocus({
+        phase: 'unconfirmed',
+        sendKey: SHOWN_KEY,
+        job: job(),
+        zone: deviceZone(),
+        sent,
+        initial: true,
+      }),
     ).toBe(false);
-    expect(takesFocus({ phase: 'unconfirmed', job: job(), zone: deviceZone(), sent })).toBe(true);
+    expect(
+      takesFocus({
+        phase: 'unconfirmed',
+        sendKey: SHOWN_KEY,
+        job: job(),
+        zone: deviceZone(),
+        sent,
+      }),
+    ).toBe(true);
     expect(takesFocus(form())).toBe(false);
     expect(takesFocus(form({ notice: { kind: 'window_past' } }))).toBe(true);
   });

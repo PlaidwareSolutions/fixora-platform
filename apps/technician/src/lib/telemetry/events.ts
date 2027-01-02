@@ -69,6 +69,7 @@ export const TELEMETRY_EVENTS = Object.freeze({
   // FIX-TECH-004, 005, 020: jobs, schedule, appointment, availability, visit time
   jobs_viewed: funnel('my jobs loaded'),
   schedule_viewed: funnel('the schedule loaded'),
+  calendar_viewed: funnel('the week calendar loaded'),
   appointment_opened: funnel('one appointment loaded'),
   appointment_reschedule_confirmed: funnel('Fixora confirmed a reschedule'),
   appointment_cancel_confirmed: funnel('Fixora confirmed a cancellation'),
@@ -116,6 +117,7 @@ export const TELEMETRY_EVENTS = Object.freeze({
   sync_send_now: funnel('Send now was tapped in the Sync Center'),
   sync_review_reapply: funnel('a reapply was reviewed in the Sync Center'),
   sync_answer_removed: funnel('an answer was removed in the Sync Center'),
+  sync_unconfirmed_forgotten: funnel('a kept send was forgotten in the Sync Center'),
   // FIX-TECH-015: install and update
   pwa_update_available: funnel('a new build is ready', 'code'),
   pwa_update_applied: funnel('the person applied a new build', 'code'),

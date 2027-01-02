@@ -368,10 +368,9 @@ describe('the confirm settle table (plan section 3)', () => {
     ['offline', 'X', {}, 'confirm_unconfirmed'],
     ['in_progress', 'IDEMPOTENCY_REQUEST_IN_PROGRESS', {}, 'confirm_unconfirmed'],
     ['unexpected', 'X', {}, 'confirm_unconfirmed'],
-    // review m1: refused by the pipeline before any route ran (verified in apps/api pipeline.ts)
-    ['not_registered', 'API_ACTOR_NOT_REGISTERED', {}, 'confirm_refused'],
     ['provider_unavailable', 'AUTH_PROVIDER_UNAVAILABLE', {}, 'confirm_not_delivered'],
-    // an answer no scope route lists: not proved before a write, so unknown (the key kept)
+    // about the account, not this send: an earlier try of the same key may have been taken
+    ['not_registered', 'API_ACTOR_NOT_REGISTERED', {}, 'confirm_failed'],
     ['account_restricted', 'IDENTITY_ACCOUNT_RESTRICTED', {}, 'confirm_failed'],
   ])('%s %s %j -> %s', (state, code, details, kind) => {
     expect(settleConfirm(answerOf(state, code, details)).kind).toBe(kind);
@@ -429,7 +428,7 @@ describe('the confirm settle table (plan section 3)', () => {
     for (const kind of ['confirm_unconfirmed', 'confirm_not_delivered'] as const) {
       expect(resolvesScope({ kind }), kind).toBe(false);
     }
-    for (const kind of ['confirmed', 'confirm_conflict', 'confirm_refused'] as const) {
+    for (const kind of ['confirmed', 'confirm_conflict'] as const) {
       expect(resolvesScope({ kind }), kind).toBe(true);
     }
     // review m1: an answer the table does not know keeps the key (not proved to be before a write)
@@ -439,7 +438,6 @@ describe('the confirm settle table (plan section 3)', () => {
     expect(
       resolvesScope({ kind: 'start_failed', state: 'account_restricted', reference: 'r' }),
     ).toBe(false);
-    expect(resolvesScope({ kind: 'start_refused' })).toBe(true);
     expect(isConfirmRefusal({ kind: 'confirm_conflict' })).toBe(true);
     expect(isConfirmRefusal({ kind: 'confirmed' })).toBe(false);
     expect(isConfirmRefusal({ kind: 'confirm_unconfirmed' })).toBe(false);
@@ -457,7 +455,7 @@ describe('the start settle table', () => {
     ['unavailable', 'SERVICE_PORT_UNAVAILABLE', 'start_not_delivered'],
     ['unavailable', 'DATABASE_COMMIT_UNKNOWN', 'start_unconfirmed'],
     ['timeout', 'API_REQUEST_TIMEOUT', 'start_unconfirmed'],
-    ['not_registered', 'API_ACTOR_NOT_REGISTERED', 'start_refused'],
+    ['not_registered', 'API_ACTOR_NOT_REGISTERED', 'start_failed'],
     ['provider_unavailable', 'AUTH_PROVIDER_UNAVAILABLE', 'start_not_delivered'],
     ['account_restricted', 'IDENTITY_ACCOUNT_RESTRICTED', 'start_failed'],
   ])('%s %s -> %s', (state, code, kind) => {

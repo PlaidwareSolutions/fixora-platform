@@ -9,6 +9,14 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import {
+  anotherTab,
+  expectForgetTellsTheTruth,
+  expectOldScreenHarmless,
+  expectSaidElsewhere,
+  keptText,
+} from '../harness/other-tab.js';
+import { sentTo } from '../harness/sent-keys.js';
 
 /**
  * FIX-TECH-008: the states of the scope screen that the real server cannot be driven to on demand (a
@@ -216,7 +224,7 @@ const SENT_PRICE = {
   ],
   total: { amount_minor: 12550, currency: 'USD' },
 };
-const stored = (page: Page) => page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+const stored = (page: Page) => keptText(page, INTENTS_KEY);
 
 test('signed-out access to the scope redirects to sign-in and calls no API', async ({ page }) => {
   const calls: string[] = [];
@@ -290,6 +298,77 @@ test.describe('Scope (mocked states)', () => {
     });
     expect((await stored(page))?.includes(REQUEST) ?? false).toBe(false);
     expect(reads).toBeGreaterThan(1);
+  });
+
+  test('"Forget it" on a device that refuses the removal, then allows it: the page says it is still kept only while it is', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page, { confirm: (route) => route.abort('connectionreset') });
+    await openAndWrite(page);
+    await confirmTap(page);
+    await expectForgetTellsTheTruth({
+      page,
+      shown: page.getByTestId('scope-sent-text'),
+      forget: page.getByTestId('scope-forget'),
+    });
+  });
+
+  test('another tab forgot this send, or sent something else in its place: the old screen sends and removes nothing', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const sent = scopePosts(page);
+    await mock(page, { confirm: (route) => route.abort('connectionreset') });
+    await openAndWrite(page);
+    await confirmTap(page);
+    await expectOldScreenHarmless({
+      page,
+      storageKey: INTENTS_KEY,
+      sent,
+      shown: page.getByTestId('scope-sent-text'),
+      check: page.getByTestId('scope-check'),
+      forget: page.getByTestId('scope-forget'),
+    });
+  });
+
+  test('the account refused by the send itself: nothing of the job stays, also when the next reading fails', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const commands = sentTo(page, '/scope/confirm/v2');
+    let sent = false;
+    await mock(page, {
+      scope: (route) =>
+        sent
+          ? answer(route, 503, error('SERVICE_PORT_UNAVAILABLE'))
+          : answer(route, 200, scopeBody()),
+      confirm: (route) => {
+        sent = true;
+        return answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED'));
+      },
+    });
+    await openAndWrite(page);
+    await confirmTap(page);
+    await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+    await expect(page.getByTestId('scope-none')).toHaveCount(0);
+    await expect(page.getByTestId('scope-none')).toHaveCount(0);
+    await page.getByRole('alert').getByRole('button', { name: 'Try again' }).click();
+    await expect(
+      page.locator('[data-state="unavailable"], [data-state="provider_unavailable"]'),
+    ).toBeVisible();
+    await expect(page.getByTestId('scope-none')).toHaveCount(0);
+    sent = false;
+    await page.getByRole('alert').getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByTestId('scope-none')).toBeVisible();
+    // the refusal was of the account, not of the send: it is kept, and checking it is the same command
+    await page.getByTestId('scope-check').click();
+    await expect.poll(() => commands.length).toBe(2);
+    expect(commands[0]?.key).toBeTruthy();
+    expect(commands[1]).toEqual(commands[0]);
   });
 
   test('a stale version (mocked): what Fixora holds now beside the unsent words, kept in the form to re-apply by hand; nothing resent', async ({
@@ -622,6 +701,28 @@ test.describe('G-OWNER-BIND-2: the person is read again right before a stored sc
     await expect(page.getByTestId('scope-result')).toHaveCount(0);
     await expect(page.locator('main')).not.toContainText(WORDS);
     expect((await stored(page)) ?? '').not.toContain(WORDS);
+  });
+
+  test('the send answers 401 and another tab forgets it during the renewal: it does not go out again', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = scopePosts(page);
+    await mock(page, {
+      memberships: membershipsOf(() => PERSON_A),
+      confirm: async (route) => {
+        await anotherTab(page, INTENTS_KEY, 'forgot');
+        return answer(route, 401, error('AUTH_CREDENTIAL_EXPIRED'));
+      },
+    });
+    await openAndWrite(page);
+    await confirmTap(page);
+    await expectSaidElsewhere(page);
+    await page.waitForTimeout(1_500);
+    expect(posts).toHaveLength(1);
+    await expect(page.getByTestId('scope-input')).toHaveValue(WORDS);
+    await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
   });
 
   test('G-OWNER-BIND-2: the send answers 401 and the renewal lands on another person: the retry is NOT sent (one POST)', async ({

@@ -3,8 +3,9 @@ import { describe, expect, it } from 'vitest';
 
 import type { Settled } from '../lib/appointment-actions';
 import type { AppointmentView } from '../lib/appointments';
-import { createActionIntentStore } from '../lib/action-intents';
-import { zoneOf } from '../lib/zoned-time';
+import { ACTION_INTENTS_STORAGE_KEY, createActionIntentStore } from '../lib/action-intents';
+import type { NewTime } from '../lib/visit-time';
+import { deviceZone, zoneOf } from '../lib/zoned-time';
 import {
   AreaWindow,
   type Detail,
@@ -15,6 +16,10 @@ import {
   startTap,
   takesFocus,
 } from './appointment-detail';
+import { testDevice } from '../lib/device.test-support';
+
+/** The key of the unresolved send a screen shows. */
+const SHOWN_KEY = 'aaaaaaaa-0000-4000-8000-00000000000a';
 
 const appt = (over: Partial<AppointmentView> = {}): AppointmentView => ({
   id: 'a1',
@@ -48,8 +53,8 @@ describe('the appointment detail (FIX-TECH-004)', () => {
     expect(out).toContain(
       'Arrival window (<span data-testid="appointment-zone">Central Time (America/Indiana/Knox)</span>)',
     );
-    expect(out).toContain('Sat, Jan 5, 9:00 AM CST');
-    expect(out).toContain('Scheduled.');
+    expect(out.replace(/<[^>]+>/g, '')).toContain('Sat, Jan 5, 9:00 AM to 11:00 AM CST');
+    expect(out.replace(/<[^>]+>/g, '')).toContain('Scheduled.');
     expect(out).toContain('77406');
     expect(out).toContain('No address or contact is shown here.');
     expect(out).not.toMatch(/has not sent/);
@@ -62,7 +67,7 @@ describe('the appointment detail (FIX-TECH-004)', () => {
   it('FIX-TECH-020: with the zone the single read states, the window is shown in it and named', () => {
     const out = html(ready(appt({ timeZone: 'America/Chicago' })));
     expect(out).toContain('Central Time (America/Chicago)');
-    expect(out).toContain('Sat, Jan 5, 9:00 AM CST');
+    expect(out.replace(/<[^>]+>/g, '')).toContain('Sat, Jan 5, 9:00 AM to 11:00 AM CST');
     expect(out).not.toContain('did not state');
   });
   it('draws no brief link, and does not crash, when the request id is not a UUID', () => {
@@ -178,7 +183,12 @@ describe('the appointment detail (FIX-TECH-004)', () => {
     const sending = html({ phase: 'sending', appointment: appt(), action: 'cancel' });
     expect(sending).toContain('It is not confirmed yet');
     expect(sending).not.toContain('Fixora confirmed it');
-    const lost = html({ phase: 'unconfirmed', appointment: appt(), action: 'reschedule' });
+    const lost = html({
+      phase: 'unconfirmed',
+      sendKey: SHOWN_KEY,
+      appointment: appt(),
+      action: 'reschedule',
+    });
     expect(lost).toContain('It is not final');
     expect(lost).toContain('Check with Fixora');
   });
@@ -189,14 +199,22 @@ describe('the appointment detail (FIX-TECH-004)', () => {
     const invalid = settled({ kind: 'window_invalid' });
     expect(invalid).toContain('did not accept that window');
     expect(invalid).not.toMatch(/too soon|too far|short|lead/i);
+    // a known cause, in the words of the visit-time form; without one nothing is claimed
+    expect(settled({ kind: 'window_invalid', cause: 'window_past' })).toContain(
+      'had already passed when Fixora checked it. Nothing was changed.',
+    );
+    expect(settled({ kind: 'window_invalid', cause: 'window_outside_availability' })).toContain(
+      'inside your availability as Fixora holds it',
+    );
+    expect(invalid).toContain('It does not say why here. Nothing was changed.');
     const changed = settled({ kind: 'changed', appointment: appt({ state: 'CANCELLED' }) });
     expect(changed).toContain('Fixora did not accept that request');
     expect(changed).not.toContain('This appointment changed');
-    expect(changed).toContain('Cancelled.');
+    expect(changed.replace(/<[^>]+>/g, '')).toContain('Cancelled.');
     expect(changed).not.toMatch(/because (you|the homeowner)|homeowner cancelled/i);
     const done = settled({ kind: 'cancelled', appointment: appt({ state: 'CANCELLED' }) });
     expect(done).toContain('Cancelled. Fixora confirmed it.');
-    expect(done).toContain('Cancelled.');
+    expect(done).toContain('data-testid="appointment-state">Cancelled<');
   });
   it('announces states through a mounted live region and moves focus when controls are replaced', () => {
     expect(html({ phase: 'loading' })).toContain('data-testid="live-region"');
@@ -204,12 +222,38 @@ describe('the appointment detail (FIX-TECH-004)', () => {
       'not confirmed',
     );
     expect(announcementOf(ready())).toBe('');
+    const moving = (newTime?: NewTime) =>
+      announcementOf({
+        phase: 'ready',
+        appointment: appt(),
+        form: 'reschedule',
+        ...(newTime === undefined ? {} : { newTime }),
+      });
+    expect(moving({ kind: 'loading' })).toContain('Reading the times you can choose.');
+    expect(moving({ kind: 'choices', starts: [1], arrival: 120, zone: deviceZone() })).toContain(
+      'The times you can choose are on the page.',
+    );
+    expect(moving({ kind: 'none', reason: 'all_busy' })).toContain('no other time to choose');
+    expect(moving()).toContain('Type the new time, in the time zone of this device.');
     expect(takesFocus(ready())).toBe(false);
     expect(takesFocus({ phase: 'sending', appointment: appt(), action: 'cancel' })).toBe(true);
     // in-session unconfirmed takes focus; the same state shown from a stored intent on first load does not
-    expect(takesFocus({ phase: 'unconfirmed', appointment: appt(), action: 'cancel' })).toBe(true);
     expect(
-      takesFocus({ phase: 'unconfirmed', appointment: appt(), action: 'cancel', initial: true }),
+      takesFocus({
+        phase: 'unconfirmed',
+        sendKey: SHOWN_KEY,
+        appointment: appt(),
+        action: 'cancel',
+      }),
+    ).toBe(true);
+    expect(
+      takesFocus({
+        phase: 'unconfirmed',
+        sendKey: SHOWN_KEY,
+        appointment: appt(),
+        action: 'cancel',
+        initial: true,
+      }),
     ).toBe(false);
     expect(
       announcementOf({
@@ -327,6 +371,7 @@ describe('en route, arrival and the maps hand-off (FIX-TECH-005)', () => {
     // review MINOR-3c: the notice stays on the "not confirmed" state too
     const unconfirmed = html({
       phase: 'unconfirmed',
+      sendKey: SHOWN_KEY,
       appointment: appt(),
       action: 'cancel',
       initial: true,
@@ -354,7 +399,7 @@ describe('en route, arrival and the maps hand-off (FIX-TECH-005)', () => {
     const states: Detail[] = [
       ready(appt({ allowed: ['MARK_EN_ROUTE'] })),
       { phase: 'sending', appointment: appt(), action: 'en_route' },
-      { phase: 'unconfirmed', appointment: appt(), action: 'arrived' },
+      { phase: 'unconfirmed', sendKey: SHOWN_KEY, appointment: appt(), action: 'arrived' },
       { phase: 'settled', appointment: appt(), settled: { kind: 'not_allowed' } },
       {
         phase: 'settled',
@@ -380,21 +425,18 @@ describe('en route, arrival and the maps hand-off (FIX-TECH-005)', () => {
     expect(announcementOf({ phase: 'sending', appointment: appt(), action: 'arrived' })).toContain(
       'arrival mark',
     );
-    const lost = html({ phase: 'unconfirmed', appointment: appt(), action: 'en_route' });
+    const lost = html({
+      phase: 'unconfirmed',
+      sendKey: SHOWN_KEY,
+      appointment: appt(),
+      action: 'en_route',
+    });
     expect(lost).toContain('en-route mark');
   });
 });
 
-const memoryStorage = (initial: string | null = null) => {
-  let value = initial;
-  return {
-    getItem: () => value,
-    setItem: (_key: string, next: string) => {
-      value = next;
-    },
-    raw: () => value,
-  };
-};
+const memoryStorage = (initial: string | null = null) =>
+  testDevice(initial === null ? {} : { [ACTION_INTENTS_STORAGE_KEY]: initial });
 const wave4 = (subjectId: string, extra: readonly Record<string, unknown>[] = []) =>
   JSON.stringify({
     version: 1,
@@ -422,20 +464,13 @@ describe('FIX-TECH-016 Part 2: what the screen does on opening and on a tap (pur
     const store = createActionIntentStore(storage, { now: () => 2 });
     const detail = loadedDetail(appt(), store, A);
     expect(detail).toMatchObject({ phase: 'ready', dropped: { action: 'arrived', removed: true } });
-    expect(storage.raw()).not.toContain('11111111-1111-4111-8111-111111111111');
+    expect(storage.text()).not.toContain('11111111-1111-4111-8111-111111111111');
     expect(loadedDetail(appt(), store, A)).toEqual(ready());
   });
   it('a refused delete is named as not removed, and the tap is still never returned', () => {
-    const value = wave4('a1');
-    const store = createActionIntentStore(
-      {
-        getItem: () => value,
-        setItem: () => {
-          throw new Error('quota');
-        },
-      },
-      { now: () => 2 },
-    );
+    const device = memoryStorage(wave4('a1'));
+    device.state.refusesWrites = true;
+    const store = createActionIntentStore(device, { now: () => 2 });
     expect(loadedDetail(appt(), store, A)).toMatchObject({
       phase: 'ready',
       dropped: { action: 'arrived', removed: false },
@@ -455,6 +490,7 @@ describe('FIX-TECH-016 Part 2: what the screen does on opening and on a tap (pur
     const store = createActionIntentStore(memoryStorage(wave4('a2', [cancel])), { now: () => 2 });
     expect(loadedDetail(appt({ id: 'a2' }), store, A)).toEqual({
       phase: 'unconfirmed',
+      sendKey: '33333333-3333-4333-8333-333333333333',
       appointment: appt({ id: 'a2' }),
       action: 'cancel',
       initial: true,
@@ -508,6 +544,7 @@ describe('FIX-TECH-OWNER-BIND: the appointment opened by another person shows an
     const detail = loadedDetail(appt(), store, A);
     expect(detail).toEqual({
       phase: 'unconfirmed',
+      sendKey: '33333333-3333-4333-8333-333333333333',
       appointment: appt(),
       action: 'en_route',
       initial: true,
@@ -521,7 +558,7 @@ describe('FIX-TECH-OWNER-BIND: the appointment opened by another person shows an
     const detail = loadedDetail(appt(), store, B);
     expect(detail).toEqual(ready());
     expect(html(detail)).not.toContain('Check with Fixora');
-    expect(storage.raw()).not.toContain(KEY);
+    expect(storage.text()).not.toContain(KEY);
     expect(startTap(store, 'a1', B, 'en_route', {}, true)).toBe('send');
     expect(store.get('a1', B)?.idempotencyKey).not.toBe(KEY);
   });
@@ -534,6 +571,27 @@ describe('FIX-TECH-OWNER-BIND: the appointment opened by another person shows an
     expect(loadedDetail(appt(), createActionIntentStore(legacy, { now: () => 2 }), A)).toEqual(
       ready(),
     );
-    expect(legacy.raw()).not.toContain(KEY);
+    expect(legacy.text()).not.toContain(KEY);
+  });
+});
+
+describe('a step done on a visit the server does not show any more', () => {
+  it.each([
+    ['rescheduled', 'Rescheduled.'],
+    ['cancelled', 'Cancelled.'],
+    ['en_route', 'Marked en route.'],
+    ['arrived', 'Marked arrived.'],
+  ] as const)('%s: confirmed, with nothing of the visit and no button', (done, title) => {
+    const detail: Detail = {
+      phase: 'settled',
+      appointment: undefined,
+      settled: { kind: 'done_not_shown', done },
+    };
+    const out = html(detail);
+    expect(out).toContain(`${title} Fixora confirmed it.`);
+    expect(out).toContain('Fixora is not showing you this visit any more');
+    expect(out).not.toMatch(/77406|<button|data-testid="appointment"/);
+    expect(announcementOf(detail)).toContain(`${title} Fixora confirmed it.`);
+    expect(takesFocus(detail)).toBe(true);
   });
 });

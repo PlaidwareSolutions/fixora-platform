@@ -10,6 +10,7 @@ import {
   deviceOfflineQueue,
   isQueueable,
 } from './offline-queue';
+import { testDevice } from './device.test-support';
 
 const REQUEST = '99999999-9999-4999-8999-999999999999';
 const OTHER_REQUEST = '88888888-8888-4888-8888-888888888888';
@@ -19,19 +20,8 @@ const B = '45555555-4444-4444-8444-444444444444';
 const DAY = 24 * 60 * 60 * 1000;
 
 /** One storage shared by "two tabs" (two queues over the same storage). */
-const memoryStorage = (initial?: string) => {
-  let value: string | null = initial ?? null;
-  return {
-    getItem: (key: string) => (key === OFFLINE_QUEUE_STORAGE_KEY ? value : null),
-    setItem: (key: string, next: string) => {
-      if (key === OFFLINE_QUEUE_STORAGE_KEY) value = next;
-    },
-    removeItem: () => {
-      value = null;
-    },
-    raw: () => value,
-  };
-};
+const memoryStorage = (initial?: string) =>
+  testDevice(initial === undefined ? {} : { [OFFLINE_QUEUE_STORAGE_KEY]: initial });
 const ids = () => {
   let n = 0;
   return () => `aaaaaaaa-aaaa-4aaa-8aaa-${String((n += 1)).padStart(12, '0')}`;
@@ -89,10 +79,7 @@ describe('the allowlist (FIX-TECH-016 D-1, D-2; OD-W5-12 option A)', () => {
     const made = queue.enqueue(input());
     if (made.kind !== 'queued') throw new Error('expected queued');
     const forged = { ...made.operation, operation_type: 'service.complete_work' };
-    storage.setItem(
-      OFFLINE_QUEUE_STORAGE_KEY,
-      JSON.stringify({ version: 1, operations: [forged] }),
-    );
+    storage.only(OFFLINE_QUEUE_STORAGE_KEY, JSON.stringify({ version: 1, operations: [forged] }));
     expect(queue.list(A)).toEqual([]);
     // FIX-TECH-015 lead ruling: it is never returned or sent, but it still counts as pending work on
     // the device, so the update hold covers it (kind-agnostic `hasAny`, T-PH-8)
@@ -132,7 +119,10 @@ describe('the envelope (CES section 13; D-3)', () => {
       status: 'QUEUED',
     });
     // written at once, before anything could be sent
-    expect(JSON.parse(storage.raw() ?? '{}')).toEqual({ version: 1, operations: [made.operation] });
+    expect(JSON.parse(storage.raw(OFFLINE_QUEUE_STORAGE_KEY, 'operations') ?? '{}')).toEqual({
+      version: 1,
+      operations: [made.operation],
+    });
   });
 
   it('an entry whose expected version is not its payload version is unreadable', () => {
@@ -141,7 +131,7 @@ describe('the envelope (CES section 13; D-3)', () => {
     const made = queue.enqueue(input());
     if (made.kind !== 'queued') throw new Error('expected queued');
     const bent = { ...made.operation, expected_entity_version: 9 };
-    storage.setItem(OFFLINE_QUEUE_STORAGE_KEY, JSON.stringify({ version: 1, operations: [bent] }));
+    storage.only(OFFLINE_QUEUE_STORAGE_KEY, JSON.stringify({ version: 1, operations: [bent] }));
     expect(queue.get(REQUEST, A)).toBeUndefined();
   });
 
@@ -149,7 +139,7 @@ describe('the envelope (CES section 13; D-3)', () => {
     const storage = memoryStorage();
     const queue = createOfflineQueue(storage, { now: () => T0, generateId: ids() });
     queue.enqueue(input({ payload: { ...PAYLOAD, upload_url: 'https://x', brief: 'y' } }));
-    expect(storage.raw()).not.toMatch(/upload_url|https:|brief/);
+    expect(storage.text()).not.toMatch(/upload_url|https:|brief/);
   });
 });
 
@@ -188,10 +178,7 @@ describe('AC-4: survives a reload, bound to its owner, cleared at sign-out', () 
       { ...made.operation, entity_type: 'Appointment' },
       { ...made.operation, status: 'CONFLICT' },
     ]) {
-      storage.setItem(
-        OFFLINE_QUEUE_STORAGE_KEY,
-        JSON.stringify({ version: 1, operations: [bent] }),
-      );
+      storage.only(OFFLINE_QUEUE_STORAGE_KEY, JSON.stringify({ version: 1, operations: [bent] }));
       expect(queue.get(REQUEST, A), JSON.stringify(bent)).toBeUndefined();
     }
   });
@@ -260,7 +247,7 @@ describe('one unresolved operation per job (D-5) and its answers', () => {
     if (first.kind !== 'queued') throw new Error('expected queued');
     const second = tab2.enqueue(input({ payload: { ...PAYLOAD, description: 'Tab two words' } }));
     expect(second).toEqual({ kind: 'blocked', operation: first.operation });
-    expect(storage.raw()).not.toContain('Tab two words');
+    expect(storage.text()).not.toContain('Tab two words');
     expect(createOfflineQueue(storage).list(A)).toEqual([first.operation]);
   });
 
@@ -272,11 +259,60 @@ describe('one unresolved operation per job (D-5) and its answers', () => {
     });
     const made = queue.enqueue(input());
     if (made.kind !== 'queued') throw new Error('expected queued');
-    queue.remove('bbbbbbbb-aaaa-4aaa-8aaa-000000000001');
+    queue.remove('bbbbbbbb-aaaa-4aaa-8aaa-000000000001', A);
     expect(queue.hasAny()).toBe(true);
-    queue.remove(made.operation.operation_id);
+    queue.remove(made.operation.operation_id, A);
     expect(queue.hasAny()).toBe(false);
     expect(heard).toBe(2);
+  });
+
+  it('a device that refuses writes: what another tab sent or forgot does not come back from memory', () => {
+    const storage = memoryStorage();
+    const full = storage.tab();
+    const generateId = ids();
+    const one = createOfflineQueue(full, { now: () => T0, generateId });
+    const two = createOfflineQueue(storage, { now: () => T0, generateId });
+    const first = one.enqueue(input());
+    full.state.refusesWrites = true;
+    const second = one.enqueue(input({ subjectId: OTHER_REQUEST }));
+    if (first.kind !== 'queued' || second.kind !== 'queued') throw new Error('expected two');
+    expect(one.list(A)).toHaveLength(2);
+    two.remove(first.operation.operation_id, A);
+    // the one the device never kept stays: it is nowhere else
+    expect(one.list(A)).toEqual([second.operation]);
+    expect(one.hasAny()).toBe(true);
+  });
+
+  it('forget: true only once the device keeps it no more; a refused removal changes nothing', () => {
+    const storage = memoryStorage();
+    const guarded = storage.tab();
+    const device = guarded.state;
+    const generateId = ids();
+    const queue = createOfflineQueue(guarded, { now: () => T0, generateId });
+    const first = queue.enqueue(input());
+    if (first.kind !== 'queued') throw new Error('expected queued');
+    let heard = 0;
+    queue.subscribe(() => {
+      heard += 1;
+    });
+    device.refusesWrites = true;
+    expect(queue.forget(first.operation.operation_id, A)).toBe(false);
+    expect([heard, queue.list(A)]).toEqual([0, [first.operation]]);
+    // one this device never kept is only here, so it can always be forgotten
+    const second = queue.enqueue(input({ subjectId: OTHER_REQUEST }));
+    if (second.kind !== 'queued') throw new Error('expected queued');
+    expect(queue.forget(second.operation.operation_id, A)).toBe(true);
+    expect(queue.list(A)).toEqual([first.operation]);
+    // a storage that cannot be read may still hold it
+    device.refusesWrites = false;
+    device.unreadable = true;
+    expect(queue.forget(first.operation.operation_id, A)).toBe(false);
+    device.unreadable = false;
+    expect(queue.forget(first.operation.operation_id, A)).toBe(true);
+    expect(queue.list(A)).toEqual([]);
+    expect(createOfflineQueue(storage).list(A)).toEqual([]);
+    // already gone: nothing is kept
+    expect(queue.forget(first.operation.operation_id, A)).toBe(true);
   });
 
   it('with no storage the queue lives in memory and still keeps its rules', () => {

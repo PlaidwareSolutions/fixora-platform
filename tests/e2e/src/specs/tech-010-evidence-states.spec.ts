@@ -436,6 +436,70 @@ test.describe('Evidence (mocked states)', () => {
     await expect(page.getByTestId('evidence-form')).toBeVisible();
   });
 
+  test('the account refused by the request of a photo: nothing of the job stays, also when the next reading fails', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let sent = false;
+    await mock(page, {
+      read: (route) =>
+        sent
+          ? answer(route, 503, error('SERVICE_PORT_UNAVAILABLE'))
+          : answer(route, 200, evidenceBody()),
+      request: (route) => {
+        sent = true;
+        return answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED'));
+      },
+    });
+    await openAndPick(page);
+    await page.getByTestId('evidence-send').click();
+    await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+    await expect(page.getByText('No photos are attached to this job.')).toHaveCount(0);
+    await expect(page.getByTestId('evidence-send')).toHaveCount(0);
+    await page.getByRole('alert').getByRole('button', { name: 'Try again' }).click();
+    await expect(
+      page.locator('[data-state="unavailable"], [data-state="provider_unavailable"]'),
+    ).toBeVisible();
+    await expect(page.getByText('No photos are attached to this job.')).toHaveCount(0);
+    sent = false;
+    await page.getByRole('alert').getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByText('No photos are attached to this job.')).toBeVisible();
+    // the refusal was of the account, not of the photo: it is still here and can be sent again
+    await expect(page.getByTestId('evidence-retry')).toBeVisible();
+  });
+
+  test('the account refused by the attach of a photo: nothing of the job stays, also when the next reading fails', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let sent = false;
+    await mock(page, {
+      read: (route) =>
+        sent
+          ? answer(route, 503, error('SERVICE_PORT_UNAVAILABLE'))
+          : answer(route, 200, evidenceBody()),
+      attach: (route) => {
+        sent = true;
+        return answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED'));
+      },
+    });
+    await openAndPick(page);
+    await page.getByTestId('evidence-send').click();
+    await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+    await expect(page.getByText('No photos are attached to this job.')).toHaveCount(0);
+    await expect(page.getByTestId('evidence-send')).toHaveCount(0);
+    await page.getByRole('alert').getByRole('button', { name: 'Try again' }).click();
+    await expect(
+      page.locator('[data-state="unavailable"], [data-state="provider_unavailable"]'),
+    ).toBeVisible();
+    await expect(page.getByText('No photos are attached to this job.')).toHaveCount(0);
+    sent = false;
+    await page.getByRole('alert').getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByText('No photos are attached to this job.')).toBeVisible();
+  });
+
   test('final refusals: not now, forbidden and not set up say nothing was attached and offer no Try again', async ({
     page,
     signInAs,

@@ -4,7 +4,11 @@ import { type ClientState, classifyFailure, createCorrelation } from '@fixora/ap
 import { SKIPPED_TIME } from '@fixora/shared-types';
 import { type Ref, useCallback, useEffect, useRef, useState } from 'react';
 
-import { type ActionIntentStore, deviceActionIntentStore } from '../lib/action-intents';
+import {
+  type ActionIntent,
+  type ActionIntentStore,
+  deviceActionIntentStore,
+} from '../lib/action-intents';
 import { useMountBinding, useServices } from '../lib/app-context';
 import {
   type AvailabilityView,
@@ -25,12 +29,16 @@ import {
 } from '../lib/availability';
 import { type TechnicianProfile, loadTechnicianContext } from '../lib/context';
 import { type OwnerRefusal, ownerAllows } from '../lib/owner';
-import { whenHere } from '../lib/time';
+import { type AccountRefusal, accountRefusalOf, isAccountRefusal } from '../lib/refusal';
 import { isExpiredAnswer, useLoad } from '../lib/use-load';
+import { keptSend } from '../lib/kept-sends';
+import { stillStored } from '../lib/shown-send';
 import { type Zone, deviceZone } from '../lib/zoned-time';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { StateView } from './state-view';
+import { useSendNotice } from './send-notice';
+import { TimeRange } from './time-range';
 import { TypedTimeNote } from './typed-time-note';
 
 /** What the last save attempt came to; the screen never claims more than the code proves. */
@@ -50,7 +58,12 @@ export type Editor =
   | { readonly phase: 'ready'; readonly notice?: Notice }
   | { readonly phase: 'sending' }
   /** `initial`: shown from a stored intent on first load, so it does not take focus. */
-  | { readonly phase: 'unconfirmed'; readonly initial?: boolean };
+  | {
+      readonly phase: 'unconfirmed';
+      /** The key of the send this screen shows: Check means that one, never another stored since. */
+      readonly sendKey: string;
+      readonly initial?: boolean;
+    };
 
 export interface EditorHandlers {
   readonly edit: (index: number, field: 'start' | 'end', value: string) => void;
@@ -197,26 +210,45 @@ export function EditorBody(props: {
       <section aria-labelledby="held-heading" data-testid="held">
         <h3 id="held-heading">What Fixora holds for you now</h3>
         {view.windows.length === 0 ? (
-          <p data-testid="held-empty">Fixora holds no availability windows for you.</p>
+          <div className="empty">
+            <span className="icon-chip" data-icon="history" aria-hidden="true" />
+            <p data-testid="held-empty">Fixora holds no availability windows for you.</p>
+          </div>
         ) : (
-          <ul className="plain" data-testid="held-list">
+          <ul className="rows" data-testid="held-list">
             {view.windows.map((w) => (
               <li key={`${w.startsAt}|${w.endsAt}`} data-testid="held-window">
-                <time dateTime={w.startsAt}>{whenHere(w.startsAt)}</time> to{' '}
-                <time dateTime={w.endsAt}>{whenHere(w.endsAt)}</time>
+                <span className="icon-chip" data-icon="history" aria-hidden="true" />
+                <div className="row-text">
+                  <p className="row-title">
+                    <TimeRange startsAt={w.startsAt} endsAt={w.endsAt} zone={zone} />
+                  </p>
+                </div>
               </li>
             ))}
           </ul>
         )}
       </section>
       {editor.phase === 'sending' ? (
-        <section className="state" data-state="sending" tabIndex={-1} ref={focusRef}>
+        <section
+          className="state"
+          data-state="sending"
+          data-icon="sync"
+          tabIndex={-1}
+          ref={focusRef}
+        >
           <h3>Saving your availability</h3>
           <p>It is not confirmed yet. Wait for Fixora to answer.</p>
         </section>
       ) : null}
       {editor.phase === 'unconfirmed' ? (
-        <section className="state" data-state="unconfirmed" tabIndex={-1} ref={focusRef}>
+        <section
+          className="state"
+          data-state="unconfirmed"
+          data-icon="alert"
+          tabIndex={-1}
+          ref={focusRef}
+        >
           <h3>We could not confirm your availability</h3>
           <p>
             It is not final. Fixora may or may not have received it. Check with Fixora to find out;
@@ -242,7 +274,7 @@ export function EditorBody(props: {
           }}
         >
           <h3 id="edit-heading">Your windows</h3>
-          <p>
+          <p className="help">
             All times here are in <span data-testid="device-zone">{zone.label}</span>, the time zone
             of this device. Saving replaces the whole list.
           </p>
@@ -251,44 +283,49 @@ export function EditorBody(props: {
               ? `The time zone of this device has changed. The times below are now in ${zone.label}. Check the ones you typed.`
               : ''}
           </p>
-          <ul className="plain" data-testid="draft-list">
+          <ul className="plain windows" data-testid="draft-list">
             {draft.map((row, index) => (
               <li key={index} data-testid="draft-row">
-                <label htmlFor={`start-${String(index)}`}>Window {index + 1} starts</label>
-                <input
-                  id={`start-${String(index)}`}
-                  type="datetime-local"
-                  value={row.start}
-                  disabled={busy}
-                  onChange={(e) => {
-                    handlers.edit(index, 'start', e.target.value);
-                  }}
-                  aria-describedby={`start-note-${String(index)}`}
-                />
-                <TypedTimeNote
-                  id={`start-note-${String(index)}`}
-                  text={row.start}
-                  iso={instantOf(row.start, row.givenStart)}
-                />
-                <label htmlFor={`end-${String(index)}`}>Window {index + 1} ends</label>
-                <input
-                  id={`end-${String(index)}`}
-                  type="datetime-local"
-                  value={row.end}
-                  disabled={busy}
-                  onChange={(e) => {
-                    handlers.edit(index, 'end', e.target.value);
-                  }}
-                  aria-describedby={`end-note-${String(index)}`}
-                />
-                <TypedTimeNote
-                  id={`end-note-${String(index)}`}
-                  text={row.end}
-                  iso={instantOf(row.end, row.givenEnd)}
-                />
+                <div>
+                  <label htmlFor={`start-${String(index)}`}>Window {index + 1} starts</label>
+                  <input
+                    id={`start-${String(index)}`}
+                    type="datetime-local"
+                    value={row.start}
+                    disabled={busy}
+                    onChange={(e) => {
+                      handlers.edit(index, 'start', e.target.value);
+                    }}
+                    aria-describedby={`start-note-${String(index)}`}
+                  />
+                  <TypedTimeNote
+                    id={`start-note-${String(index)}`}
+                    text={row.start}
+                    iso={instantOf(row.start, row.givenStart)}
+                  />
+                </div>
+                <div>
+                  <label htmlFor={`end-${String(index)}`}>Window {index + 1} ends</label>
+                  <input
+                    id={`end-${String(index)}`}
+                    type="datetime-local"
+                    value={row.end}
+                    disabled={busy}
+                    onChange={(e) => {
+                      handlers.edit(index, 'end', e.target.value);
+                    }}
+                    aria-describedby={`end-note-${String(index)}`}
+                  />
+                  <TypedTimeNote
+                    id={`end-note-${String(index)}`}
+                    text={row.end}
+                    iso={instantOf(row.end, row.givenEnd)}
+                  />
+                </div>
                 <p>
                   <button
                     type="button"
+                    className="quiet"
                     disabled={busy}
                     onClick={() => {
                       handlers.remove(index);
@@ -303,6 +340,7 @@ export function EditorBody(props: {
           <p>
             <button
               type="button"
+              className="quiet"
               onClick={handlers.add}
               disabled={busy || draft.length >= MAX_WINDOWS}
               data-testid="add-window"
@@ -310,11 +348,16 @@ export function EditorBody(props: {
               Add a window
             </button>
           </p>
-          <p>
+          <p className="actions">
             <button type="submit" disabled={busy || !dirty} data-testid="save">
               Save availability
             </button>{' '}
-            <button type="button" onClick={handlers.discard} disabled={busy || !dirty}>
+            <button
+              type="button"
+              className="quiet"
+              onClick={handlers.discard}
+              disabled={busy || !dirty}
+            >
               Discard changes
             </button>
           </p>
@@ -363,17 +406,24 @@ export function unsentStage(
   return same ? undefined : 'entry_unsent';
 }
 
+/** The windows of a kept save, as the editor shows them. */
+const rowsOf = (payload: ActionIntent['payload']): readonly DraftRow[] =>
+  (bodyOf(payload)?.windows ?? []).map((w) => rowOf(w.starts_at, w.ends_at));
+
 /** One technician's editor: read, edit, send with a stored key, pending until the server confirms. */
 export function AvailabilityEditor({
   technicianId,
   ownerId,
   onOwnerChanged = () => undefined,
+  onRefused,
 }: {
   readonly technicianId: string;
   /** FIX-TECH-OWNER-BIND: the signed-in person as the server named them; the owner of the stored save. */
   readonly ownerId: string | undefined;
   /** Review MINOR-1: the server now names someone else; the context is read again, nothing is sent. */
   readonly onOwnerChanged?: () => void;
+  /** The account is refused, by a read or a save: no company's times are shown any more. */
+  readonly onRefused?: (refusal: AccountRefusal) => void;
 }) {
   const { api, session, reporter } = useServices();
   // G-CMD-RETRY-PERSON-1: the screen's ONE binding, taken at mount (plan section 0)
@@ -389,6 +439,20 @@ export function AvailabilityEditor({
   const sendingRef = useRef(false);
   const viewRef = useRef<AvailabilityView | undefined>(undefined);
   const focusRef = useRef<HTMLElement>(null);
+  const { node: sendNotice, say, clear: clearNotice } = useSendNotice();
+  /**
+   * The windows of a save forgotten in another tab: typed here, so they stay on the page after the
+   * re-read, with the zone they were written in.
+   */
+  const droppedRef = useRef<{ readonly rows: readonly DraftRow[]; readonly zone: string }>(
+    undefined,
+  );
+  /** The save the page shows as not confirmed: its instants, whatever zone the device moves to. */
+  const shownSave = useRef<ActionIntent>(undefined);
+  /** A save that is gone from the device: its windows are typed again from the instants that were sent. */
+  const dropSave = useCallback((intent: ActionIntent) => {
+    droppedRef.current = { rows: rowsOf(intent.payload), zone: deviceZone().id };
+  }, []);
   const route = '/availability';
   // FIX-TECH-019 Part 2: the screen's one holdsUnsent signal
   useHoldsUnsent(route, unsentStage(editor, view, draft));
@@ -442,64 +506,108 @@ export function AvailabilityEditor({
     if (live.current) setEditor(next);
   }, []);
 
-  /** Sends the stored intent; afterwards the server's own list is read and shown. */
-  const run = useCallback(async () => {
-    const intent = store.get(technicianId, ownerId);
-    if (intent?.action !== 'availability' || sendingRef.current) return;
-    sendingRef.current = true;
-    try {
-      // review MINOR-1: the person signed in is read again right before the stored key goes out
-      const gate = await ownerAllows(
-        api,
-        bound,
-        intent.ownerId,
-        createCorrelation().correlationId,
-        saveRefusal(show, onOwnerChanged),
-      );
-      if (gate === undefined) return;
-      show({ phase: 'sending' });
-      const settled: SaveSettled = settleSave(
-        await sendAvailability(api, gate.session, technicianId, intent),
-      );
-      // G-OWNER-BIND-1: a retry dropped after a renewal to someone else: nothing more is done here
-      if (gate.stopped()) return;
-      if (resolvesSave(settled)) store.resolve(technicianId, ownerId);
-      if (settled.kind === 'unconfirmed') {
-        show({ phase: 'unconfirmed' });
-        return;
-      }
-      if (settled.kind === 'saved' || settled.kind === 'conflict') {
-        // the answer to show is the server's own list, read again
-        const again = await loadAvailability(api, technicianId, createCorrelation().correlationId);
-        // G-CMD-RETRY-PERSON-1: the person may have changed during the re-read: nothing is applied
-        if (!live.current || !gate.current()) return;
-        if (again.ok) {
-          adopt(again.data);
-          if (settled.kind === 'saved') {
-            reporter.report({ kind: 'funnel', name: 'availability_saved', route });
-          }
-          show({ phase: 'ready', notice: { kind: settled.kind } });
-        } else {
-          show({
-            phase: 'error',
-            state: classifyFailure(again.failure),
-            reference: again.failure.correlationId,
-          });
-        }
-        return;
-      }
-      // a refusal keeps the person's draft so nothing typed is lost
-      show({
-        phase: 'ready',
-        notice:
-          settled.kind === 'failed'
-            ? { kind: 'failed', state: settled.state as ClientState, reference: settled.reference }
-            : { kind: settled.kind },
-      });
-    } finally {
-      sendingRef.current = false;
+  // the account is refused, whichever read or save heard it: the whole page says so, not this editor
+  useEffect(() => {
+    if (editor.phase === 'error' && isAccountRefusal(editor.state)) {
+      onRefused?.({ state: editor.state, reference: editor.reference });
     }
-  }, [api, bound, reporter, show, store, technicianId, ownerId, adopt, onOwnerChanged]);
+  }, [editor, onRefused]);
+
+  /** Sends the stored intent; afterwards the server's own list is read and shown. */
+  const run = useCallback(
+    async (intent: ActionIntent) => {
+      if (sendingRef.current) return;
+      sendingRef.current = true;
+      try {
+        // review MINOR-1: the person signed in is read again right before the stored key goes out
+        const gate = await ownerAllows(
+          api,
+          bound,
+          intent.ownerId,
+          createCorrelation().correlationId,
+          saveRefusal(show, onOwnerChanged),
+          keptSend(
+            () => store.standing(intent.ownerId, intent.idempotencyKey),
+            (why) => {
+              dropSave(intent);
+              say(why);
+              setAttempt((n) => n + 1);
+            },
+          ),
+        );
+        if (gate === undefined) return;
+        clearNotice();
+        show({ phase: 'sending' });
+        const outcome = await sendAvailability(api, gate.session, technicianId, intent);
+        const settled: SaveSettled = settleSave(outcome);
+        // G-OWNER-BIND-1: a retry dropped after a renewal to someone else: nothing more is done here
+        if (gate.stopped()) return;
+        if (resolvesSave(settled)) store.resolve(technicianId, ownerId, intent.idempotencyKey);
+        const refusal = accountRefusalOf(outcome);
+        if (refusal !== undefined) {
+          show({ phase: 'error', ...refusal });
+          return;
+        }
+        if (settled.kind === 'unconfirmed') {
+          shownSave.current = intent;
+          show({ phase: 'unconfirmed', sendKey: intent.idempotencyKey });
+          return;
+        }
+        if (settled.kind === 'saved' || settled.kind === 'conflict') {
+          // the answer to show is the server's own list, read again
+          const again = await loadAvailability(
+            api,
+            technicianId,
+            createCorrelation().correlationId,
+          );
+          // G-CMD-RETRY-PERSON-1: the person may have changed during the re-read: nothing is applied
+          if (!live.current || !gate.current()) return;
+          if (again.ok) {
+            adopt(again.data);
+            if (settled.kind === 'saved') {
+              reporter.report({ kind: 'funnel', name: 'availability_saved', route });
+            }
+            show({ phase: 'ready', notice: { kind: settled.kind } });
+          } else {
+            show({
+              phase: 'error',
+              state: classifyFailure(again.failure),
+              reference: again.failure.correlationId,
+            });
+          }
+          return;
+        }
+        // a refusal keeps the person's draft so nothing typed is lost
+        show({
+          phase: 'ready',
+          notice:
+            settled.kind === 'failed'
+              ? {
+                  kind: 'failed',
+                  state: settled.state as ClientState,
+                  reference: settled.reference,
+                }
+              : { kind: settled.kind },
+        });
+      } finally {
+        sendingRef.current = false;
+      }
+    },
+    [
+      api,
+      bound,
+      reporter,
+      show,
+      store,
+      technicianId,
+      ownerId,
+      adopt,
+      dropSave,
+      onOwnerChanged,
+      say,
+      clearNotice,
+    ],
+  );
 
   useEffect(() => {
     live.current = true;
@@ -520,11 +628,19 @@ export function AvailabilityEditor({
       // a stored unresolved save is shown as "not confirmed" and never resent by itself (D7)
       const stored = store.get(technicianId, ownerId);
       const body = stored?.action === 'availability' ? bodyOf(stored.payload) : undefined;
+      const dropped = droppedRef.current;
+      droppedRef.current = undefined;
       if (stored !== undefined && body !== undefined) {
-        write(body.windows.map((w) => rowOf(w.starts_at, w.ends_at)));
-        show({ phase: 'unconfirmed', initial: true });
+        shownSave.current = stored;
+        write(rowsOf(stored.payload));
+        show({ phase: 'unconfirmed', sendKey: stored.idempotencyKey, initial: true });
       } else {
-        if (stored !== undefined) store.resolve(technicianId, ownerId);
+        if (stored !== undefined) store.resolve(technicianId, ownerId, stored.idempotencyKey);
+        if (dropped !== undefined) {
+          write(inZoneNow(dropped.rows));
+          // the device changed its zone before the re-read: the form says so, as `followZone` does
+          setZoneMoved(dropped.zone !== zoneRef.current.id);
+        }
         show({ phase: 'ready' });
       }
     })();
@@ -577,16 +693,32 @@ export function AvailabilityEditor({
         return;
       }
       const begun = store.begin(technicianId, ownerId, 'availability', built.payload);
+      if (begun.kind === 'unreadable') {
+        say('unchecked');
+        return;
+      }
       if (begun.kind === 'blocked') {
         show({ phase: 'ready', notice: { kind: 'blocked' } });
         return;
       }
-      void run();
+      void run(begun.intent);
     },
     // "Check with Fixora": the same stored key and body, so the server returns the prior result
     check: () => {
-      if (store.get(technicianId, ownerId) !== undefined) void run();
-      else setAttempt((n) => n + 1);
+      const shownKey = editor.phase === 'unconfirmed' ? editor.sendKey : undefined;
+      const stored = stillStored(store.peek(technicianId, ownerId), shownKey);
+      if (stored?.action === 'availability') {
+        store.takeBack(stored.ownerId, stored.idempotencyKey);
+        void run(stored);
+      } else {
+        if (shownKey !== undefined) {
+          // what was typed is back in the editor after the re-read. Never the texts of the draft: they
+          // may have been typed in another zone, and nobody saw the form since
+          if (shownSave.current?.idempotencyKey === shownKey) dropSave(shownSave.current);
+          say('elsewhere');
+        }
+        setAttempt((n) => n + 1);
+      }
     },
     reload: () => {
       show({ phase: 'loading' });
@@ -595,15 +727,18 @@ export function AvailabilityEditor({
   };
 
   return (
-    <EditorBody
-      editor={editor}
-      view={view}
-      draft={draft}
-      zone={zone}
-      zoneMoved={zoneMoved}
-      handlers={handlers}
-      focusRef={focusRef}
-    />
+    <>
+      {sendNotice}
+      <EditorBody
+        editor={editor}
+        view={view}
+        draft={draft}
+        zone={zone}
+        zoneMoved={zoneMoved}
+        handlers={handlers}
+        focusRef={focusRef}
+      />
+    </>
   );
 }
 
@@ -614,6 +749,20 @@ export function AvailabilityScreen() {
     (correlationId) => loadTechnicianContext(api, correlationId),
     'availability-context',
   );
+  const [refused, setRefused] = useState<AccountRefusal>();
+  if (refused !== undefined) {
+    return (
+      <StateView
+        state={refused.state}
+        reference={refused.reference}
+        onRetry={() => {
+          setRefused(undefined);
+          retry();
+        }}
+        alwaysRetry
+      />
+    );
+  }
   if (result.phase === 'loading') return <StateView state="loading" />;
   if (result.phase === 'error') {
     return (
@@ -627,7 +776,12 @@ export function AvailabilityScreen() {
   }
   if (result.data.kind === 'none') {
     return (
-      <section className="state" data-state="no_technician_profile" aria-labelledby="no-profile">
+      <section
+        className="state"
+        data-state="no_technician_profile"
+        data-icon="account"
+        aria-labelledby="no-profile"
+      >
         <h2 id="no-profile">No technician profile</h2>
         <p>There is no technician profile for your account, so there is no availability to set.</p>
       </section>
@@ -652,6 +806,7 @@ export function AvailabilityScreen() {
             technicianId={profile.technician.id}
             ownerId={result.data.userId}
             onOwnerChanged={retry}
+            onRefused={setRefused}
           />
         </section>
       ))}

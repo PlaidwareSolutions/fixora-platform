@@ -8,6 +8,7 @@ import {
   clearFindingIntentsOnSignOut,
   createFindingIntentStore,
 } from './finding-intents';
+import { blockedDevice, testDevice } from './device.test-support';
 
 const REQUEST = '99999999-9999-4999-8999-999999999999';
 const OTHER_REQUEST = '88888888-8888-4888-8888-888888888888';
@@ -16,19 +17,8 @@ const A = '44444444-4444-4444-8444-444444444444';
 const B = '45555555-4444-4444-8444-444444444444';
 
 /** One storage shared by "two tabs" (two stores over the same storage). */
-const memoryStorage = (initial?: string) => {
-  let value: string | null = initial ?? null;
-  return {
-    getItem: () => value,
-    setItem: (_key: string, next: string) => {
-      value = next;
-    },
-    removeItem: () => {
-      value = null;
-    },
-    raw: () => value,
-  };
-};
+const memoryStorage = (initial?: string) =>
+  testDevice(initial === undefined ? {} : { [FINDING_INTENTS_STORAGE_KEY]: initial });
 const ids = () => {
   let n = 0;
   return () => `aaaaaaaa-aaaa-4aaa-8aaa-${String((n += 1)).padStart(12, '0')}`;
@@ -75,7 +65,7 @@ describe('the finding intent store (FIX-TECH-007 D-6)', () => {
     const asB = createFindingIntentStore(storage, { generateId: ids() });
     expect(asB.get(REQUEST, B)).toBeUndefined();
     // gone from the device, not only hidden
-    expect(storage.raw()).not.toContain('Corroded');
+    expect(storage.text()).not.toContain('Corroded');
     // B starts a send of their own: a new key, never A's
     const mine = asB.begin(REQUEST, B, WORK_ORDER, 'record', BODY);
     expect(mine.kind === 'intent' && mine.intent.ownerId).toBe(B);
@@ -94,18 +84,11 @@ describe('the finding intent store (FIX-TECH-007 D-6)', () => {
     };
     const storage = memoryStorage(JSON.stringify({ version: 1, intents: [legacy] }));
     expect(createFindingIntentStore(storage, { now: () => 2 }).get(REQUEST, A)).toBeUndefined();
-    expect(storage.raw()).not.toContain('Corroded');
+    expect(storage.text()).not.toContain('Corroded');
   });
 
   it('the in-memory fallback is the owner’s only', () => {
-    const throwing = {
-      getItem: () => {
-        throw new Error('blocked');
-      },
-      setItem: () => {
-        throw new Error('blocked');
-      },
-    };
+    const throwing = blockedDevice();
     const store = createFindingIntentStore(throwing, { generateId: ids() });
     expect(store.begin(REQUEST, A, WORK_ORDER, 'record', BODY).kind).toBe('intent');
     expect(store.get(REQUEST, A)).toBeDefined();
@@ -173,14 +156,7 @@ describe('the finding intent store (FIX-TECH-007 D-6)', () => {
   });
 
   it('review m1: the memory fallback never brings a resolved send back', () => {
-    const throwing = {
-      getItem: () => {
-        throw new Error('blocked');
-      },
-      setItem: () => {
-        throw new Error('blocked');
-      },
-    };
+    const throwing = blockedDevice();
     const store = createFindingIntentStore(throwing, { generateId: ids() });
     const begun = store.begin(REQUEST, A, WORK_ORDER, 'record', BODY);
     if (begun.kind !== 'intent') throw new Error('expected an intent');

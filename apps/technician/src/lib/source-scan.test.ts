@@ -59,10 +59,15 @@ const EARNINGS_FILES: readonly string[] = ['lib/earnings.ts', 'components/earnin
  * an instant the server or this device wrote. None is a typed text: that is read by `instantOfLocal`.
  */
 const DATES_OF: Readonly<Record<string, readonly string[]>> = {
+  'components/appointment-detail.tsx': ['new Date(at).toISOString()'],
   'components/findings.tsx': ['new Date().toISOString()'],
   'components/parts.tsx': ['new Date().toISOString()'],
   'components/sync-center.tsx': ['new Date(ms).toISOString()'],
   'components/tasks.tsx': ['new Date().toISOString()'],
+  'components/time-choices.tsx': [
+    'new Date(list[0] ?? 0).toISOString()',
+    'new Date(at).toISOString()',
+  ],
   // two instants, the second one made by the shared rule
   'components/typed-time-note.tsx': ['Date.parse(iso)', "Date.parse(instantOfLocal(text) ?? '')"],
   'components/visit-time.tsx': [
@@ -73,29 +78,47 @@ const DATES_OF: Readonly<Record<string, readonly string[]>> = {
   'lib/appointment-actions.ts': ['Date.parse(end)', 'Date.parse(start)'],
   'lib/availability.ts': ['Date.parse(end)', 'Date.parse(start)'],
   'lib/brief.ts': ['Date.parse(expires)'],
+  'lib/calendar-file.ts': [
+    'new Date(ms)',
+    'Date.parse(entry.startsAt)',
+    'Date.parse(entry.endsAt)',
+  ],
   'lib/evidence.ts': ['new Date(expires)', 'Date.parse(value)'],
   'lib/findings.ts': ['Date.parse(value)'],
   'lib/offers.ts': ['Date.parse(offer.expiresAt)', 'Date.parse(expiresAt)'],
   'lib/offline-queue.ts': [
     'new Date(now()).toISOString()',
     'Date.parse(value)',
-    'Date.parse(a.created_at)',
-    'Date.parse(b.created_at)',
+    'Date.parse(op.created_at)',
   ],
   'lib/offline-replay.ts': ['Date.parse(operation.created_at)'],
   'lib/parts.ts': ['Date.parse(value)'],
   'lib/scope.ts': ['Date.parse(value)'],
   'lib/scope-change.ts': ['Date.parse(value)'],
   'lib/tasks.ts': ['Date.parse(value)'],
-  'lib/time.ts': ['new Date(ms).toISOString()'],
+  'lib/time.ts': ['new Date(ms).toISOString()', 'Date.parse(iso)'],
   'lib/visit-time.ts': [
     'new Date(start).toISOString()',
     'new Date(end).toISOString()',
     'new Date(startMs).toISOString()',
     'new Date(startMs + arrivalMinutes * 60_000).toISOString()',
     'Date.parse(iso)',
+    'Date.parse(appointment.startsAt)',
     'Date.parse(String(payload.ends_at))',
     'Date.parse(String(payload.starts_at))',
+  ],
+  'lib/visits.ts': [
+    'Date.parse(startsAt)',
+    'Date.parse(endsAt)',
+    'Date.parse(a.startsAt)',
+    'Date.parse(b.startsAt)',
+  ],
+  // the days of the calendar grid, each held as its midnight in UTC
+  'lib/week.ts': [
+    'Date.parse(midnight(key))',
+    'new Date(ms).toISOString()',
+    'new Date(at(key))',
+    'new Date(Date.UTC(year, month + months, 0))',
   ],
 };
 
@@ -110,10 +133,33 @@ const code = (file: string): string =>
  * screen's other state writes, so the refusal block (exactly one per screen) is taken out first.
  */
 function withoutRefusal(text: string): string {
-  const block = /const refusal = jobSendRefusal\(\{[\s\S]*?\n {6}\}\);/g;
+  const block = /( *)const refusal = jobSendRefusal\(\{[\s\S]*?\n\1\}\);/g;
   const found = text.match(block) ?? [];
   if (found.length !== 1)
     throw new Error(`expected one jobSendRefusal block, found ${String(found.length)}`);
+  return text.replace(block, '');
+}
+
+/**
+ * A send that hears an account refusal takes the job off the page itself, outside `apply`: exactly one
+ * block per screen, and only after the reads still out were ended and the view held was dropped, with
+ * nothing on the page but the error. Checked here, then taken out so the read pins count the rest.
+ */
+function withoutAccountRefusal(text: string): string {
+  const block =
+    /const refused = useCallback\(\s*\(refusal: AccountRefusal\) => \{\s*if \(!mounted\.current\) return;\s*gate\.begin\(\);\s*(viewRef\.current = undefined;)?(?:[^{}]|\{[^{}]*\})*?(?:setScreen|applyRead)\(\{ phase: 'error', \.\.\.refusal \}\);\s*setRefreshing\(false\);\s*\},/g;
+  const found = text.match(block) ?? [];
+  if (found.length !== 1)
+    throw new Error(`expected one account refusal block, found ${String(found.length)}`);
+  // the error is the only screen it writes
+  if (found.join('').match(/\b(?:setScreen|applyRead)\(/g)?.length !== 1)
+    throw new Error('the account refusal block writes more than the error');
+  // the findings screen keeps no view through a failed read, so it has none to drop
+  if (
+    /rereadFailed|pollFailed/.test(text) &&
+    !found.join('').includes('viewRef.current = undefined;')
+  )
+    throw new Error('the view held for a failed read is not dropped');
   return text.replace(block, '');
 }
 
@@ -438,6 +484,11 @@ describe('FIX-TECH-001 source scans', () => {
       .map((f) => relative(SRC, f).split(sep).join('/'))
       .filter((name) => /\bownZone\b/.test(code(join(SRC, name))));
     expect(importsOwnZone).toEqual(['lib/zoned-time.ts']);
+    // the zone of the calendar grid is no zone of a time: only the grid's own module takes it
+    const gridZone = files
+      .map((f) => relative(SRC, f).split(sep).join('/'))
+      .filter((name) => /\bCALENDAR_ZONE\b/.test(code(join(SRC, name))));
+    expect(gridZone.sort()).toEqual(['lib/week.ts', 'lib/zoned-time.ts']);
     // every zone-aware format lives in that module, and a typed time is read by the shared rule alone
     for (const name of files.map((f) => relative(SRC, f).split(sep).join('/'))) {
       const text = code(join(SRC, name));
@@ -642,7 +693,7 @@ describe('FIX-TECH-007 findings source scans', () => {
     // every store read is the signed-in person's own (review M1)
     const screen = code(join(SRC, 'components/findings.tsx'));
     // review M3: a read's screen is applied only through the latest-read gate (and the reload)
-    expect(withoutRefusal(screen).match(/\bsetScreen\(/g)).toHaveLength(2);
+    expect(withoutAccountRefusal(withoutRefusal(screen)).match(/\bsetScreen\(/g)).toHaveLength(2);
     expect(screen).toMatch(
       /const apply = \(next: Screen\): void => \{\s*if \(!latest\(\)\) return;/,
     );
@@ -793,7 +844,7 @@ describe('FIX-TECH-008 scope source scans', () => {
       /clearFindingIntentsOnSignOut\(session\);\s*clearScopeIntentsOnSignOut\(session\);/,
     );
     const screen = code(join(SRC, 'components/scope.tsx'));
-    expect(withoutRefusal(screen).match(/\bsetScreen\(/g)).toHaveLength(2);
+    expect(withoutAccountRefusal(withoutRefusal(screen)).match(/\bsetScreen\(/g)).toHaveLength(2);
     expect(screen).toMatch(
       /const apply = \(next: Screen\): void => \{\s*if \(!latest\(\)\) return;/,
     );
@@ -948,7 +999,8 @@ describe('FIX-TECH-009 scope-change source scans', () => {
     // review m1/m2/m8: every read applies through `applyRead` (one setScreen) after its gate check:
     // the load through `apply` (latest), the poll only after `gate.isLatest(token)`; the reload sets loading
     expect(screen.match(/\bsetScreen\(/g)).toHaveLength(2);
-    expect(withoutRefusal(screen).match(/\bapplyRead\(/g)).toHaveLength(2);
+    // the third: a poll the server refuses takes the view away (nothing refused stays on a page)
+    expect(withoutAccountRefusal(withoutRefusal(screen)).match(/\bapplyRead\(/g)).toHaveLength(3);
     expect(screen).toMatch(
       /const apply = \(next: Screen\): void => \{\s*if \(!latest\(\)\) return;\s*applyRead\(next\);/,
     );
@@ -961,7 +1013,11 @@ describe('FIX-TECH-009 scope-change source scans', () => {
     expect(pollEffect).not.toBe('');
     expect(pollEffect).toMatch(/reporter\.report\(\{\s*kind: 'error',\s*name: 'load_failed'/);
     expect(pollEffect).toMatch(/setPollFailed\(true\);/);
-    expect(pollEffect).not.toMatch(/phase: 'error'/);
+    // the one exception: a refusal, after which nothing of the job may stay on the page
+    expect(pollEffect.match(/phase: 'error'/g)).toHaveLength(1);
+    expect(pollEffect).toMatch(
+      /if \(isReadRefusal\(state\)\) \{\s*applyRead\(\{ phase: 'error', state, [^}]*\}\);\s*return;\s*\}/,
+    );
     expect(pollEffect).toMatch(/intervalMs: CHANGE_POLL_INTERVAL_MS,/);
     expect(screen).not.toMatch(/setInterval\(/);
     expect(screen).toMatch(/const polling = pollsNow\(view, busy\);/);
@@ -1039,7 +1095,7 @@ describe('FIX-TECH-011 parts source scans', () => {
     expect(save).toMatch(/equipment_id: fitted === null \? null : fitted\.id,/);
     // one read: the list is read inside the load effect after the parts, checked against the gate,
     // and lands in the same single apply (no setScreen of its own)
-    expect(withoutRefusal(screen).match(/\bsetScreen\(/g)).toHaveLength(2);
+    expect(withoutAccountRefusal(withoutRefusal(screen)).match(/\bsetScreen\(/g)).toHaveLength(2);
     expect(screen.match(/loadEquipment\(/g)).toHaveLength(1);
     expect(screen).toMatch(
       /\(\) => loadEquipment\(api, requestId, correlationId\),\s*isExpiredAnswer,\s*\);\s*if \(!latest\(\)\) return;/,
@@ -1118,13 +1174,13 @@ describe('FIX-TECH-011 parts source scans', () => {
     );
     expect(context.match(/clearPartIntentsOnSignOut\(session\)/g)).toHaveLength(1);
     const screen = code(join(SRC, 'components/parts.tsx'));
-    expect(withoutRefusal(screen).match(/\bsetScreen\(/g)).toHaveLength(2);
+    expect(withoutAccountRefusal(withoutRefusal(screen)).match(/\bsetScreen\(/g)).toHaveLength(2);
     expect(screen).toMatch(
       /const apply = \(next: Screen\): void => \{\s*if \(!latest\(\)\) return;/,
     );
     // a failed background re-read keeps the last view (rule 6): only a foreground read shows the error
     expect(screen).toMatch(
-      /if \(background && viewRef\.current !== undefined\) \{\s*setRefreshing\(false\);\s*setRereadFailed\(true\);\s*return;\s*\}/,
+      /if \(background && viewRef\.current !== undefined && !isReadRefusal\(state\)\) \{\s*setRefreshing\(false\);\s*setRereadFailed\(true\);\s*return;\s*\}/,
     );
   });
 
@@ -1210,12 +1266,12 @@ describe('FIX-TECH-010 evidence source scans', () => {
     expect(run.indexOf('isOnline()')).toBeGreaterThan(-1);
     expect(run.indexOf('isOnline()')).toBeLessThan(run.indexOf('requestSlot('));
     expect(screen).not.toMatch(/setInterval\(|setTimeout\(/);
-    expect(screen.match(/\bsetScreen\(/g)).toHaveLength(2);
+    expect(withoutAccountRefusal(screen).match(/\bsetScreen\(/g)).toHaveLength(2);
     expect(screen).toMatch(
       /const apply = \(next: Screen\): void => \{\s*if \(!latest\(\)\) return;/,
     );
     expect(screen).toMatch(
-      /if \(background && viewRef\.current !== undefined\) \{\s*setRefreshing\(false\);\s*setRereadFailed\(true\);\s*return;\s*\}/,
+      /if \(background && viewRef\.current !== undefined && !isReadRefusal\(state\)\) \{\s*setRefreshing\(false\);\s*setRereadFailed\(true\);\s*return;\s*\}/,
     );
   });
 
@@ -1399,9 +1455,23 @@ describe('FIX-TECH-016 offline queue source scans', () => {
       'service.record_finding',
     ]);
     // the queue branch is taken only on the device's offline word (routeSave, unit-tested in offline-findings)
-    expect(screen).toMatch(/routeSave\(\{ online: isOnline\(\),/);
+    expect(screen).toMatch(/routeSave\(\{ online: isOnline\(\), earlier \}\)/);
     expect(screen).toMatch(
       /if \(routed\.kind === 'queue'\) \{\s*const queued = offline\.queue\.enqueue\(/,
+    );
+    // every Save, online and offline, first asks both places about an earlier try (section 10)
+    const save = /\n {4}save: \(\) => \{[\s\S]*?\n {4}\},/.exec(screen)?.[0] ?? '';
+    const asks = save.indexOf('earlierTry(stores, requestId, owner, draft.text)');
+    expect(asks).toBeGreaterThan(-1);
+    expect(asks).toBeLessThan(save.indexOf('offline.queue.enqueue('));
+    expect(asks).toBeLessThan(
+      save.indexOf("store.begin(requestId, owner, view.workOrderId, 'record'"),
+    );
+    expect(screen.match(/'record', body\)/g)).toHaveLength(1);
+    // only the person's own button decides that the same words are another finding
+    expect(screen.match(/\brecordAsNew\(/g)).toHaveLength(1);
+    expect(screen).toMatch(
+      /saveAsNew: \(\) => \{[^}]*recordAsNew\(stores, requestId, owner, draft\.text\);/,
     );
     // accepting refuses offline before anything is stored or sent
     const accept = /accept: \(\) => \{[\s\S]*?\n {4}\},/.exec(screen)?.[0] ?? '';
@@ -1521,7 +1591,7 @@ describe('FIX-TECH-016 Part 2: nothing of the appointment or the offer is queued
 
   it('the action intent store writes no offline or sent flag and returns no queued tap', () => {
     expect(intents).not.toMatch(/markSent|offline:|sent:/);
-    expect(intents).toMatch(/if \(!isPlain\(item\) \|\| isQueuedTap\(item\)\) continue;/);
+    expect(intents).toMatch(/if \(!isPlain\(item\) \|\| isQueuedTap\(item\)\) return undefined;/);
   });
 
   it('accepting an offer is refused on the device offline word BEFORE anything is stored or sent', () => {
@@ -1563,8 +1633,12 @@ describe('FIX-TECH-017 Sync Center source scans', () => {
       expect(text).not.toMatch(/runCommand|\.enqueue\(|\bsend[A-Z][A-Za-z]*\(|method:\s*'POST'/);
     }
     expect(lib).not.toMatch(/\.call\(|\.replay\(/);
-    // the one send: replay(), inside sendNow, after the device's offline word is read at the tap
-    expect(screen.match(/\.replay\(\)/g)).toHaveLength(1);
+    // the one send: replay(listed), inside sendNow, after the device's offline word is read at the tap,
+    // and only for the findings the page lists
+    expect(screen.match(/\.replay\(/g)).toHaveLength(1);
+    expect(screen).toMatch(
+      /const listed = snapshot\.waiting\.operations\.map\(\(op\) => op\.operation_id\);/,
+    );
     // review MINOR-6 (mutation M6): the word itself appears once, so no other path (an indexed
     // `['replay']()`, a destructured name) can replay; opening the page runs openSync alone
     expect(screen.match(/(?<!-)\breplay\b(?!\s*[!=]==)/g)).toHaveLength(1);
@@ -1575,7 +1649,7 @@ describe('FIX-TECH-017 Sync Center source scans', () => {
     expect(open).toMatch(/openSync\(\{ api, session, reporter, replayer, correlationId \}\)/);
     const send = /sendNow: \(\) => \{[\s\S]*?\n {4}\},/.exec(screen)?.[0] ?? '';
     expect(send.indexOf('if (!isOnline())')).toBeGreaterThan(-1);
-    expect(send.indexOf('if (!isOnline())')).toBeLessThan(send.indexOf('.replay()'));
+    expect(send.indexOf('if (!isOnline())')).toBeLessThan(send.indexOf('.replay(listed)'));
   });
 
   it('section 0: no row, count or placeholder for photos, notes or checklist progress (FIX-TECH-016 Parts 3 and 4)', () => {
@@ -1629,7 +1703,9 @@ describe('FIX-TECH-OWNER-BIND: the action and offer intent stores are bound to t
     let seen = 0;
     for (const name of screens) {
       const text = code(join(SRC, name));
-      for (const span of [...callSpans(text, 'store.get'), ...callSpans(text, 'store.resolve')]) {
+      for (const span of ['store.get', 'store.peek', 'store.resolve'].flatMap((call) =>
+        callSpans(text, call),
+      )) {
         seen += 1;
         expect(span, name).toMatch(/,/);
       }
@@ -1674,6 +1750,56 @@ describe('FIX-TECH-OWNER-BIND: the action and offer intent stores are bound to t
       expect(first, name).toBeGreaterThan(same);
       expect(text.match(/ownerAllows\(/g), name).toHaveLength(1);
     }
+  });
+
+  it('every gate asks whether the device still keeps the send it is about to make', () => {
+    // FIX-TECH-023: reading a label stores no send ("one press is one read" below), so it has none to ask for
+    const readsOnly = join(SRC, 'lib/label-photo/read.ts');
+    expect(code(readsOnly)).toContain('{ still: () => true, gone: () => undefined }');
+    expect(code(readsOnly)).not.toMatch(
+      /IntentStore|KeptSends|kept-sends|localStorage|sessionStorage/,
+    );
+    const gated = files.filter(
+      (file) =>
+        file !== join(SRC, 'lib/owner.ts') &&
+        file !== readsOnly &&
+        /\bownerAllows\(/.test(code(file)),
+    );
+    expect(gated).toHaveLength(10);
+    for (const file of gated) {
+      expect(code(file), file).toMatch(
+        /keptSend\(\s*\(\) =>\s*(?:ownerRef\.current === intent\.ownerId\s*\? )?store\.standing\(intent\.ownerId, intent\.idempotencyKey\)/,
+      );
+    }
+  });
+
+  it('only a screen being loaded reads with get, which removes what another person left; a button or a send peeks', () => {
+    const loads: Record<string, number> = {
+      'components/appointment-detail.tsx': 1,
+      'components/availability.tsx': 1,
+      'components/findings.tsx': 1,
+      'components/job-offer-detail.tsx': 2,
+      'components/parts.tsx': 1,
+      'components/scope-change.tsx': 1,
+      'components/scope.tsx': 1,
+      'components/tasks.tsx': 1,
+      'components/visit-time.tsx': 1,
+    };
+    for (const file of files) {
+      const name = file.slice(SRC.length).replace(/^\//, '');
+      const text = code(file);
+      expect(callSpans(text, 'store.get').length, name).toBe(loads[name] ?? 0);
+      expect(text, name).not.toMatch(/stillStored\(\s*store\.get\(/);
+      // each store of this device knows when its page was opened
+      if (/export function device\w*IntentStore\(/.test(text)) {
+        expect(text, name).toMatch(/return create\w*IntentStore\([^;]*, thisPage\(\)\);/);
+      }
+    }
+    // the home screen shows no stored send, so it removes them itself
+    const home = code(join(SRC, 'components/technician-context.tsx'));
+    expect(home).toMatch(/store\.claim\(fresh\.userId\);/);
+    // and a sign-in on an open page counts as opening it
+    expect(code(join(SRC, 'lib/app-context.tsx'))).toMatch(/\bfollowSignIns\(session\);/);
   });
 
   it('G-OWNER-BIND-1: every gated send goes out on gate.session and its answer is used only after gate.stopped()', () => {
@@ -1730,7 +1856,7 @@ describe('FIX-TECH-OWNER-BIND: the action and offer intent stores are bound to t
       // one gate per screen, on the stored entry's own owner, with the shared refusal
       expect(text.match(/const gate = await ownerAllows\(/g), name).toHaveLength(1);
       expect(text, name).toMatch(
-        /const gate = await ownerAllows\(\s*api,\s*bound,\s*intent\.ownerId,\s*createCorrelation\(\)\.correlationId,\s*refusal,\s*\);\s*if \(gate === undefined\) return;/,
+        /const gate = await ownerAllows\(\s*api,\s*bound,\s*intent\.ownerId,\s*createCorrelation\(\)\.correlationId,\s*refusal,\s*keptSend\(\s*\(\) =>\s*ownerRef\.current === intent\.ownerId\s*\? store\.standing\(intent\.ownerId, intent\.idempotencyKey\)\s*: 'gone',\s*showStored,\s*\),?\s*\);\s*if \(gate === undefined\) return;/,
       );
       expect(text, name).toMatch(/const refusal = jobSendRefusal\(\{/);
       const gate = text.search(/const gate = await ownerAllows\(/);
@@ -1931,7 +2057,8 @@ describe('G-CMD-RETRY-PERSON-1: every send is bound to the person of its mounted
 
   it('hole 1: the replayer binds per round and compares the person through the binding only', () => {
     const replay = code(join(SRC, 'lib/offline-replay.ts'));
-    const run = /async function run\(\)[\s\S]*?\n {2}\}\n/.exec(replay)?.[0] ?? '';
+    const run =
+      /async function run\(only\?: readonly string\[\]\)[\s\S]*?\n {2}\}\n/.exec(replay)?.[0] ?? '';
     const bind = run.indexOf('const round = session.bind();');
     expect(bind).toBeGreaterThan(-1);
     expect(run.indexOf('await owner(guarded, round)')).toBeGreaterThan(bind);
@@ -1939,7 +2066,24 @@ describe('G-CMD-RETRY-PERSON-1: every send is bound to the person of its mounted
       /const same = \(\): boolean => round\.current\(\) && session\.getState\(\)\.status === 'signed_in';/,
     );
     expect(run).not.toMatch(/epoch/);
-    expect(run).toMatch(/sendFinding\(\s*guarded,\s*round,/);
+    // each attempt first asks the queue whether the finding is still kept, then goes through `guarded`
+    expect(run).toMatch(/sendFinding\(\s*kept,\s*round,/);
+    // the question is the first thing of the attempt; between it and the guarded call stands only the
+    // note that a request goes out, so nothing there can wait or send
+    expect(run).toMatch(
+      /const kept: Caller = \{\s*call: \(\(name: string, input: \{ readonly correlationId\?: string \}\) => \{\s*const stands = mayContinue\(\) \? queue\.standing\(ownerId, id\) : 'stale';\s*if \(stands !== 'stale' && allowed\(stands\)\) \{\s*if \(same\(\)\) untold\.add\(id\);\s*return \(guarded\.call as \(o: string, i: unknown\) => Promise<unknown>\)\(name, input\);\s*\}\s*sent\.stopped = stands;\s*return Promise\.resolve\(\{\s*ok: false,/,
+    );
+    // the build is asked for every request, the read of the person included
+    expect(run).toMatch(
+      /const mayContinue = \(\): boolean => options\.mayContinue\?\.\(\) !== false;/,
+    );
+    expect(run).toMatch(/same\(\) && mayContinue\(\)\s*\? \(api\.call as/);
+    // a round of the app's own takes confirmed findings only; a tap takes the one it was for
+    expect(run).toMatch(/const allowed = only === undefined \? mayGoByItself : maySend;/);
+    // that note is a plain set in the page's memory, and only the guarded caller reaches the API
+    expect(replay).toMatch(/const untold = new Set<string>\(\);/);
+    expect(run.match(/\bapi\./g)).toHaveLength(1);
+    expect(run.match(/guarded\.call\b/g)).toHaveLength(1);
     expect(replay).toMatch(
       /if \(!round\.current\(\)\) return undefined;\s*const answer = await round\.withRenewal\(/,
     );

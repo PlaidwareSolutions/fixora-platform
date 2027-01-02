@@ -37,6 +37,8 @@ export interface UpdateSnapshot {
   readonly held: boolean;
   /** The device holds a pending queue or a replay is in flight (D6 `pending`). */
   readonly pending: boolean;
+  /** It is held only because the device cannot say whether anything waits. */
+  readonly unread?: boolean;
   /** This tab's memory holds words the device no longer keeps (second review m-d). */
   readonly wordsHeld: boolean;
   readonly dismissed: boolean;
@@ -101,7 +103,7 @@ export interface UpdateController {
   /** True while the page is in a critical workflow; nothing is offered, applied or reloaded. */
   setHeld(held: boolean): void;
   /** True while the device holds a pending queue or a replay is in flight; a waiting build is not applied. */
-  setPending(pending: boolean): void;
+  setPending(pending: boolean, unread?: boolean): void;
   /** True while this tab holds words the device no longer keeps: no reload of any kind is offered. */
   setWordsHeld(wordsHeld: boolean): void;
   /** Asks the browser to look for a new build now (on return to the tab). */
@@ -146,6 +148,7 @@ export function createUpdateController(options: UpdateControllerOptions): Update
       next.status === snapshot.status &&
       next.held === snapshot.held &&
       next.pending === snapshot.pending &&
+      (next.unread ?? false) === (snapshot.unread ?? false) &&
       next.wordsHeld === snapshot.wordsHeld &&
       next.dismissed === snapshot.dismissed &&
       next.stale === snapshot.stale
@@ -299,8 +302,8 @@ export function createUpdateController(options: UpdateControllerOptions): Update
       set({ held });
       if (!held && reloadDeferred) reloadWhenFree();
     },
-    setPending(pending) {
-      set({ pending });
+    setPending(pending, unread = false) {
+      set({ pending, unread });
     },
     setWordsHeld(wordsHeld) {
       set({ wordsHeld });
@@ -354,12 +357,14 @@ export function createUpdateController(options: UpdateControllerOptions): Update
 /**
  * What the page shows for a snapshot. `applying` is shown even on a critical page (the person
  * asked for it); there it says the reload waits until they have finished (`applying_held`). A
- * waiting build while changes wait to be sent is announced without a button (`ready_pending`).
+ * waiting build while changes wait to be sent is announced without a button (`ready_pending`), and so is
+ * one while the device cannot say whether any do (`ready_unread`).
  */
 export type UpdateNotice =
   | 'none'
   | 'ready'
   | 'ready_pending'
+  | 'ready_unread'
   | 'updated_elsewhere'
   | 'updated_elsewhere_held'
   | 'updated_elsewhere_words'
@@ -380,7 +385,10 @@ export function updateNoticeFor(snapshot: UpdateSnapshot): UpdateNotice {
   if (snapshot.status === 'updated_elsewhere' && snapshot.wordsHeld)
     return 'updated_elsewhere_words';
   if (snapshot.held) return 'none';
-  if (snapshot.status === 'ready') return snapshot.pending ? 'ready_pending' : 'ready';
+  if (snapshot.status === 'ready') {
+    if (!snapshot.pending) return 'ready';
+    return snapshot.unread === true ? 'ready_unread' : 'ready_pending';
+  }
   if (snapshot.status === 'updated_elsewhere') return 'updated_elsewhere';
   return 'none';
 }

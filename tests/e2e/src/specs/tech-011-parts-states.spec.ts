@@ -9,6 +9,12 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import {
+  expectForgetTellsTheTruth,
+  expectOldScreenHarmless,
+  keptText,
+} from '../harness/other-tab.js';
+import { sentTo } from '../harness/sent-keys.js';
 
 /**
  * FIX-TECH-011: the states of the parts screen that the real server cannot be driven to on demand (a
@@ -175,7 +181,7 @@ async function openAndWrite(page: Page, words = WORDS, quantity = '2'): Promise<
   await page.getByTestId('part-description').fill(words);
   await page.getByTestId('part-quantity').fill(quantity);
 }
-const stored = (page: Page) => page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+const stored = (page: Page) => keptText(page, INTENTS_KEY);
 
 test('signed-out access to the parts screen redirects to sign-in and calls no API', async ({
   page,
@@ -412,6 +418,98 @@ test.describe('Parts (mocked states)', () => {
     await expect(page.getByTestId('parts-reread-failed')).toBeVisible();
     await expect(page.getByTestId('parts-list')).toBeVisible();
     await expect(page.getByTestId('part-form')).toBeVisible();
+  });
+
+  test('a background re-read the server refuses (a restricted account) takes the parts off the page', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let reads = 0;
+    await mock(page, {
+      parts: (route) => {
+        reads += 1;
+        return reads > 1
+          ? answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED'))
+          : answer(route, 200, partsBody({ parts: [part(P1)], correctable_part_ids: [P1] }));
+      },
+    });
+    await openAndWrite(page);
+    await page.getByTestId('record-part').click();
+    await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+    await expect(page.getByTestId('parts-list')).toHaveCount(0);
+    await expect(page.getByTestId('part-form')).toHaveCount(0);
+  });
+
+  test('"Forget it" on a device that refuses the removal, then allows it: the page says it is still kept only while it is', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page, { record: (route) => route.abort('connectionreset') });
+    await openAndWrite(page);
+    await page.getByTestId('record-part').click();
+    await expectForgetTellsTheTruth({
+      page,
+      shown: page.getByTestId('part-sent-text'),
+      forget: page.getByTestId('part-forget'),
+    });
+  });
+
+  test('another tab forgot this send, or sent something else in its place: the old screen sends and removes nothing', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const sent = partPosts(page);
+    await mock(page, { record: (route) => route.abort('connectionreset') });
+    await openAndWrite(page);
+    await page.getByTestId('record-part').click();
+    await expectOldScreenHarmless({
+      page,
+      storageKey: INTENTS_KEY,
+      sent,
+      shown: page.getByTestId('part-sent-text'),
+      check: page.getByTestId('part-check'),
+      forget: page.getByTestId('part-forget'),
+    });
+  });
+
+  test('the account refused by the send itself: nothing of the job stays, also when the next reading fails', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const commands = sentTo(page, '/parts');
+    let sent = false;
+    await mock(page, {
+      parts: (route) =>
+        sent
+          ? answer(route, 503, error('SERVICE_PORT_UNAVAILABLE'))
+          : answer(route, 200, partsBody({ parts: [part(P1)], correctable_part_ids: [P1] })),
+      record: (route) => {
+        sent = true;
+        return answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED'));
+      },
+    });
+    await openAndWrite(page);
+    await page.getByTestId('record-part').click();
+    await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+    await expect(page.getByTestId('parts-list')).toHaveCount(0);
+    await expect(page.getByTestId('part-form')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(
+      page.locator('[data-state="unavailable"], [data-state="provider_unavailable"]'),
+    ).toBeVisible();
+    await expect(page.getByTestId('parts-list')).toHaveCount(0);
+    sent = false;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByTestId('parts-list')).toBeVisible();
+    // the refusal was of the account, not of the send: it is kept, and checking it is the same command
+    await page.getByTestId('part-check').click();
+    await expect.poll(() => commands.length).toBe(2);
+    expect(commands[0]?.key).toBeTruthy();
+    expect(commands[1]).toEqual(commands[0]);
   });
 
   test('no part offered (for example a cancelled job): the list read-only, a sentence and links, never a dead end', async ({

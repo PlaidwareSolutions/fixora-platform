@@ -295,7 +295,12 @@ const UNKNOWN: ReadonlySet<string> = new Set([
   'aborted',
 ]);
 /** The server answered that it did not take the request (nothing was written). */
-const NOT_TAKEN: ReadonlySet<string> = new Set(['unavailable', 'rate_limited', 'session_expired']);
+const NOT_TAKEN: ReadonlySet<string> = new Set([
+  'unavailable',
+  'rate_limited',
+  'session_expired',
+  'provider_unavailable',
+]);
 /** The two reasons the corrected row is refused (`details.precondition`). */
 const STALE_CORRECTION: ReadonlySet<string> = new Set([
   'SUPERSEDED_ROW_UNKNOWN',
@@ -327,9 +332,13 @@ export function settleFinding(outcome: CommandOutcome<WorkOrderCommandResponse>)
   return { kind: 'failed', state, reference: failure.correlationId };
 }
 
-/** Only a definitive answer resolves the intent; "no answer" and "not taken" keep the key for another try. */
+/**
+ * Only a definitive answer resolves the intent; "no answer", "not taken" and `failed` keep the key for
+ * another try. `failed` is an answer about the account, given before the finding was looked at: it says
+ * nothing of an earlier try of the same key, which may have been taken.
+ */
 export const resolvesFinding = (settled: FindingSettled): boolean =>
-  settled.kind !== 'unconfirmed' && settled.kind !== 'not_delivered';
+  settled.kind !== 'unconfirmed' && settled.kind !== 'not_delivered' && settled.kind !== 'failed';
 
 /** Every definitive refusal: nothing was saved and the text is kept for the person. */
 export const isRefusal = (settled: FindingSettled): boolean =>
@@ -396,6 +405,8 @@ export function settleAccept(outcome: CommandOutcome<WorkOrderCommandResponse>):
   return { kind: 'accept_failed', state, reference: failure.correlationId };
 }
 
-/** Only a definitive answer resolves the accept intent. */
+/** Only a definitive answer resolves the accept intent (as `resolvesFinding`). */
 export const resolvesAccept = (settled: AcceptSettled): boolean =>
-  settled.kind !== 'accept_unconfirmed' && settled.kind !== 'accept_not_delivered';
+  settled.kind !== 'accept_unconfirmed' &&
+  settled.kind !== 'accept_not_delivered' &&
+  settled.kind !== 'accept_failed';

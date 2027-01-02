@@ -9,6 +9,12 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import {
+  expectForgetTellsTheTruth,
+  expectOldScreenHarmless,
+  keptText,
+} from '../harness/other-tab.js';
+import { sentTo } from '../harness/sent-keys.js';
 
 /**
  * FIX-TECH-009: the states of the scope-change screen that the real server cannot be driven to on
@@ -230,7 +236,7 @@ const SENT_PRICE = {
   lines: [{ kind: 'LABOR', amount: { amount_minor: 14550, currency: 'USD' } }],
   total: { amount_minor: 14550, currency: 'USD' },
 };
-const stored = (page: Page) => page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+const stored = (page: Page) => keptText(page, INTENTS_KEY);
 
 test('signed-out access to the scope-change screen redirects to sign-in and calls no API', async ({
   page,
@@ -292,6 +298,108 @@ test.describe('Scope change (mocked states)', () => {
       price: SENT_PRICE,
     });
     expect((await stored(page))?.includes(REQUEST) ?? false).toBe(false);
+  });
+
+  for (const refused of [true, false]) {
+    test(`while a change waits, a reading that is ${refused ? 'refused takes it off the page' : 'not answered keeps the last view and says so'}`, async ({
+      page,
+      signInAs,
+    }) => {
+      await signInAs('homeowner');
+      await page.clock.install();
+      let later = false;
+      await mock(page, {
+        scope: (route) => {
+          if (!later) return answer(route, 200, waitingScope);
+          return refused
+            ? answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED'))
+            : answer(route, 503, error('SERVICE_PORT_UNAVAILABLE'));
+        },
+        history: (route) => answer(route, 200, waitingHistory),
+      });
+      await page.goto(`/jobs/${REQUEST}/scope-change`);
+      await expect(page.locator('main')).toContainText(WORDS);
+      later = true;
+      await page.clock.fastForward(61_000);
+      if (refused) {
+        await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+        await expect(page.locator('main')).not.toContainText(WORDS);
+      } else {
+        await expect(page.getByTestId('change-poll-failed')).toBeVisible();
+        await expect(page.locator('main')).toContainText(WORDS);
+      }
+    });
+  }
+
+  test('"Forget it" on a device that refuses the removal, then allows it: the page says it is still kept only while it is', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page, { request: (route) => route.abort('connectionreset') });
+    await openAndWrite(page);
+    await requestTap(page);
+    await expectForgetTellsTheTruth({
+      page,
+      shown: page.getByTestId('change-sent-text'),
+      forget: page.getByTestId('change-forget'),
+    });
+  });
+
+  test('another tab forgot this send, or sent something else in its place: the old screen sends and removes nothing', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const sent = changePosts(page);
+    await mock(page, { request: (route) => route.abort('connectionreset') });
+    await openAndWrite(page);
+    await requestTap(page);
+    await expectOldScreenHarmless({
+      page,
+      storageKey: INTENTS_KEY,
+      sent,
+      shown: page.getByTestId('change-sent-text'),
+      check: page.getByTestId('change-check'),
+      forget: page.getByTestId('change-forget'),
+    });
+  });
+
+  test('the account refused by the send itself: nothing of the job stays, also when the next reading fails', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const commands = sentTo(page, '/scope-changes/v2');
+    let sent = false;
+    await mock(page, {
+      scope: (route) =>
+        sent
+          ? answer(route, 503, error('SERVICE_PORT_UNAVAILABLE'))
+          : answer(route, 200, scopeBody()),
+      request: (route) => {
+        sent = true;
+        return answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED'));
+      },
+    });
+    await openAndWrite(page);
+    await requestTap(page);
+    await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+    await expect(page.getByTestId('change-current')).toHaveCount(0);
+    await expect(page.getByTestId('change-form')).toHaveCount(0);
+    await page.getByRole('alert').getByRole('button', { name: 'Try again' }).click();
+    await expect(
+      page.locator('[data-state="unavailable"], [data-state="provider_unavailable"]'),
+    ).toBeVisible();
+    await expect(page.getByTestId('change-current')).toHaveCount(0);
+    sent = false;
+    await page.getByRole('alert').getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByTestId('change-current')).toBeVisible();
+    // the refusal was of the account, not of the send: it is kept, and checking it is the same command
+    await page.getByTestId('change-check').click();
+    await expect.poll(() => commands.length).toBe(2);
+    expect(commands[0]?.key).toBeTruthy();
+    expect(commands[1]).toEqual(commands[0]);
   });
 
   test('SERVICE_SCOPE_CHANGE_PENDING (a race): "only one change can wait", nothing saved, the words kept, the waiting change shown', async ({

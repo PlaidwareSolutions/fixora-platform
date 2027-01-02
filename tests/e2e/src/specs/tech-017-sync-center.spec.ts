@@ -17,6 +17,7 @@ import {
   test,
 } from '../harness/index.js';
 import type { TestPrincipal } from '../harness/index.js';
+import { keptText } from '../harness/other-tab.js';
 
 /**
  * FIX-TECH-017 against the REAL E2E composition (plan section 4): no `page.route` and no stub of the
@@ -73,7 +74,7 @@ function writes(page: Page): { path: string; key: string | undefined }[] {
 }
 
 async function queued(page: Page): Promise<{ operation_id: string }[]> {
-  const raw = await page.evaluate((k) => localStorage.getItem(k), QUEUE_KEY);
+  const raw = await keptText(page, QUEUE_KEY);
   return raw === null || raw === ''
     ? []
     : (JSON.parse(raw) as { operations: { operation_id: string }[] }).operations;

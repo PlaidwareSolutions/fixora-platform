@@ -8,6 +8,8 @@ import { type Ref, useCallback, useEffect, useRef, useState } from 'react';
 import { useServices } from '../lib/app-context';
 import { isOnline } from '../lib/connectivity';
 import { loadFindings } from '../lib/findings';
+import type { Standing } from '../lib/kept-sends';
+import { FORGET_NOT_DONE, ONLY_BY_TAP } from '../lib/offline-findings';
 import type { OfflineOperation } from '../lib/offline-queue';
 import type { LoggedAnswer, Replayer } from '../lib/offline-replay';
 import type { ClientReporter } from '../lib/reporting';
@@ -25,9 +27,11 @@ import {
   restartRecords,
   roundOfSendNow,
   deviceSyncStores,
+  forgetUnconfirmed,
   lastTryWords,
   reviewOf,
   toReview,
+  listsAreWhole,
   unconfirmedOf,
   waitingOf,
 } from '../lib/sync-center';
@@ -63,11 +67,14 @@ export interface SyncSnapshot {
   readonly waiting: WaitingList;
   readonly unconfirmed: UnconfirmedList;
   readonly answers: readonly LoggedAnswer[];
+  /** The device cannot say now what it keeps: the lists may not be all there is. */
+  readonly unread?: boolean;
 }
 
 /**
  * The result of the person's last action on this page. `not_sent`: Send now ran but sent nothing (no
  * owner could be read, or the session changed), review MINOR-3. `removed`: an answer was removed.
+ * `forgotten`: a kept send was dropped from this device.
  */
 export type SendState =
   | 'offline'
@@ -77,7 +84,14 @@ export type SendState =
   | 'no_answer'
   | 'nothing_left'
   | 'not_sent'
+  | 'unchecked'
+  | 'unconfirmed'
   | 'removed'
+  | 'forgotten'
+  /** The device refused the removal: the send is still kept. */
+  | 'not_forgotten'
+  /** Whether the removal worked could not be checked. */
+  | 'forget_unchecked'
   | undefined;
 
 export interface SyncHandlers {
@@ -86,6 +100,8 @@ export interface SyncHandlers {
   readonly askRemove: (operationId: string) => void;
   readonly cancelRemove: () => void;
   readonly remove: (operationId: string) => void;
+  /** Drops one kept send from this device (its list key); nothing is undone at Fixora. */
+  readonly forget: (key: string) => void;
   readonly checkAgain: () => void;
 }
 
@@ -94,6 +110,8 @@ export interface SyncViewProps {
   readonly snapshot: SyncSnapshot;
   readonly current: Readonly<Record<string, CurrentState>>;
   readonly lastTry: (operationId: string) => ReturnType<typeof lastTryWords>;
+  /** What stands of a waiting finding on the device; unset, it waits like any other. */
+  readonly stands?: ((operation: OfflineOperation) => Standing) | undefined;
   readonly told: SendState;
   readonly confirming: string | undefined;
   readonly handlers: SyncHandlers;
@@ -104,12 +122,14 @@ export interface SyncViewProps {
 }
 
 const when = (iso: string): string => whenHere(iso);
+/** The control that asks before it removes one entry: focus goes back to it after "Keep it". */
+const askId = (key: string): string => `sync-ask-${key}`;
 const whenMs = (ms: number): string => whenHere(new Date(ms).toISOString());
 
 function JobLink({ subjectId, text }: { readonly subjectId: string; readonly text: string }) {
   const href = findingsPath(subjectId);
   return href === undefined ? null : (
-    <Link href={href} data-testid="sync-job-link">
+    <Link className="pill" href={href} data-testid="sync-job-link">
       {text}
     </Link>
   );
@@ -117,11 +137,13 @@ function JobLink({ subjectId, text }: { readonly subjectId: string; readonly tex
 
 function Waiting({
   operations,
+  stands,
   lastTry,
   told,
   onSend,
 }: {
   readonly operations: readonly OfflineOperation[];
+  readonly stands: NonNullable<SyncViewProps['stands']>;
   readonly lastTry: SyncViewProps['lastTry'];
   readonly told: SendState;
   readonly onSend: () => void;
@@ -132,23 +154,40 @@ function Waiting({
       <p>
         You saved these while this device was offline. They are not findings until Fixora confirms
         them. The app sends them when the connection is back, or now with Send now.
+        {operations.some((op) => ['provisional', 'suspended'].includes(stands(op)))
+          ? ' One that says so below goes only when you press Send now.'
+          : ''}
       </p>
-      <ul>
+      <ul className="plain">
         {operations.map((op) => {
           const tried = lastTry(op.operation_id);
           return (
-            <li key={op.operation_id} data-testid="sync-waiting-item">
+            <li key={op.operation_id} className="card" data-testid="sync-waiting-item">
               <p>
                 <strong>
                   {op.payload.supersedes_finding_id === null
                     ? 'A finding'
                     : 'A correction of a finding'}
                 </strong>
-                , kept on this device at {when(op.created_at)}
+                , {stands(op) === 'memory' ? 'kept on this page only' : 'kept on this device'} at{' '}
+                {when(op.created_at)}
               </p>
-              <p className="finding-text" data-testid="sync-waiting-text">
+              <p className="finding-text quoted" data-testid="sync-waiting-text">
                 {op.payload.description}
               </p>
+              {stands(op) === 'provisional' ? (
+                <p data-testid="sync-waiting-by-tap">
+                  {ONLY_BY_TAP} Press Send now to send it, or open the job’s findings to forget it.
+                </p>
+              ) : null}
+              {stands(op) === 'suspended' ? (
+                <p data-testid="sync-waiting-forget-not-done">{FORGET_NOT_DONE}</p>
+              ) : stands(op) === 'memory' ? (
+                <p data-testid="sync-waiting-page-only">
+                  This device did not let the app store it, so it is lost if you close this page
+                  before it is sent.
+                </p>
+              ) : null}
               {tried === undefined ? null : <p data-testid="sync-waiting-last-try">{tried}</p>}
               <JobLink subjectId={op.subject_id} text="Open the job’s findings" />
             </li>
@@ -168,15 +207,26 @@ function Waiting({
   );
 }
 
-function Unconfirmed({ list }: { readonly list: UnconfirmedList }) {
+function Unconfirmed({
+  list,
+  confirming,
+  handlers,
+  confirmRef,
+}: {
+  readonly list: UnconfirmedList;
+  readonly confirming: string | undefined;
+  readonly handlers: Pick<SyncHandlers, 'askRemove' | 'cancelRemove' | 'forget'>;
+  readonly confirmRef?: Ref<HTMLDivElement> | undefined;
+}) {
   return (
     <section aria-labelledby="sync-unconfirmed" data-testid="sync-unconfirmed">
       <h2 id="sync-unconfirmed">Sent, but not confirmed by Fixora</h2>
       <p>
         Fixora may or may not have these. The app never sends them again by itself: open each one
-        and use Check with Fixora, which sends the same request again and cannot do it twice.
+        and use Check with Fixora, which sends the same request again and cannot do it twice. If its
+        screen has nothing left to check, you can forget it here.
       </p>
-      <ul>
+      <ul className="rows">
         {list.items.map((item) => (
           <li
             key={item.key}
@@ -184,14 +234,57 @@ function Unconfirmed({ list }: { readonly list: UnconfirmedList }) {
             data-store={item.store}
             data-action={item.action}
           >
-            <strong>{item.label}</strong>, tapped at {whenMs(item.createdAt)}
+            <span className="row-text">
+              <strong>{item.label}</strong>, tapped at {whenMs(item.createdAt)}
+            </span>
             {item.href === undefined ? null : (
               <>
                 {' '}
-                <Link href={item.href} data-testid="sync-unconfirmed-link">
+                <Link className="pill" href={item.href} data-testid="sync-unconfirmed-link">
                   Open it to check with Fixora
                 </Link>
               </>
+            )}{' '}
+            {confirming === item.key ? (
+              <div data-testid="sync-forget-confirm" tabIndex={-1} ref={confirmRef}>
+                <p>
+                  Forget it? This removes it from this device only. If Fixora already took it, it
+                  stays done. If you tapped it a moment ago, it may still be on its way: look at its
+                  screen again in a few minutes before you do it again.
+                </p>
+                <div className="actions">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handlers.forget(item.key);
+                    }}
+                    data-testid="sync-forget-yes"
+                  >
+                    Forget it
+                  </button>
+                  <button
+                    type="button"
+                    className="quiet"
+                    onClick={handlers.cancelRemove}
+                    data-testid="sync-forget-no"
+                  >
+                    Keep it
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="quiet"
+                id={askId(item.key)}
+                aria-label={`Forget it on this device: ${item.label}`}
+                onClick={() => {
+                  handlers.askRemove(item.key);
+                }}
+                data-testid="sync-forget"
+              >
+                Forget it on this device
+              </button>
             )}
           </li>
         ))}
@@ -238,7 +331,7 @@ function CurrentRecord({ state }: { readonly state: CurrentState | undefined }) 
       {view.findings.length === 0 ? (
         <p>Fixora holds no finding of yours on this job.</p>
       ) : (
-        <ul aria-label="Findings Fixora holds now">
+        <ul className="plain quoted" aria-label="Findings Fixora holds now">
           {view.findings.map((f) => (
             <li key={f.id} className="finding-text" data-testid="sync-current-finding">
               {f.text}
@@ -271,6 +364,7 @@ function ReviewItem({
   const review = reviewOf(answer, current ?? { kind: 'loading' });
   return (
     <li
+      className="card"
       data-testid="sync-review-item"
       data-answer={answer.settled.kind}
       data-reapply={review.reapply ? 'true' : 'false'}
@@ -288,7 +382,7 @@ function ReviewItem({
               ? ''
               : ' They were a correction of an earlier finding.'}
           </p>
-          <p className="finding-text" data-testid="sync-review-text">
+          <p className="finding-text quoted" data-testid="sync-review-text">
             {answer.words.text}
           </p>
         </>
@@ -327,34 +421,45 @@ function ReviewItem({
           Need help? {SUPPORT_PATH}. Reference: <code>{answer.correlationId}</code>
         </p>
       )}
-      <JobLink subjectId={answer.subjectId} text="Open the job’s findings" />
-      {confirming ? (
-        <div data-testid="sync-remove-confirm" tabIndex={-1} ref={confirmRef}>
-          <p>Remove it from this list? Your words are kept nowhere else, so they will be gone.</p>
+      <div className="actions">
+        <JobLink subjectId={answer.subjectId} text="Open the job’s findings" />
+        {confirming ? (
+          <div data-testid="sync-remove-confirm" tabIndex={-1} ref={confirmRef}>
+            <p>Remove it from this list? Your words are kept nowhere else, so they will be gone.</p>
+            <div className="actions">
+              <button
+                type="button"
+                onClick={() => {
+                  handlers.remove(answer.operationId);
+                }}
+                data-testid="sync-remove-yes"
+              >
+                Remove
+              </button>
+              <button
+                type="button"
+                className="quiet"
+                onClick={handlers.cancelRemove}
+                data-testid="sync-remove-no"
+              >
+                Keep it
+              </button>
+            </div>
+          </div>
+        ) : (
           <button
             type="button"
+            className="quiet"
+            id={askId(answer.operationId)}
             onClick={() => {
-              handlers.remove(answer.operationId);
+              handlers.askRemove(answer.operationId);
             }}
-            data-testid="sync-remove-yes"
+            data-testid="sync-remove"
           >
-            Remove
-          </button>{' '}
-          <button type="button" onClick={handlers.cancelRemove} data-testid="sync-remove-no">
-            Keep it
+            Remove from this list
           </button>
-        </div>
-      ) : (
-        <button
-          type="button"
-          onClick={() => {
-            handlers.askRemove(answer.operationId);
-          }}
-          data-testid="sync-remove"
-        >
-          Remove from this list
-        </button>
-      )}
+        )}
+      </div>
     </li>
   );
 }
@@ -369,13 +474,16 @@ function Confirmed({
   return (
     <section aria-labelledby="sync-confirmed" data-testid="sync-confirmed">
       <h2 id="sync-confirmed">Confirmed by Fixora</h2>
-      <ul>
+      <ul className="rows">
         {answers.map((a) => (
           <li key={a.operationId} data-testid="sync-confirmed-item">
-            Finding saved. Fixora confirmed it. You kept it on this device at {when(a.queuedAt)}.{' '}
+            <span className="row-text">
+              Finding saved. Fixora confirmed it. You kept it on this device at {when(a.queuedAt)}.
+            </span>{' '}
             <JobLink subjectId={a.subjectId} text="Open the job’s findings" />{' '}
             <button
               type="button"
+              className="quiet"
               onClick={() => {
                 onRemove(a.operationId);
               }}
@@ -394,9 +502,10 @@ function Confirmed({
 export function SyncCenterView(props: SyncViewProps) {
   const { owner, snapshot, current, lastTry, told, confirming, handlers, resultRef, confirmRef } =
     props;
+  const stands = props.stands ?? (() => 'stored' as const);
   if (owner.kind === 'loading') {
     return (
-      <section className="state" data-state="loading" role="status">
+      <section className="state" data-state="loading" data-icon="sync" role="status">
         <p>Checking what this device holds.</p>
       </section>
     );
@@ -406,6 +515,7 @@ export function SyncCenterView(props: SyncViewProps) {
   const hidden = snapshot.waiting.hidden || snapshot.unconfirmed.hidden;
   const others = !hidden && (snapshot.waiting.others || snapshot.unconfirmed.others);
   const empty =
+    snapshot.unread !== true &&
     !hidden &&
     !others &&
     snapshot.waiting.operations.length === 0 &&
@@ -417,6 +527,13 @@ export function SyncCenterView(props: SyncViewProps) {
         <p className="notice" data-testid="sync-owner-memory">
           Fixora could not be reached, so this is what this device holds now. Nothing was sent.
           Reference: <code>{owner.reference}</code>
+        </p>
+      ) : null}
+      {snapshot.unread === true ? (
+        <p className="notice" data-testid="sync-unread">
+          This device cannot read what it keeps right now, so this page may not show everything that
+          is waiting. Nothing was sent or removed. Use Check again in a moment. If this goes on,
+          close the app and open it again.
         </p>
       ) : null}
       {hidden ? (
@@ -439,19 +556,26 @@ export function SyncCenterView(props: SyncViewProps) {
         </p>
       ) : null}
       {resultText(told) === '' ? null : (
-        <p tabIndex={-1} ref={resultRef} data-testid="sync-result" data-result={told}>
+        <p
+          tabIndex={-1}
+          ref={resultRef}
+          className="notice"
+          data-testid="sync-result"
+          data-result={told}
+        >
           {resultText(told)}
         </p>
       )}
       {empty ? (
-        <section className="state" data-state="empty" data-testid="sync-empty">
+        <section className="state" data-state="empty" data-icon="check" data-testid="sync-empty">
+          <h2>All caught up</h2>
           <p>Nothing on this device is waiting to be sent or confirmed.</p>
         </section>
       ) : null}
       {review.length === 0 ? null : (
         <section aria-labelledby="sync-review" data-testid="sync-review">
           <h2 id="sync-review">Needs your review</h2>
-          <ul>
+          <ul className="plain">
             {review.map((a) => (
               <ReviewItem
                 key={a.operationId}
@@ -469,13 +593,26 @@ export function SyncCenterView(props: SyncViewProps) {
         <Waiting
           operations={snapshot.waiting.operations}
           lastTry={lastTry}
+          stands={stands}
           told={told}
           onSend={handlers.sendNow}
         />
       )}
-      {snapshot.unconfirmed.items.length === 0 ? null : <Unconfirmed list={snapshot.unconfirmed} />}
+      {snapshot.unconfirmed.items.length === 0 ? null : (
+        <Unconfirmed
+          list={snapshot.unconfirmed}
+          confirming={confirming}
+          handlers={handlers}
+          confirmRef={confirmRef}
+        />
+      )}
       {confirmed.length === 0 ? null : <Confirmed answers={confirmed} onRemove={handlers.remove} />}
-      <button type="button" onClick={handlers.checkAgain} data-testid="sync-check-again">
+      <button
+        type="button"
+        className="quiet"
+        onClick={handlers.checkAgain}
+        data-testid="sync-check-again"
+      >
         Check again
       </button>
     </div>
@@ -490,11 +627,19 @@ export function toldText(told: SendState): string {
     told === 'not_sent' ||
     told === 'no_answer' ||
     told === 'nothing_left' ||
-    told === 'some_done'
+    told === 'some_done' ||
+    told === 'unchecked' ||
+    told === 'unconfirmed'
   )
     return resultText(told);
   if (told === 'offline') return 'This device is offline, so nothing was sent.';
-  if (told === 'removed') return resultText('removed');
+  if (
+    told === 'removed' ||
+    told === 'forgotten' ||
+    told === 'not_forgotten' ||
+    told === 'forget_unchecked'
+  )
+    return resultText(told);
   return '';
 }
 
@@ -509,7 +654,17 @@ export function resultText(told: SendState): string {
     return 'Nothing was waiting any more, so nothing was sent. It may have been sent from another tab; any answer it got is shown on this page.';
   if (told === 'not_sent')
     return 'Nothing was sent. The app could not check with Fixora who is signed in. Use Check again when you are connected.';
+  if (told === 'unchecked')
+    return 'This device cannot read what it keeps right now, so nothing was sent or removed just now. Anything already kept stays kept. Try again in a moment.';
+  if (told === 'unconfirmed')
+    return 'We could not confirm this. Fixora may or may not have received it. Anything this device still keeps is shown below. Check it again in a moment.';
   if (told === 'removed') return 'Removed from this list.';
+  if (told === 'forgotten')
+    return 'Forgotten on this device. If Fixora already took it, it stays done.';
+  if (told === 'not_forgotten')
+    return 'This device did not let the app remove it, so it is still kept here. Nothing was sent. Try again, or free some space on this device first.';
+  if (told === 'forget_unchecked')
+    return 'This device could not show right then whether it was removed. If it is still listed below, forget it again in a moment.';
   return '';
 }
 
@@ -556,15 +711,17 @@ export async function openSync(deps: OpenSyncDeps): Promise<OwnerState> {
 /** The snapshot of the device and this tab's answers, for an owner (or none). */
 export function snapshotOf(
   stores: SyncStores,
-  queue: Parameters<typeof waitingOf>[0],
+  queue: Parameters<typeof waitingOf>[0] & Parameters<typeof listsAreWhole>[1],
   answers: readonly LoggedAnswer[],
   ownerId: string | undefined,
 ): SyncSnapshot {
+  const whole = listsAreWhole(stores, queue);
   return {
     waiting: waitingOf(queue, ownerId),
     unconfirmed: unconfirmedOf(stores, ownerId),
     // the log is this session's (cleared at every sign-out); filtered to the owner when known
     answers: ownerId === undefined ? answers : answers.filter((a) => a.ownerId === ownerId),
+    unread: !whole || !listsAreWhole(stores, queue),
   };
 }
 
@@ -584,6 +741,8 @@ export function SyncCenterScreen() {
   const [current, setCurrent] = useState<Readonly<Record<string, CurrentState>>>({});
   const [told, setTold] = useState<SendState>(undefined);
   const [confirming, setConfirming] = useState<string | undefined>(undefined);
+  /** The entry the person chose to keep, a new object each time. */
+  const [keptKey, setKeptKey] = useState<{ readonly key: string } | undefined>(undefined);
   /** Counts the person's actions, so focus moves to each new result (review MINOR-5). */
   const [acted, setActed] = useState(0);
   const [readTick, setReadTick] = useState(0);
@@ -601,10 +760,15 @@ export function SyncCenterScreen() {
     const ownerId = ownerRef.current;
     if (!mounted.current || ownerId === null) return;
     const answers = offline.replayer.answers();
-    setSnapshot(snapshotOf(stores, offline.queue, answers, ownerId));
+    const next = snapshotOf(stores, offline.queue, answers, ownerId);
+    setSnapshot(next);
     // the confirm state closes when what it names is gone
     setConfirming((c) =>
-      c !== undefined && !answers.some((a) => a.operationId === c) ? undefined : c,
+      c !== undefined &&
+      !answers.some((a) => a.operationId === c) &&
+      !next.unconfirmed.items.some((item) => item.key === c)
+        ? undefined
+        : c,
     );
   }, [offline, stores]);
 
@@ -678,6 +842,9 @@ export function SyncCenterScreen() {
   useEffect(() => {
     if (confirming !== undefined) confirmRef.current?.focus();
   }, [confirming]);
+  useEffect(() => {
+    if (keptKey !== undefined) document.getElementById(askId(keptKey.key))?.focus();
+  }, [keptKey]);
 
   // S-7: Fixora's record of each job under review, read fresh (never compared or merged)
   useEffect(() => {
@@ -719,10 +886,18 @@ export function SyncCenterScreen() {
       reporter.report({ kind: 'funnel', name: 'sync_send_now', route: ROUTE });
       setTold('sending');
       // final review MINOR-1 (c): what still waits is counted for the person the round was sent for
+      // the tap is for the findings listed on the page, never for one kept since (section 10)
+      const listed = snapshot.waiting.operations.map((op) => op.operation_id);
+      // and takes an earlier "Forget it" of them back, before anything is waited for
+      for (const op of snapshot.waiting.operations)
+        offline.queue.takeBack(op.owner_id, op.operation_id);
       void roundOfSendNow({
         ownerNow: () => ownerRef.current,
-        run: () => offline.replayer.replay(),
-        waitingFor: (ownerId) => offline.queue.list(ownerId).length,
+        run: () => offline.replayer.replay(listed),
+        waitingFor: (ownerId) =>
+          offline.queue.list(ownerId).filter((op) => listed.includes(op.operation_id)).length,
+        canRead: () => offline.queue.canRead(),
+        wentOut: () => listed.some((id) => offline.replayer.wentOut(id)),
       }).then((outcome) => {
         if (!mounted.current) return;
         setTold(outcome);
@@ -739,6 +914,7 @@ export function SyncCenterScreen() {
       setConfirming(operationId);
     },
     cancelRemove: () => {
+      if (confirming !== undefined) setKeptKey({ key: confirming });
       setConfirming(undefined);
     },
     remove: (operationId) => {
@@ -747,6 +923,19 @@ export function SyncCenterScreen() {
       reporter.report({ kind: 'funnel', name: 'sync_answer_removed', route: ROUTE });
       setTold('removed');
       setActed((n) => n + 1);
+    },
+    forget: (key) => {
+      setConfirming(undefined);
+      const ownerId = ownerRef.current;
+      const now = typeof ownerId === 'string' ? forgetUnconfirmed(stores, ownerId, key) : 'kept';
+      if (now === 'forgotten')
+        reporter.report({ kind: 'funnel', name: 'sync_unconfirmed_forgotten', route: ROUTE });
+      // `gone`: another tab had already got its answer; either way this device keeps it no more
+      setTold(
+        now === 'kept' ? 'not_forgotten' : now === 'unchecked' ? 'forget_unchecked' : 'forgotten',
+      );
+      setActed((n) => n + 1);
+      refresh();
     },
     checkAgain: () => {
       restartRecords({
@@ -776,6 +965,7 @@ export function SyncCenterScreen() {
         snapshot={snapshot}
         current={current}
         lastTry={lastTry}
+        stands={(op) => offline.queue.standing(op.owner_id, op.operation_id)}
         told={told}
         confirming={confirming}
         handlers={handlers}

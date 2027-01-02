@@ -160,10 +160,28 @@ describe('offers that left the list (FIX-TECH-002 D3)', () => {
   it('reads the closed state from the server, or nothing when the read fails', async () => {
     expect(
       await loadClosedState(reader({ getJobOffer: ok(offer({ state: 'WITHDRAWN' })) }), 'o1', 'c'),
-    ).toBe('WITHDRAWN');
+    ).toEqual({ kind: 'state', state: 'WITHDRAWN' });
     expect(
       await loadClosedState(reader({ getJobOffer: api(503, 'DATABASE_UNAVAILABLE') }), 'o1', 'c'),
-    ).toBe(undefined);
+    ).toEqual({ kind: 'unreadable' });
+  });
+  it('says when the server does not show the offer to the person any more', async () => {
+    expect(
+      await loadClosedState(
+        reader({ getJobOffer: api(403, 'FULFILLMENT_ACTOR_NOT_PERMITTED') }),
+        'o1',
+        'c',
+      ),
+    ).toEqual({ kind: 'refused' });
+  });
+  it('says when it is the account that is refused, not this offer only', async () => {
+    expect(
+      await loadClosedState(
+        reader({ getJobOffer: api(403, 'IDENTITY_ACCOUNT_RESTRICTED') }),
+        'o1',
+        'c',
+      ),
+    ).toMatchObject({ kind: 'account_refused', state: 'account_restricted' });
   });
   it('indexes the copy by own keys only', () => {
     expect(closedCopy('__proto__')).toBe(CLOSED_FALLBACK);

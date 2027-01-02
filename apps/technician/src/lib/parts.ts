@@ -382,9 +382,7 @@ export type PartSettled =
   | { readonly kind: 'not_delivered' }
   /** No answer could be had: it may or may not have been saved, the key is kept. */
   | { readonly kind: 'unconfirmed' }
-  /** Refused by the pipeline before any route ran (`API_ACTOR_NOT_REGISTERED`): nothing was saved. */
-  | { readonly kind: 'refused' }
-  /** An answer this table does not know: unknown, the key is KEPT, with the support reference. */
+  /** The account is refused, or an answer this table does not know: unknown, the key is KEPT. */
   | { readonly kind: 'failed'; readonly state: string; readonly reference: string };
 
 /** The request fields a person can act on, in plain words; any other name is not shown. */
@@ -434,7 +432,6 @@ const NOT_TAKEN: ReadonlySet<string> = new Set([
   'session_expired',
   'provider_unavailable',
 ]);
-const REFUSED_BEFORE_ROUTE: ReadonlySet<string> = new Set(['not_registered']);
 /** The two reasons the corrected row is refused (`details.precondition`). */
 const STALE_CORRECTION: ReadonlySet<string> = new Set([
   'SUPERSEDED_ROW_UNKNOWN',
@@ -463,7 +460,6 @@ export function settlePart(outcome: CommandOutcome<WorkOrderCommandResponse>): P
   if (state === 'conflict') return { kind: 'changed' };
   if (state === 'validation') return { kind: 'invalid', fields: namedFields(failure) };
   if (NOT_TAKEN.has(state)) return { kind: 'not_delivered' };
-  if (REFUSED_BEFORE_ROUTE.has(state)) return { kind: 'refused' };
   return { kind: 'failed', state, reference: failure.correlationId };
 }
 

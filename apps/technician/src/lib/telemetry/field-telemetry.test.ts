@@ -1,10 +1,11 @@
 import type { ApiClient, ApiFailure, ApiResult } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
-import { OFFLINE_QUEUE_STORAGE_KEY, createOfflineQueue } from '../offline-queue';
+import { createOfflineQueue } from '../offline-queue';
 import { createReplayer } from '../offline-replay';
 import { type ClientReport, createReporter } from '../reporting';
 import { observeApi, startFieldTelemetry } from './field-telemetry';
+import { testDevice } from '../device.test-support';
 
 /**
  * FIX-TECH-019 AC-2 (unit half): the correlation id a report carries is the one the API call sent.
@@ -194,16 +195,7 @@ describe('startFieldTelemetry (D-7, D-8)', () => {
 
 describe('the offline replay carries the envelope correlation id (D-10)', () => {
   it('the replayed request sends the id the queued finding was stored with, and the committed report carries the same id (T-FT-5)', async () => {
-    let stored: string | null = null;
-    const storage = {
-      getItem: (key: string) => (key === OFFLINE_QUEUE_STORAGE_KEY ? stored : null),
-      setItem: (_k: string, v: string) => {
-        stored = v;
-      },
-      removeItem: () => {
-        stored = null;
-      },
-    };
+    const storage = testDevice();
     const queue = createOfflineQueue(storage, {
       now: () => Date.parse('2030-01-05T15:00:00.000Z'),
     });
@@ -299,16 +291,7 @@ describe('the conflict and refused replays carry the envelope correlation id too
   } as const;
   for (const [outcome, answer] of Object.entries(answers)) {
     it(`a ${outcome} replay reports offline_operation_${outcome} with the id the request sent (T-FT-6 ${outcome})`, async () => {
-      let stored: string | null = null;
-      const storage = {
-        getItem: (key: string) => (key === OFFLINE_QUEUE_STORAGE_KEY ? stored : null),
-        setItem: (_k: string, v: string) => {
-          stored = v;
-        },
-        removeItem: () => {
-          stored = null;
-        },
-      };
+      const storage = testDevice();
       const queue = createOfflineQueue(storage, {
         now: () => Date.parse('2030-01-05T15:00:00.000Z'),
       });

@@ -118,6 +118,17 @@ describe('loadTechnicianContext (FIX-TECH-001 AC-1, AC-3)', () => {
     });
   });
 
+  it('a company name read refused for the account refuses the whole read, not the name only', async () => {
+    const s = scripted({
+      memberships: memberships(ORG_A),
+      self: { [ORG_A]: technician(ORG_A) },
+      company: { [ORG_A]: api(403, 'IDENTITY_ACCOUNT_RESTRICTED') },
+    });
+    expect(await loadTechnicianContext(s.api, 'c')).toEqual(
+      api(403, 'IDENTITY_ACCOUNT_RESTRICTED'),
+    );
+  });
+
   it('one card per organization with a profile, in the server order', async () => {
     const s = scripted({
       memberships: memberships(ORG_A, ORG_B),

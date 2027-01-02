@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 
 import { clearFindingIntentsOnSignOut, createFindingIntentStore } from './finding-intents';
 import { findWorkOrder, loadFindings } from './findings';
-import type { StorageLike } from './job-intents';
 import { clearPartIntentsOnSignOut, createPartIntentStore } from './part-intents';
 import { loadEquipment, loadParts } from './parts';
 import { loadScope } from './scope';
@@ -15,6 +14,7 @@ import {
 } from './scope-change-intents';
 import { clearScopeIntentsOnSignOut, createScopeIntentStore } from './scope-intents';
 import { isExpiredAnswer } from './use-load';
+import { testDevice } from './device.test-support';
 
 /**
  * FIX-TECH-OWNER-BIND-3: each job-intent screen's OWN load (open, "Read ... again") reads
@@ -57,19 +57,7 @@ const outage: ApiResult<never> = {
   },
 };
 
-function memoryStorage(): StorageLike & { readonly keys: () => string[] } {
-  const items = new Map<string, string>();
-  return {
-    getItem: (key) => items.get(key) ?? null,
-    setItem: (key, value) => {
-      items.set(key, value);
-    },
-    removeItem: (key) => {
-      items.delete(key);
-    },
-    keys: () => [...items.keys()],
-  };
-}
+const memoryStorage = testDevice;
 
 /**
  * A device signed in as A, with one stored send of A in each of the four job-intent stores. `after`

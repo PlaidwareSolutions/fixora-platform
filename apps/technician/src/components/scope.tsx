@@ -2,7 +2,15 @@
 
 import { type ClientState, classifyFailure, createCorrelation } from '@fixora/api-client';
 import Link from 'next/link';
-import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  type Ref,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 
 import { useMountBinding, useServices } from '../lib/app-context';
 import { isRequestId } from '../lib/brief';
@@ -18,6 +26,7 @@ import {
   readPriceEntry,
 } from '../lib/price-entry';
 import { jobSendRefusal, ownerAllows } from '../lib/owner';
+import { type AccountRefusal, accountRefusalOf, isAccountRefusal } from '../lib/refusal';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
 import {
   ROUTES,
@@ -53,9 +62,12 @@ import { whenHere } from '../lib/time';
 import { isExpiredAnswer } from '../lib/use-load';
 import { type Confirming, confirmedBody, reviewDraft, stillNamed } from '../lib/confirm-state';
 import { NotForRelease, PriceFields, PriceLines, VersionPrice } from './price-fields';
+import { keptSend, refusedForget } from '../lib/kept-sends';
+import { endedElsewhere, stillStored, storedOutcome } from '../lib/shown-send';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { StateView } from './state-view';
+import { type SendNoticeKind, useSendNotice } from './send-notice';
 
 /**
  * The scope screen (FIX-TECH-008). The job's scope as Service Execution holds it: the current
@@ -153,7 +165,6 @@ export const SETTLED_TITLES: Readonly<Record<Settled['kind'], string>> = Object.
   confirm_minimum_unusable: 'Fixora cannot take a price for this job right now',
   confirm_not_delivered: 'Fixora could not take your scope right now',
   confirm_unconfirmed: 'We could not confirm whether your scope was confirmed',
-  confirm_refused: 'Fixora did not take this confirmation',
   confirm_failed: 'We could not confirm whether your scope was confirmed',
   confirm_offline: 'You are offline, so nothing was sent',
   started: 'Work started. Fixora confirmed it.',
@@ -163,7 +174,6 @@ export const SETTLED_TITLES: Readonly<Record<Settled['kind'], string>> = Object.
   start_key_reused: 'This request changed nothing',
   start_not_delivered: 'Fixora could not take your request right now',
   start_unconfirmed: 'We could not confirm whether work was started',
-  start_refused: 'Fixora did not take this request',
   start_failed: 'We could not confirm whether work was started',
   start_offline: 'You are offline, so nothing was sent',
 });
@@ -184,10 +194,8 @@ const SETTLED_BODIES: Readonly<Record<Settled['kind'], string>> = Object.freeze(
   confirm_not_delivered: 'It was not saved. Try again in a moment; your words are kept.',
   confirm_unconfirmed:
     'It may or may not have been confirmed. Checking with Fixora sends the same scope again and cannot confirm it twice.',
-  confirm_refused:
-    'Nothing was saved. Fixora does not say why here. If you think this is wrong, contact your company or Fixora.',
   confirm_failed:
-    'This app could not read the answer from Fixora, so it may or may not have been confirmed. Checking with Fixora sends the same scope again and cannot confirm it twice.',
+    'The last answer from Fixora does not say whether it was taken, so it may or may not have been confirmed. Checking with Fixora sends the same scope again and cannot confirm it twice.',
   confirm_offline:
     'A scope is confirmed only while Fixora can check it, so it is never kept to send later. Your words are kept below; confirm again once you are connected.',
   started: 'Fixora now holds the work on this job as started.',
@@ -201,10 +209,8 @@ const SETTLED_BODIES: Readonly<Record<Settled['kind'], string>> = Object.freeze(
   start_not_delivered: 'Nothing was changed by this request. Try again in a moment.',
   start_unconfirmed:
     'It may or may not have been started. Checking with Fixora sends the same request again and cannot start it twice.',
-  start_refused:
-    'This request changed nothing. Fixora does not say why here. If you think this is wrong, contact your company or Fixora.',
   start_failed:
-    'This app could not read the answer from Fixora, so it may or may not have been started. Checking with Fixora sends the same request again and cannot start it twice.',
+    'The last answer from Fixora does not say whether it was taken, so it may or may not have been started. Checking with Fixora sends the same request again and cannot start it twice.',
   start_offline: 'Nothing was kept to send later. Start work again once you are connected.',
 });
 
@@ -955,6 +961,13 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
   /** The signed-in person as the server names them; the owner of this device's sends. */
   const ownerRef = useRef<string | undefined>(undefined);
   const focusRef = useRef<HTMLElement>(null);
+  const { node: sendNotice, say, clear: clearNotice } = useSendNotice();
+  /** The send the page shows: its buttons mean that one, never another stored since. */
+  const shownKey = outcome?.kind === 'pending' ? outcome.intent.idempotencyKey : undefined;
+  const shownKeyRef = useRef(shownKey);
+  useLayoutEffect(() => {
+    shownKeyRef.current = shownKey;
+  }, [shownKey]);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const route = '/jobs/[requestId]/scope';
   // FIX-TECH-019 Part 2: the screen's one holdsUnsent signal
@@ -971,7 +984,7 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
   /** The owner's unresolved send of this job; nothing while the owner is not known. */
   const held = useCallback((): ScopeIntent | undefined => {
     const owner = ownerRef.current;
-    return owner === undefined ? undefined : store.get(requestId, owner);
+    return owner === undefined ? undefined : store.peek(requestId, owner);
   }, [store, requestId]);
 
   const announce = useCallback((next: Outcome | undefined) => {
@@ -987,94 +1000,138 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
     setAttempt((n) => n + 1);
   }, []);
 
-  /** Sends the stored intent; the screen only ever shows what the server answered. */
-  const run = useCallback(async () => {
-    const intent = held();
-    if (intent === undefined || sendingRef.current) return;
-    sendingRef.current = true;
-    // shown at once, so an earlier answer is never left on the page while the person is read
-    // again; a refusal drops it
-    announce({ kind: 'sending', action: intent.action });
-    try {
-      // G-OWNER-BIND-2: what a send stopped by the owner check does (lib/owner.ts)
-      const refusal = jobSendRefusal({
-        clearOutcome: () => {
-          if (mounted.current) setOutcome(undefined);
-        },
-        forget: () => {
-          if (!mounted.current) return;
-          setDraft(EMPTY_DRAFT);
-          setOutcome(undefined);
-          setProblem(undefined);
-          setPriceShown(false);
-          confirmingRef.current = undefined;
-          setConfirming(undefined);
-        },
-        show: (next) => {
-          if (!mounted.current) return;
-          setScreen(next);
-          setRefreshing(false);
-        },
-        reload: () => {
-          if (mounted.current) setAttempt((n) => n + 1);
-        },
-      });
-      // G-OWNER-BIND-2: the person signed in is read again right before the stored key goes out;
-      // anyone else (or no answer) and nothing is sent
-      const gate = await ownerAllows(
-        api,
-        bound,
-        intent.ownerId,
-        createCorrelation().correlationId,
-        refusal,
-      );
-      if (gate === undefined) return;
-      const outcomeOf = await sendScopeIntent(api, gate.session, intent);
-      // G-OWNER-BIND-2: a retry dropped after a renewal to someone else: nothing more is done here
-      if (gate.stopped()) return;
-      const settled: ScopeSettled =
-        intent.action === 'start' ? settleStart(outcomeOf) : settleConfirm(outcomeOf);
-      if (resolvesScope(settled)) store.resolve(requestId, intent.idempotencyKey);
-      if (!resolvesScope(settled)) {
-        announce({
-          kind: 'pending',
-          intent,
-          ...(settled.kind === 'confirm_not_delivered' || settled.kind === 'start_not_delivered'
-            ? { notTaken: true }
-            : {}),
-          // review m1: an answer this app could not read keeps its key and its support reference
-          ...(settled.kind === 'confirm_failed' || settled.kind === 'start_failed'
-            ? { reference: settled.reference }
-            : {}),
-        });
-        return;
-      }
-      if (settled.kind === 'confirmed') {
-        reporter.report({ kind: 'funnel', name: 'scope_confirmation_completed', route });
-        if (mounted.current) setDraft(EMPTY_DRAFT);
-      } else if (settled.kind === 'started') {
-        reporter.report({ kind: 'funnel', name: 'work_started', route });
-      } else if (isConfirmRefusal(settled) && mounted.current) {
-        // a refusal loses no draft: the words sent are the words kept (the intent is the owner's own);
-        // the typed amounts stay as the person typed them (FIX-TECH-021 D-10)
-        const sent = intent.body as ConfirmBody;
-        // review NOTE (D-10): the amounts sent are restored when the form holds none (a reload)
-        setDraft((current) => ({
-          text: sent.work_description,
-          price: isEmptyPriceDraft(current.price) ? draftFromPrice(sent.price) : current.price,
-        }));
-      }
-      announce({
-        kind: 'settled',
-        settled,
-        ...(outcomeOf.ok ? {} : { reference: outcomeOf.failure.correlationId }),
-      });
-      // read again so the page shows the server's scope and what it accepts now
+  /** The send on the page is not the stored one any more: what is stored now is shown, nothing is sent. */
+  const showStored = useCallback(
+    (why: SendNoticeKind = 'elsewhere') => {
+      const now = held();
+      announce(now === undefined ? undefined : { kind: 'pending', intent: now, initial: true });
+      say(why);
       reread();
-    } finally {
-      sendingRef.current = false;
-    }
-  }, [api, bound, reporter, requestId, store, announce, held, reread]);
+    },
+    [announce, held, reread, say],
+  );
+
+  /**
+   * A send heard that the account is refused: nothing of the job stays on the page, and a read still
+   * out brings nothing back. The stored send and the words typed are kept.
+   */
+  const refused = useCallback(
+    (refusal: AccountRefusal) => {
+      if (!mounted.current) return;
+      gate.begin();
+      viewRef.current = undefined;
+      confirmingRef.current = undefined;
+      setConfirming(undefined);
+      setScreen({ phase: 'error', ...refusal });
+      setRefreshing(false);
+    },
+    [gate],
+  );
+
+  /** Sends the stored intent; the screen only ever shows what the server answered. */
+  const run = useCallback(
+    async (intent: ScopeIntent) => {
+      if (sendingRef.current) return;
+      sendingRef.current = true;
+      // shown at once, so an earlier answer is never left on the page while the person is read
+      // again; a refusal drops it
+      clearNotice();
+      announce({ kind: 'sending', action: intent.action });
+      try {
+        // G-OWNER-BIND-2: what a send stopped by the owner check does (lib/owner.ts)
+        const refusal = jobSendRefusal({
+          clearOutcome: () => {
+            if (mounted.current) setOutcome(undefined);
+          },
+          forget: () => {
+            if (!mounted.current) return;
+            setDraft(EMPTY_DRAFT);
+            setOutcome(undefined);
+            setProblem(undefined);
+            setPriceShown(false);
+            confirmingRef.current = undefined;
+            setConfirming(undefined);
+          },
+          show: (next) => {
+            if (!mounted.current) return;
+            if (next.phase === 'error' && isAccountRefusal(next.state)) {
+              refused(next);
+              return;
+            }
+            setScreen(next);
+            setRefreshing(false);
+          },
+          reload: () => {
+            if (mounted.current) setAttempt((n) => n + 1);
+          },
+        });
+        // G-OWNER-BIND-2: the person signed in is read again right before the stored key goes out;
+        // anyone else (or no answer) and nothing is sent
+        const gate = await ownerAllows(
+          api,
+          bound,
+          intent.ownerId,
+          createCorrelation().correlationId,
+          refusal,
+          keptSend(
+            () =>
+              ownerRef.current === intent.ownerId
+                ? store.standing(intent.ownerId, intent.idempotencyKey)
+                : 'gone',
+            showStored,
+          ),
+        );
+        if (gate === undefined) return;
+        const outcomeOf = await sendScopeIntent(api, gate.session, intent);
+        // G-OWNER-BIND-2: a retry dropped after a renewal to someone else: nothing more is done here
+        if (gate.stopped()) return;
+        const heard = accountRefusalOf(outcomeOf);
+        if (heard !== undefined) refused(heard);
+        const settled: ScopeSettled =
+          intent.action === 'start' ? settleStart(outcomeOf) : settleConfirm(outcomeOf);
+        if (resolvesScope(settled)) store.resolve(requestId, intent.idempotencyKey, intent.ownerId);
+        if (!resolvesScope(settled)) {
+          announce({
+            kind: 'pending',
+            intent,
+            ...(settled.kind === 'confirm_not_delivered' || settled.kind === 'start_not_delivered'
+              ? { notTaken: true }
+              : {}),
+            // review m1: an answer this app could not read keeps its key and its support reference
+            ...(settled.kind === 'confirm_failed' || settled.kind === 'start_failed'
+              ? { reference: settled.reference }
+              : {}),
+          });
+          return;
+        }
+        if (settled.kind === 'confirmed') {
+          reporter.report({ kind: 'funnel', name: 'scope_confirmation_completed', route });
+          if (mounted.current) setDraft(EMPTY_DRAFT);
+        } else if (settled.kind === 'started') {
+          reporter.report({ kind: 'funnel', name: 'work_started', route });
+        } else if (isConfirmRefusal(settled) && mounted.current) {
+          // a refusal loses no draft: the words sent are the words kept (the intent is the owner's own);
+          // the typed amounts stay as the person typed them (FIX-TECH-021 D-10)
+          const sent = intent.body as ConfirmBody;
+          // review NOTE (D-10): the amounts sent are restored when the form holds none (a reload)
+          setDraft((current) => ({
+            text: sent.work_description,
+            price: isEmptyPriceDraft(current.price) ? draftFromPrice(sent.price) : current.price,
+          }));
+        }
+        announce({
+          kind: 'settled',
+          settled,
+          ...(outcomeOf.ok ? {} : { reference: outcomeOf.failure.correlationId }),
+        });
+        // read again so the page shows the server's scope and what it accepts now
+        if (heard === undefined) reread();
+      } finally {
+        sendingRef.current = false;
+      }
+    },
+    [api, bound, reporter, requestId, store, announce, refused, reread, showStored, clearNotice],
+  );
 
   useEffect(() => {
     const token = gate.begin();
@@ -1115,11 +1172,12 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
       ownerRef.current = owner;
       // a stored send is shown first (never resent by itself); read the store NOW and only the owner's
       const still = store.get(requestId, owner);
-      if (still !== undefined && !sendingRef.current) {
-        setOutcome((current) =>
-          current?.kind === 'pending' ? current : { kind: 'pending', intent: still, initial: true },
-        );
-      }
+      // the send on the page ended in another tab: it does not go without a sentence
+      const ended = sendingRef.current
+        ? undefined
+        : endedElsewhere([store], requestId, owner, shownKeyRef.current);
+      if (ended !== undefined) say(ended);
+      if (!sendingRef.current) setOutcome((current) => storedOutcome(current, still));
       if (found.data.kind === 'absent') {
         apply({ phase: 'absent' });
         return;
@@ -1152,7 +1210,7 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
       reporter.report({ kind: 'funnel', name: 'scope_viewed', route });
       apply({ phase: 'ready', view });
     })();
-  }, [api, session, reporter, requestId, attempt, store, valid, gate]);
+  }, [api, session, reporter, requestId, attempt, store, valid, gate, say]);
 
   // the controls that had focus are gone once a result replaces them: focus moves to the result
   const focusKey = takesFocus(outcome)
@@ -1178,12 +1236,16 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
     const owner = ownerRef.current;
     if (view === undefined || owner === undefined) return;
     const begun = store.begin(requestId, owner, view.workOrderId, action, body);
+    if (begun.kind === 'unreadable') {
+      say('unchecked');
+      return;
+    }
     if (begun.kind === 'blocked') {
       const other = held();
       if (other !== undefined) announce({ kind: 'pending', intent: other });
       return;
     }
-    void run();
+    void run(begun.intent);
   };
 
   const closeConfirm = (): void => {
@@ -1256,22 +1318,34 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
     },
     // "Check with Fixora" / "Try again": the same stored key and body, so the server returns the prior result
     check: () => {
-      if (held() !== undefined) void run();
-      else reread();
+      const mine = stillStored(held(), shownKey);
+      if (mine !== undefined) {
+        store.takeBack(mine.ownerId, mine.idempotencyKey);
+        void run(mine);
+      } else showStored();
     },
     // the person may drop their own stored send; it undoes nothing on the server
     forget: () => {
       // Part 2 D-5: after "Forget it" nothing is reported until the person changes the form
       unsent.release();
-      const mine = held();
-      if (mine !== undefined) store.resolve(requestId, mine.idempotencyKey);
-      if (mine?.action === 'confirm' && draft.text.trim() === '') {
+      const mine = stillStored(held(), shownKey);
+      if (mine === undefined) {
+        showStored();
+        return;
+      }
+      if (!store.forget(requestId, mine.idempotencyKey, mine.ownerId)) {
+        // the device refused the removal, or cannot say: the send is still kept, and the page says so
+        showStored(refusedForget(store.standing(mine.ownerId, mine.idempotencyKey)));
+        return;
+      }
+      if (mine.action === 'confirm' && draft.text.trim() === '') {
         const sent = mine.body as ConfirmBody;
         setDraft((current) => ({
           text: sent.work_description,
           price: isEmptyPriceDraft(current.price) ? draftFromPrice(sent.price) : current.price,
         }));
       }
+      clearNotice();
       announce(undefined);
       reread();
     },
@@ -1283,6 +1357,7 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
 
   return (
     <>
+      {sendNotice}
       <ScopeBody
         screen={screen}
         draft={draft}

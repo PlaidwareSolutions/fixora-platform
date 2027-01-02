@@ -1,6 +1,6 @@
 'use client';
 
-import { classifyFailure, createCorrelation } from '@fixora/api-client';
+import { type ClientState, classifyFailure, createCorrelation } from '@fixora/api-client';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
@@ -18,6 +18,7 @@ import {
   watchConnectivity,
   isEarningsRefusal,
 } from '../lib/earnings';
+import { accountRefusalOf } from '../lib/refusal';
 import { ROUTES } from '../lib/routes';
 import { whenHere } from '../lib/time';
 import { isExpiredAnswer, useLoad } from '../lib/use-load';
@@ -59,20 +60,28 @@ export function EarningsList({
     <section aria-labelledby={headingId}>
       <h3 id={headingId}>Completed jobs</h3>
       {view.jobs.length === 0 ? (
-        <p data-testid="earnings-empty">Fixora holds no completed job of yours here yet.</p>
+        <div className="empty">
+          <span className="icon-chip" data-icon="wallet" aria-hidden="true" />
+          <p data-testid="earnings-empty">Fixora holds no completed job of yours here yet.</p>
+        </div>
       ) : (
-        <ul className="earnings" data-testid="earnings-list">
+        <ul className="rows" data-testid="earnings-list">
           {view.jobs.map((job) => (
             <li
               key={job.workOrderId}
               data-testid="earnings-job"
               data-work-order-id={job.workOrderId}
             >
-              <span>Job completed {whenHere(job.completedAt)}</span>
+              <span className="icon-chip" data-icon="check" aria-hidden="true" />
+              <div className="row-text">
+                <span className="row-title">Job completed {whenHere(job.completedAt)}</span>
+              </div>
               {job.payouts.length === 0 ? (
-                <p data-testid="payout-none">No payout recorded yet</p>
+                <p className="row-note" data-testid="payout-none">
+                  No payout recorded yet
+                </p>
               ) : (
-                <ul aria-label="Payouts for this job">
+                <ul className="plain payouts" aria-label="Payouts for this job">
                   {job.payouts.map((payout, index) => {
                     const copy = payoutStatusCopy(payout.status);
                     return (
@@ -90,7 +99,7 @@ export function EarningsList({
                             <code data-testid="payout-status-code">{payout.status}</code>
                           </>
                         )}{' '}
-                        <span>(since {whenHere(payout.statusChangedAt)})</span>
+                        <span className="row-note">(since {whenHere(payout.statusChangedAt)})</span>
                       </li>
                     );
                   })}
@@ -134,7 +143,7 @@ export function EarningsBody({
   if (display.kind === 'loading') return <StateView state="loading" />;
   if (display.kind === 'error') {
     return display.state === 'forbidden' || display.state === 'not_found' ? (
-      <section className="state" data-testid="earnings-unavailable">
+      <section className="state" data-icon="lock" data-testid="earnings-unavailable">
         <p>
           Your earnings are not available here. Ask your company or Fixora support if this is not
           expected.
@@ -155,20 +164,30 @@ export function EarningsBody({
       {display.kind === 'stale' ? (
         <StaleNotice view={display.view} reason={display.reason} />
       ) : (
-        <p data-testid="earnings-current">As Fixora answered at {whenHere(display.view.asOf)}.</p>
+        <p className="footnote" data-testid="earnings-current">
+          As Fixora answered at {whenHere(display.view.asOf)}.
+        </p>
       )}
       <EarningsList view={display.view} headingId={headingId} />
     </>
   );
 }
 
+interface AccountRefusal {
+  readonly state: ClientState;
+  readonly reference: string;
+}
+
 /** One company's earnings: read on open, on reconnect and by hand; the last good answer in memory. */
 export function EarningsPanel({
   contractorId,
   contractorName,
+  onRefused,
 }: {
   readonly contractorId: string;
   readonly contractorName: string | undefined;
+  /** The account is refused: no company's list is shown any more, not this one only. */
+  readonly onRefused: (refusal: AccountRefusal) => void;
 }) {
   const { api, session, reporter } = useServices();
   // each read is one attempt; only the answer of the latest attempt applies (an older answer that
@@ -206,11 +225,13 @@ export function EarningsPanel({
           attempt,
           read: { phase: 'error', state, correlationId: answer.failure.correlationId },
         });
+        const refusal = accountRefusalOf(answer);
+        if (refusal !== undefined) onRefused(refusal);
       });
     return () => {
       live = false;
     };
-  }, [api, session, reporter, contractorId, attempt]);
+  }, [api, session, reporter, contractorId, attempt, onRefused]);
 
   // D-11: a reconnect re-reads (a read only); going offline marks the list on screen stale
   useEffect(
@@ -261,8 +282,8 @@ export function EarningsPanel({
         type="button"
         onClick={again}
         disabled={latest.phase === 'loading'}
+        className="quiet"
         data-testid="earnings-refresh"
-        style={{ minHeight: 44 }}
       >
         Check with Fixora again
       </button>
@@ -280,22 +301,41 @@ export function EarningsScreen() {
     (correlationId) => loadTechnicianContext(api, correlationId),
     'earnings-context',
   );
+  const [refused, setRefused] = useState<AccountRefusal>();
+  if (refused !== undefined) {
+    return (
+      <StateView
+        state={refused.state}
+        reference={refused.reference}
+        onRetry={() => {
+          setRefused(undefined);
+          retry();
+        }}
+        alwaysRetry
+      />
+    );
+  }
   if (result.phase === 'loading') return <StateView state="loading" />;
   if (result.phase === 'error') {
     return (
-      <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
+      <StateView
+        state={result.state}
+        reference={result.failure.correlationId}
+        onRetry={retry}
+        alwaysRetry
+      />
     );
   }
   if (result.data.kind === 'none') {
     return (
-      <section className="state" data-state="no_technician_profile">
+      <section className="state" data-state="no_technician_profile" data-icon="account">
         <p>There is no technician profile for your account, so there are no earnings to show.</p>
       </section>
     );
   }
   return (
     <>
-      <p data-testid="earnings-payee-note">
+      <p className="notice" data-testid="earnings-payee-note">
         Fixora pays your company for the jobs you complete, so this page shows where each payout
         stands, not amounts. Ask your company about your pay.
       </p>
@@ -304,6 +344,7 @@ export function EarningsScreen() {
           key={profile.technician.id}
           contractorId={profile.technician.contractor_id}
           contractorName={profile.contractorName}
+          onRefused={setRefused}
         />
       ))}
       <p>

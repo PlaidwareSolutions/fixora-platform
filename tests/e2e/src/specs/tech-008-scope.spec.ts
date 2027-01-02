@@ -18,6 +18,7 @@ import {
   test,
 } from '../harness/index.js';
 import type { TestPrincipal } from '../harness/index.js';
+import { keptText } from '../harness/other-tab.js';
 
 /**
  * FIX-TECH-008 against the REAL E2E composition (plan section 4, AC-1 to AC-3): no `page.route` and
@@ -331,9 +332,7 @@ test.describe.serial('FIX-TECH-008 Confirm scope on the real server', () => {
       page.getByTestId('scope-current').getByTestId('scope-version-price-not-for-release'),
     ).toBeVisible();
     // nothing stays on the device once the server answered
-    expect(await page.evaluate((key) => localStorage.getItem(key), SCOPE_INTENTS)).toBe(
-      JSON.stringify({ version: 1, intents: [] }),
-    );
+    expect(await keptText(page, SCOPE_INTENTS)).toBeNull();
     await checkAccessibility();
 
     // work starts on the server-confirmed scope, once

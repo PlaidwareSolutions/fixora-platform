@@ -261,7 +261,11 @@ describe('outcomes: the server code decides, a conflict stays a conflict (D7)', 
   it('a definite refusal outside the offer’s own codes shows the shared state with the reference', async () => {
     const settled = await accept(failure(403, 'IDENTITY_ACCOUNT_RESTRICTED'));
     expect(settled).toEqual({ kind: 'failed', state: 'account_restricted', reference: 'ref-1' });
-    expect(resolvesIntent(settled)).toBe(true);
+    // it is about the account, not the response: an earlier try may have been taken, so the key stays
+    expect(resolvesIntent(settled)).toBe(false);
+    const gone = await accept(failure(404, 'FULFILLMENT_JOB_OFFER_NOT_FOUND'));
+    expect(gone).toMatchObject({ kind: 'failed', state: 'not_found' });
+    expect(resolvesIntent(gone)).toBe(true);
   });
   it('the message text is never read', async () => {
     const answer = failure(409, 'FULFILLMENT_OFFER_ALREADY_ACCEPTED');

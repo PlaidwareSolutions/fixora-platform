@@ -9,6 +9,11 @@ import {
   test,
 } from '../harness/index.js';
 import {
+  expectForgetTellsTheTruth,
+  expectOldScreenHarmless,
+  keptText,
+} from '../harness/other-tab.js';
+import {
   pageErrors,
   pastTheWait,
   signOutThenSignInB,
@@ -216,7 +221,7 @@ async function openAndFill(page: Page): Promise<void> {
   await page.goto(`/jobs/${REQUEST}/visit-time`);
   await page.getByTestId('visit-date').selectOption({ index: 1 });
   await page.getByTestId('visit-start').selectOption('2030-01-05T15:00:00.000Z');
-  await expect(page.getByTestId('visit-preview')).toContainText('8:00 AM MST to');
+  await expect(page.getByTestId('visit-preview')).toContainText('8:00 AM to 10:00 AM MST');
 }
 
 const SENT_BODY = '{"starts_at":"2030-01-05T15:00:00.000Z","ends_at":"2030-01-05T17:00:00.000Z"}';
@@ -283,7 +288,9 @@ test.describe('My jobs (mocked states)', () => {
     await expect(cards.nth(2).getByTestId('job-visit')).toHaveText(
       'No visit time can be set from here right now.',
     );
-    await expect(cards.nth(0).getByTestId('job-window')).toContainText('Sat, Jan 5, 7:00 AM MST');
+    await expect(cards.nth(0).getByTestId('job-window')).toContainText(
+      'Sat, Jan 5, 7:00 AM to 11:00 AM MST',
+    );
     expect(await page.locator('main').innerText()).not.toMatch(/99999999|bbbbbbbb|88888888/);
     await checkAccessibility();
   });
@@ -359,7 +366,7 @@ test.describe('Set the visit time (mocked states)', () => {
     expect(posts.length).toBeGreaterThanOrEqual(2);
     expect(new Set(posts.map((p) => p.key)).size).toBe(1);
     expect(new Set(posts.map((p) => p.body))).toEqual(new Set([SENT_BODY]));
-    const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+    const stored = await keptText(page, INTENTS_KEY);
     expect(!stored?.includes(REQUEST)).toBe(true);
   });
 
@@ -378,7 +385,7 @@ test.describe('Set the visit time (mocked states)', () => {
     await page.waitForTimeout(1_000);
     expect(posts).toEqual([]);
     await expect(page.locator('[data-state="visit_scheduled"]')).toHaveCount(0);
-    const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+    const stored = await keptText(page, INTENTS_KEY);
     expect(stored?.includes(REQUEST) ?? false).toBe(false);
   });
 
@@ -403,7 +410,7 @@ test.describe('Set the visit time (mocked states)', () => {
     await expect(page.locator('[data-state="visit_unconfirmed"]')).toHaveCount(0);
     await page.waitForTimeout(1_000);
     expect(posts.slice(before)).toEqual([]);
-    const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+    const stored = await keptText(page, INTENTS_KEY);
     expect(stored?.includes(REQUEST) ?? false).toBe(false);
   });
 
@@ -429,7 +436,7 @@ test.describe('Set the visit time (mocked states)', () => {
     await expect(page.locator('[data-state="visit_unconfirmed"]')).toHaveCount(0);
     await expect(page.locator('[data-state="visit_scheduled"]')).toHaveCount(0);
     await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
-    const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+    const stored = await keptText(page, INTENTS_KEY);
     expect(stored?.includes(REQUEST) ?? false).toBe(false);
   });
 
@@ -447,8 +454,26 @@ test.describe('Set the visit time (mocked states)', () => {
     await expect(page.getByTestId('support-reference')).toBeVisible();
     await page.waitForTimeout(1_000);
     expect(posts).toEqual([]);
-    const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+    const stored = await keptText(page, INTENTS_KEY);
     expect(stored).toContain(REQUEST);
+  });
+
+  test('another tab forgot this send, or sent something else in its place: the old screen sends and removes nothing', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const sent = schedulePosts(page);
+    await mock(page, { schedule: (route) => route.abort('connectionreset') });
+    await openAndFill(page);
+    await page.getByTestId('send-visit-time').click();
+    await expectOldScreenHarmless({
+      page,
+      storageKey: INTENTS_KEY,
+      sent,
+      shown: page.locator('[data-state="visit_unconfirmed"]'),
+      check: page.getByTestId('visit-check'),
+    });
   });
 
   test('a reload with an unresolved intent shows "not confirmed" and sends nothing by itself', async ({
@@ -464,7 +489,7 @@ test.describe('Set the visit time (mocked states)', () => {
     const sentBefore = posts.length;
     await page.reload();
     await expect(page.locator('[data-state="visit_unconfirmed"]')).toBeVisible();
-    await expect(page.getByTestId('visit-sent-window')).toContainText('8:00 AM MST');
+    await expect(page.getByTestId('visit-sent-window')).toContainText('8:00 AM to 10:00 AM MST');
     expect(posts.length).toBe(sentBefore);
   });
 
@@ -650,6 +675,21 @@ test.describe('Set the visit time (mocked states)', () => {
     expect(posts).toEqual([]);
   });
 
+  test('the account refused by the read of the booked visits: nothing of the job is shown', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page);
+    await page.route(`${API_ORIGIN}/api/v1/technician/appointments`, (route) =>
+      answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED')),
+    );
+    await page.goto(`/jobs/${REQUEST}/visit-time`);
+    await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+    await expect(page.getByTestId('visit-date')).toHaveCount(0);
+    expect(await page.locator('main').innerText()).not.toMatch(/77406|Plumbing/);
+  });
+
   test('times in the zone the server states, named; changing the day clears the start', async ({
     page,
     signInAs,
@@ -667,12 +707,68 @@ test.describe('Set the visit time (mocked states)', () => {
     await page.getByTestId('visit-date').selectOption({ index: 1 });
     await expect(page.locator('#visit-start option').nth(1)).toHaveText('8:00 AM CST');
     await page.getByTestId('visit-start').selectOption({ index: 3 });
-    await expect(page.getByTestId('visit-preview')).toContainText('9:00 AM CST to');
-    await expect(page.getByTestId('visit-preview')).toContainText('11:00 AM CST');
+    await expect(page.getByTestId('visit-preview')).toContainText('9:00 AM to 11:00 AM CST');
     await checkAccessibility();
     await page.getByTestId('visit-date').selectOption({ index: 0 });
     await expect(page.getByTestId('visit-start')).toHaveValue('');
     await expect(page.getByTestId('visit-preview')).toContainText('Choose a day and a time');
+  });
+
+  test('late in an open window the starts that still fit are offered, and one that passes meanwhile is not sent', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const posts = schedulePosts(page);
+    let reads = 0;
+    await mock(page, {
+      jobs: (r) => {
+        reads += 1;
+        return answer(r, 200, {
+          data: {
+            assignments: [
+              job({
+                availability_windows: [
+                  { starts_at: '2030-01-05T14:00:00Z', ends_at: '2030-01-05T16:20:00Z' },
+                ],
+              }),
+            ],
+            next_after: null,
+          },
+        });
+      },
+    });
+    await page.clock.setFixedTime('2030-01-05T14:05:00Z');
+    await page.goto(`/jobs/${REQUEST}/visit-time`);
+    await page.getByTestId('visit-date').selectOption({ index: 1 });
+    await expect(page.locator('#visit-start option')).toHaveText([
+      'Choose a time',
+      '7:10 AM MST',
+      '7:15 AM MST',
+      '7:20 AM MST',
+    ]);
+    await page.getByTestId('visit-start').selectOption('2030-01-05T14:10:00.000Z');
+    await page.clock.setFixedTime('2030-01-05T14:10:00Z');
+    await page.getByTestId('send-visit-time').click();
+    await expect(page.getByTestId('visit-problem')).toContainText(
+      'has passed. Choose a later one.',
+    );
+    await expect(page.getByTestId('visit-start')).toBeFocused();
+    await expect(page.locator('#visit-start option')).toHaveCount(3);
+    await checkAccessibility();
+    await page.getByTestId('visit-start').selectOption('2030-01-05T14:20:00.000Z');
+    await expect(page.getByTestId('visit-problem')).toHaveCount(0);
+    await page.clock.setFixedTime('2030-01-05T14:20:00Z');
+    await page.getByTestId('send-visit-time').click();
+    await expect(page.locator('[data-state="starts_passed"]')).toBeVisible();
+    await expect(page.locator('#starts-passed')).toBeFocused();
+    await checkAccessibility();
+    const before = reads;
+    await page.getByTestId('read-starts-again').click();
+    await expect(page.locator('[data-state="visit_no_fit"]')).toBeVisible();
+    expect(reads).toBeGreaterThan(before);
+    expect(posts).toEqual([]);
   });
 
   test('review 5d: an answer that Fixora could not take it (503) says it was not set, and "Try again" resends the same key', async ({
@@ -715,9 +811,13 @@ test.describe('Set the visit time (mocked states)', () => {
     });
     await page.reload();
     await expect(page.getByTestId('visit-orphan-note')).toContainText('no longer in your jobs');
-    await page.getByTestId('visit-forget').click();
+    await expectForgetTellsTheTruth({
+      page,
+      shown: page.getByTestId('visit-orphan-note'),
+      forget: page.getByTestId('visit-forget'),
+    });
     await expect(page.locator('[data-state="visit_absent"]')).toBeVisible();
-    const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+    const stored = await keptText(page, INTENTS_KEY);
     expect(!stored?.includes(REQUEST)).toBe(true);
   });
 });
@@ -739,7 +839,7 @@ test.describe('G-CMD-RETRY-PERSON-1: a send is never retried under another perso
     await pastTheWait(page, startedAt);
     expect(posts).toHaveLength(1);
     expect(errors).toEqual([]);
-    const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+    const stored = await keptText(page, INTENTS_KEY);
     expect(stored?.includes(REQUEST) ?? false).toBe(false);
     await expect(page.locator('[data-state="visit_unconfirmed"]')).toHaveCount(0);
   });

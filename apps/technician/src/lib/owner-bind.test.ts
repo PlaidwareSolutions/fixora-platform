@@ -24,6 +24,7 @@ import {
   clearOfferIntentsOnSignOut,
   createIntentStore,
 } from './pending-intents';
+import { testDevice } from './device.test-support';
 
 /**
  * FIX-TECH-OWNER-BIND across every store of a send kept on this device, on the REAL session
@@ -46,18 +47,8 @@ const KEYS = [
 
 /** One device's localStorage, all keys. */
 function device() {
-  const data = new Map<string, string>();
-  return {
-    getItem: (key: string) => data.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      data.set(key, value);
-    },
-    removeItem: (key: string) => {
-      data.delete(key);
-    },
-    text: () => [...data.values()].join('\n'),
-    keys: () => KEYS.filter((k) => data.has(k)),
-  };
+  const storage = testDevice();
+  return Object.assign(storage, { kept: () => KEYS.filter((k) => storage.raw(k) !== null) });
 }
 
 /** A provider whose signed-in person the test sets. */
@@ -162,7 +153,7 @@ async function aLeavesSends(w: World): Promise<readonly string[]> {
     q.kind === 'queued' ? q.operation.operation_id : '',
   ];
   for (const key of keys) expect(key).toMatch(/^[0-9a-f-]{36}$/);
-  expect(w.storage.keys().sort()).toEqual([...KEYS].sort());
+  expect(w.storage.kept().sort()).toEqual([...KEYS].sort());
   return keys;
 }
 
@@ -188,7 +179,7 @@ describe('FIX-TECH-OWNER-BIND: a handed-over phone shows and sends nothing of th
     const w = world();
     const keys = await aLeavesSends(w);
     await w.session.signOut();
-    expect(w.storage.keys()).toEqual([]);
+    expect(w.storage.kept()).toEqual([]);
     for (const key of keys) expect(w.storage.text()).not.toContain(key);
     w.idp.as(B);
     await w.session.restore();
@@ -203,7 +194,7 @@ describe('FIX-TECH-OWNER-BIND: a handed-over phone shows and sends nothing of th
     const reload = world(first.storage, first.idp);
     await reload.session.restore();
     expect(reload.session.getState().status).toBe('signed_out');
-    expect(reload.storage.keys().length).toBe(4);
+    expect(reload.storage.kept().length).toBe(4);
     reload.idp.as(B);
     await reload.session.restore();
     // a page load compares with nobody (the first arrival): no epoch, no cleanup
@@ -221,11 +212,11 @@ describe('FIX-TECH-OWNER-BIND: a handed-over phone shows and sends nothing of th
     w.idp.as(undefined);
     await w.session.restore();
     expect(w.session.getState().status).toBe('signed_out');
-    expect(w.storage.keys().length).toBe(4);
+    expect(w.storage.kept().length).toBe(4);
     w.idp.as(B);
     await w.session.restore();
     expect(w.session.getState()).toMatchObject({ status: 'signed_in', epoch: 1 });
-    expect(w.storage.keys()).toEqual([]);
+    expect(w.storage.kept()).toEqual([]);
     await bSeesNothing(w, keys);
     expect(w.queue.list(A)).toHaveLength(0);
   });
@@ -237,7 +228,7 @@ describe('FIX-TECH-OWNER-BIND: a handed-over phone shows and sends nothing of th
     w.idp.as(B);
     await w.session.signIn({ method: 'email_code' } as never);
     expect(w.session.getState()).toMatchObject({ status: 'signed_in', epoch: 1 });
-    expect(w.storage.keys()).toEqual([]);
+    expect(w.storage.kept()).toEqual([]);
     await bSeesNothing(w, keys);
   });
 });

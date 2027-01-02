@@ -38,6 +38,9 @@ function named(id: string, local: boolean): Zone {
   return Object.freeze({ id, local, label });
 }
 
+/** For a day of the calendar grid (`week.ts`), held as its midnight in UTC. Never for a time that is shown. */
+export const CALENDAR_ZONE: Zone = named('UTC', false);
+
 let device: Zone | undefined;
 /** The zone this device is set to, named; UTC where the browser cannot tell (`ownZone`). Asked each time: a phone changes it on the way. */
 export function deviceZone(): Zone {
@@ -60,24 +63,29 @@ export const zoneSentence = (zone: Zone): string =>
     : `Fixora did not state this area's time zone. Times are in ${zone.label}, the time zone of this device.`;
 
 const formats = new Map<string, Intl.DateTimeFormat>();
-function format(zone: Zone, kind: 'when' | 'day' | 'clock'): Intl.DateTimeFormat {
+type Kind = 'when' | 'day' | 'clock' | 'plain' | 'month' | 'weekday';
+function format(zone: Zone, kind: Kind): Intl.DateTimeFormat {
   const key = `${zone.id}|${kind}`;
   let found = formats.get(key);
   if (found === undefined) {
     const options: Intl.DateTimeFormatOptions =
       kind === 'day'
         ? { weekday: 'short', month: 'short', day: 'numeric', timeZone: zone.id }
-        : kind === 'clock'
-          ? { hour: 'numeric', minute: '2-digit', timeZone: zone.id, timeZoneName: 'short' }
-          : {
-              weekday: 'short',
-              month: 'short',
-              day: 'numeric',
-              hour: 'numeric',
-              minute: '2-digit',
-              timeZone: zone.id,
-              timeZoneName: 'short',
-            };
+        : kind === 'month'
+          ? { month: 'long', year: 'numeric', timeZone: zone.id }
+          : kind === 'weekday'
+            ? { weekday: 'short', timeZone: zone.id }
+            : kind === 'clock'
+              ? { hour: 'numeric', minute: '2-digit', timeZone: zone.id, timeZoneName: 'short' }
+              : {
+                  weekday: 'short',
+                  month: 'short',
+                  day: 'numeric',
+                  hour: 'numeric',
+                  minute: '2-digit',
+                  timeZone: zone.id,
+                  ...(kind === 'plain' ? {} : { timeZoneName: 'short' as const }),
+                };
     found = new Intl.DateTimeFormat('en-US', options);
     formats.set(key, found);
   }
@@ -101,10 +109,52 @@ export function dayIn(iso: string, zone: Zone): string {
   return at === undefined ? 'Time unavailable' : format(zone, 'day').format(at);
 }
 
+/** The local month of an instant, "January 2030". */
+export function monthIn(iso: string, zone: Zone): string {
+  const at = parse(iso);
+  return at === undefined ? 'Time unavailable' : format(zone, 'month').format(at);
+}
+
+/** The local weekday of an instant, "Sat". */
+export function weekdayIn(iso: string, zone: Zone): string {
+  const at = parse(iso);
+  return at === undefined ? 'Time unavailable' : format(zone, 'weekday').format(at);
+}
+
 /** The local clock time with the zone's abbreviation, "9:00 AM CST". */
 export function clockIn(iso: string, zone: Zone): string {
   const at = parse(iso);
   return at === undefined ? 'Time unavailable' : format(zone, 'clock').format(at);
+}
+
+/**
+ * A window in words: "Sat, Jan 5, 9:00 AM" and "11:00 AM CST" when both ends are on one local day and
+ * under one zone abbreviation; else each end in full, so a window over midnight or a clock change
+ * still reads truthfully.
+ */
+export function rangeIn(startsAt: string, endsAt: string, zone: Zone): readonly [string, string] {
+  const from = parse(startsAt);
+  const to = parse(endsAt);
+  const short = (at: Date): string | undefined =>
+    format(zone, 'clock')
+      .formatToParts(at)
+      .find((part) => part.type === 'timeZoneName')?.value;
+  if (
+    from !== undefined &&
+    to !== undefined &&
+    localDateKey(from.getTime(), zone.id) === localDateKey(to.getTime(), zone.id) &&
+    short(from) === short(to)
+  ) {
+    return [format(zone, 'plain').format(from), clockIn(endsAt, zone)];
+  }
+  return [whenIn(startsAt, zone), whenIn(endsAt, zone)];
+}
+
+/** The same window without its day, for a page that already names it: "9:00 AM to 11:00 AM CST". */
+export function clockRangeIn(startsAt: string, endsAt: string, zone: Zone): string {
+  const [from, to] = rangeIn(startsAt, endsAt, zone);
+  const day = `${dayIn(startsAt, zone)}, `;
+  return `${from.startsWith(day) ? from.slice(day.length) : from} to ${to}`;
 }
 
 export interface LocalTime {

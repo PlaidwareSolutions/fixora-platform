@@ -8,6 +8,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import { keptText } from '../harness/other-tab.js';
 
 /**
  * FIX-SVC-008 Part B: the states of "Fitted to" on the parts screen that the real server cannot be
@@ -189,7 +190,7 @@ async function openAndWrite(page: Page): Promise<void> {
   await page.getByTestId('part-description').fill(WORDS);
   await page.getByTestId('part-quantity').fill('1');
 }
-const stored = (page: Page) => page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+const stored = (page: Page) => keptText(page, INTENTS_KEY);
 const group = (page: Page) => page.getByTestId('part-equipment-choice');
 
 test.describe('"Fitted to" (mocked states)', () => {
@@ -259,6 +260,26 @@ test.describe('"Fitted to" (mocked states)', () => {
     await expect(page.getByTestId('part-result')).toContainText('Part recorded.');
     expect(posts).toHaveLength(1);
     expect(Object.hasOwn(sentBody(posts[0]), 'equipment_id')).toBe(false);
+  });
+
+  test('T-M-3b the account refused by the list alone: the parts read before it are not shown either', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let refused = false;
+    await mock(page, {
+      parts: (r) => answer(r, 200, partsBody({ parts: [part(P1)] })),
+      equipment: (r) =>
+        refused ? answer(r, 403, error('IDENTITY_ACCOUNT_RESTRICTED')) : answer(r, 200, MIXED),
+    });
+    await page.goto(`/jobs/${REQUEST}/parts`);
+    await expect(page.getByTestId('parts-list')).toBeVisible();
+    refused = true;
+    await page.getByTestId('parts-refresh').click();
+    await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+    await expect(page.getByTestId('parts-list')).toHaveCount(0);
+    await expect(page.getByTestId('part-form')).toHaveCount(0);
   });
 
   test('T-M-4 a 400 naming equipment_id: the copy names it, the words and the choice are kept, the parts and the list are read again', async ({

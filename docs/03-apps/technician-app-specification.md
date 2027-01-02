@@ -1,5 +1,7 @@
 # FIXORA
+
 # Technician App Specification
+
 ## App-Specific Product & Technical Specification
 
 **Status:** Architecture-aligned implementation specification  
@@ -9,7 +11,6 @@
 **Rule:** This specification defines client behavior. It does not redefine domain ownership, policy authority, payment truth, or other backend architecture.
 
 ---
-
 
 # 1. Application Decision
 
@@ -65,24 +66,24 @@ Today
 
 # 5. Route / Screen Inventory
 
-| Area / Route | Screen | Purpose |
-|---|---|---|
-| /today | Today | Schedule, active job, sync/credential alerts |
-| /offers | Job offers | Eligible offers and expiry |
-| /offers/:id | Offer detail | Job context and accept/decline |
-| /schedule | Schedule | Upcoming assignments |
-| /jobs/:id | Job workspace | Primary field workflow |
-| /jobs/:id/brief | Diagnostic brief | AI/customer evidence and known property context |
-| /jobs/:id/navigation | Navigation | Address/route handoff and ETA |
-| /jobs/:id/findings | Findings | Technician-confirmed observations |
-| /jobs/:id/scope | Scope confirmation | Confirm or revise proposed scope |
-| /jobs/:id/scope-change | Scope change | Request customer approval |
-| /jobs/:id/parts | Parts | Parts used/planned |
-| /jobs/:id/evidence | Evidence | Before/after/completion evidence |
-| /jobs/:id/complete | Completion | Checklist and technician completion |
-| /earnings | Earnings | Completed jobs/payout status |
-| /credentials | Credentials | License/insurance/training status |
-| /sync | Sync center | Pending uploads/mutations/conflicts |
+| Area / Route           | Screen             | Purpose                                         |
+| ---------------------- | ------------------ | ----------------------------------------------- |
+| /today                 | Today              | Schedule, active job, sync/credential alerts    |
+| /offers                | Job offers         | Eligible offers and expiry                      |
+| /offers/:id            | Offer detail       | Job context and accept/decline                  |
+| /schedule              | Schedule           | Upcoming assignments                            |
+| /jobs/:id              | Job workspace      | Primary field workflow                          |
+| /jobs/:id/brief        | Diagnostic brief   | AI/customer evidence and known property context |
+| /jobs/:id/navigation   | Navigation         | Address/route handoff and ETA                   |
+| /jobs/:id/findings     | Findings           | Technician-confirmed observations               |
+| /jobs/:id/scope        | Scope confirmation | Confirm or revise proposed scope                |
+| /jobs/:id/scope-change | Scope change       | Request customer approval                       |
+| /jobs/:id/parts        | Parts              | Parts used/planned                              |
+| /jobs/:id/evidence     | Evidence           | Before/after/completion evidence                |
+| /jobs/:id/complete     | Completion         | Checklist and technician completion             |
+| /earnings              | Earnings           | Completed jobs/payout status                    |
+| /credentials           | Credentials        | License/insurance/training status               |
+| /sync                  | Sync center        | Pending uploads/mutations/conflicts             |
 
 Routes are illustrative contract names; final URL naming may be adjusted without changing domain ownership.
 
@@ -106,7 +107,6 @@ Offer -> inspect context -> accept -> server atomic lock -> assignment confirmed
 
 **Critical rules:** Concurrent acceptance must resolve server-side; local acceptance is not final until confirmed.
 
-
 ## 2. Travel & Arrive
 
 **Goal:** Move from assignment to on-site
@@ -116,7 +116,6 @@ Assigned -> schedule -> navigate -> en route -> ETA -> arrive
 ```
 
 **Critical rules:** Location supports operations but does not replace explicit state transitions.
-
 
 ## 3. Validate Diagnosis
 
@@ -128,7 +127,6 @@ Review brief -> inspect property -> record findings -> confirm/modify diagnosis
 
 **Critical rules:** Technician finding remains separate from AI analysis and becomes key learning signal.
 
-
 ## 4. Confirm Scope
 
 **Goal:** Authorize work correctly
@@ -138,7 +136,6 @@ Findings -> scope -> customer confirmation -> work start
 ```
 
 **Critical rules:** Cannot start work requiring approval until server confirms valid scope state.
-
 
 ## 5. Change Scope
 
@@ -150,7 +147,6 @@ In progress -> propose delta -> customer reviews -> server approval -> resume
 
 **Critical rules:** Offline proposal can be drafted; approval itself is server authoritative.
 
-
 ## 6. Capture Evidence & Complete
 
 **Goal:** Close defensible service record
@@ -160,7 +156,6 @@ Before/after evidence -> tasks/parts -> completion -> sync -> server validates -
 ```
 
 **Critical rules:** Local evidence is not preserved evidence until uploaded and attached.
-
 
 ## 7. Recover From Offline
 
@@ -172,19 +167,18 @@ Network lost -> work from cached assigned job -> draft allowed actions -> queue 
 
 **Critical rules:** Conflicts involving scope, payment, assignment, safety, or eligibility require review rather than silent merge.
 
-
 # 8. Domain and API Dependencies
 
-| Client capability | Owning backend domain | Interaction |
-|---|---|---|
-| Technician profile/eligibility | Marketplace Supply | queries |
-| Offers/assignment/ETA | Marketplace Fulfillment | commands + status |
-| Diagnostic brief | Diagnosis & AI | read projection |
-| Property context | Home Intelligence | read projection |
-| Findings/scope/work/evidence | Service Execution | commands |
-| Policy/blocks | Trust & Risk | server decisions |
-| Earnings/payout | Commerce | read status |
-| Notifications | Engagement | queries |
+| Client capability              | Owning backend domain   | Interaction       |
+| ------------------------------ | ----------------------- | ----------------- |
+| Technician profile/eligibility | Marketplace Supply      | queries           |
+| Offers/assignment/ETA          | Marketplace Fulfillment | commands + status |
+| Diagnostic brief               | Diagnosis & AI          | read projection   |
+| Property context               | Home Intelligence       | read projection   |
+| Findings/scope/work/evidence   | Service Execution       | commands          |
+| Policy/blocks                  | Trust & Risk            | server decisions  |
+| Earnings/payout                | Commerce                | read status       |
+| Notifications                  | Engagement              | queries           |
 
 The client MUST NOT write domain tables or bypass owning-domain APIs.
 
@@ -215,6 +209,7 @@ State libraries are implementation choices. The architecture requires clear owne
 Technician PWA has the strongest offline requirements.
 
 Cache:
+
 - Current assigned-job context.
 - Diagnostic brief needed for current job.
 - Safe property context.
@@ -222,12 +217,14 @@ Cache:
 - Evidence upload metadata.
 
 Potentially queue offline when explicitly allowlisted:
+
 - Draft finding updates.
 - Non-authoritative notes.
 - Evidence metadata.
 - Completion checklist progress.
 
 Require live server validation before authoritative commitment:
+
 - Job acceptance if offer may expire/change.
 - Arrival where policy requires current assignment.
 - Final scope confirmation.
@@ -501,6 +498,22 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 
 Recorded under the delegated authority of the engineering lead for spec amendments; the text above is unchanged and reads together with it, and supersedes the FIX-TECH-019 Part 1 amendment's statement that critical workflow abandonment is not reported yet. Section 20's "Critical workflow abandonment" is the catalogued report `workflow_abandoned` (`apps/technician/src/lib/telemetry/events.ts`; `docs/implementation/FIX-TECH-019-part2-plan.md`). The form screens (findings, scope, scope change, evidence, parts, completion, visit time, availability, offer detail and appointment detail) each say whether the page holds work not sent: words typed or values chosen, a photo in memory, or an in-place confirmation or action step open. Only a real departure (a route change, or the page being hidden: reload, tab closed, another site) while such work is held reports it, once, with the page's route template and one closed stage (`entry_unsent`, `photo_unsent`, `confirm_open`) and the app's usual stamp; never the words, a value, an id, a count or a timing. Nothing is reported when nothing is held, after Fixora confirmed a send, after the person's "Forget it", on a sign-out or on a change of person. A send of words or a choice that is in flight or waiting for an answer is not unsent work (the device keeps it and sends it again with the same key). A photo is the exception: it counts as unsent while its upload runs, because leaving the screen stops the upload and nothing of it is kept to send later. The sink stays silent outside development until a telemetry vendor is chosen (OD-HO-001-05).
 
+## Amendment 2026-12-26: section 5, the calendar (mobile design transfer)
+
+Recommended option taken under the part-owner's standing instruction; the text above is unchanged and reads together with it. A new protected page, **`/calendar`, Calendar**, shows the visits the server already lists for the technician (`listMyAppointments`) by week or month, and `/schedule` shows them as cards. Both add the trade, ZIP and time zone from the technician's own job list (`listMyAssignments`), so FIX-TECH-004's "times in UTC" now holds only while that list has not been read or states no zone; the appointments never wait for it. The calendar needs a connection and is never cached.
+
+"Add to phone calendar" makes an `.ics` file on the device after a confirmation: the trade, the arrival window and the service request's id, which keeps the copies of one visit together, with no address, ZIP, name or alarm, and none when the visit has changed since the page was read. The bottom bar holds Job offers, Schedule, Calendar, My jobs and My profile; Earnings is in the header links under the same name.
+
+## Amendment 2026-12-26: section 5, times chosen by tapping (mobile design transfer)
+
+Recommended option taken under the part-owner's standing instruction; the text above is unchanged and reads together with it. On `/schedule/[appointmentId]` a technician moves a visit by choosing one of the starts that fit a homeowner window, their own availability and the arrival length the server states, the same rule as the first visit time (FIX-TECH-020); the old and the new window are shown before sending. Times are typed in UTC only when those lists cannot be read. The server's answer stays final in every case.
+
+## Amendment 2026-12-27: section 5, starts that fit, and what a refused list leaves
+
+Recorded under the delegated authority of the engineering lead for spec amendments; the text above is unchanged and reads together with it. For a first visit time and for a moved visit the technician's own appointments are taken out of the shared times first, and each free stretch then offers its earliest and latest start and the half-hour marks between, so a gap between two visits is offered from its own first minute. In time that is already open the finer marks (five minutes, then one) are used only when no half-hour mark fits before the end. A start is always a whole minute ahead of the device's clock; one that passes while the page is open is taken away and is never sent. The server's answer stays final.
+
+On `/schedule` and `/calendar` the trade, ZIP and time zone of an earlier job list leave the page when Fixora refuses that list. When a later read of it only fails they stay, and the page says they are from an earlier read. On `/offers` a refused list takes every offer off the page, those that had closed included.
+
 ## Amendment 2026-12-29: sections 6 and 17, the photo of a part label (FIX-TECH-023)
 
 Recorded under the delegated authority of the engineering lead for spec amendments; the text above is unchanged and reads together with it. On `/jobs/[requestId]/parts` (FIX-TECH-011) the part form's "Optional details" may begin with "Read the label": the technician photographs a label, and Maker, Model number and Serial number are filled from it for checking. Only empty fields are filled; typed or corrected text is never replaced, and what was unsure or not found is said. **Nothing is recorded by a read:** the technician's own "Record the part" records what the fields hold then. One press is one read, never repeated by the app. The photo is made smaller on the phone, held in the page's memory only, never queued offline and never evidence. Offline, refused, failed and "not available" reads leave the typed form as it was. The homeowner's consent to photos decides, on the server. It is shown only where `PUBLIC_LABEL_PHOTO` is `on`, which the app accepts in Development only; it is off in every environment today.
@@ -508,3 +521,7 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 # Amendment 2026-12-30: section 5, times in the technician's own zone (FIX-TECH-004, FIX-TECH-020)
 
 On the owner's standing instruction of 2026-12-30, the technician's own times (the schedule list, the availability editor, the new arrival window, what was recorded and when) are shown and typed in the time zone of the technician's own device, always with the zone named, instead of UTC. The times of a job or a visit stay in the zone the server states for its area; where it states none they are in the zone of the device, and the screen says so. The server keeps instants. Details: the dated notes in the plans of FIX-TECH-004 and FIX-TECH-020.
+
+## Amendment 2027-01-01: section 5, the calendar and the tapped times in the technician's own zone
+
+Lead decision under the part-owner's standing instruction to take the recommended option; the text above is unchanged and reads together with it. The amendments of 2026-12-26 (the calendar; times chosen by tapping) and of 2026-12-30 (times in the technician's own zone) hold together, and where they differ the later one holds. The schedule list and the calendar show a visit in the time zone the technician's job list states for it, and otherwise in the zone of the device, named, never in UTC. A moved visit's times are typed in the zone of the device only when the lists they are chosen from cannot be read.

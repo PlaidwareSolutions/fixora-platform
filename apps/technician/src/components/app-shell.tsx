@@ -2,10 +2,11 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 
 import { useServices, useSessionStatus } from '../lib/app-context';
 import { ROUTES } from '../lib/routes';
+import { holdStrayTaps } from '../lib/second-tap';
 import { AppInfo, PwaNotices } from './pwa/pwa-notices';
 import { SyncNavLink } from './sync-center';
 
@@ -20,9 +21,10 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
   const router = useRouter();
   const path = usePathname();
   const here = (route: string) => (path === route ? { 'aria-current': 'page' as const } : {});
+  useEffect(() => holdStrayTaps(window), []);
   const signedIn = status === 'signed_in' || status === 'session_expired';
   return (
-    <div className={signedIn ? 'has-dock' : undefined}>
+    <div className={signedIn ? 'has-dock workspace' : 'welcome'}>
       <a className="skip" href="#main">
         Skip to content
       </a>
@@ -33,16 +35,23 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
         <nav aria-label="Main">
           <ul>
             {signedIn ? (
-              <li className="dock" data-slot="1" data-icon="account">
-                <Link href={ROUTES.home} {...here(ROUTES.home)}>
-                  My profile
+              <li className="dock" data-slot="1" data-icon="inbox">
+                <Link href={ROUTES.offers} {...here(ROUTES.offers)}>
+                  Job offers
                 </Link>
               </li>
             ) : null}
             {signedIn ? (
-              <li className="dock" data-slot="2" data-icon="inbox">
-                <Link href={ROUTES.offers} {...here(ROUTES.offers)}>
-                  Job offers
+              <li className="dock" data-slot="2" data-icon="calendar">
+                <Link href={ROUTES.schedule} {...here(ROUTES.schedule)}>
+                  Schedule
+                </Link>
+              </li>
+            ) : null}
+            {signedIn ? (
+              <li className="dock" data-slot="3" data-icon="calendar">
+                <Link href={ROUTES.calendar} {...here(ROUTES.calendar)}>
+                  Calendar
                 </Link>
               </li>
             ) : null}
@@ -54,36 +63,40 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
               </li>
             ) : null}
             {signedIn ? (
-              <li className="dock" data-slot="3" data-icon="calendar">
-                <Link href={ROUTES.schedule} {...here(ROUTES.schedule)}>
-                  Schedule
+              <li className="dock" data-slot="5" data-icon="account">
+                <Link href={ROUTES.home} {...here(ROUTES.home)}>
+                  My profile
                 </Link>
               </li>
             ) : null}
             {signedIn ? (
-              <li>
-                <Link href={ROUTES.availability}>Availability</Link>
+              <li data-icon="history">
+                <Link href={ROUTES.availability} {...here(ROUTES.availability)}>
+                  Availability
+                </Link>
               </li>
             ) : null}
             {signedIn ? (
-              <li>
-                <Link href={ROUTES.credentials}>Credentials</Link>
+              <li data-icon="badge">
+                <Link href={ROUTES.credentials} {...here(ROUTES.credentials)}>
+                  Credentials
+                </Link>
               </li>
             ) : null}
             {signedIn ? (
-              <li className="dock" data-slot="5" data-icon="wallet">
+              <li data-icon="wallet">
                 <Link href={ROUTES.earnings} {...here(ROUTES.earnings)}>
                   Earnings
                 </Link>
               </li>
             ) : null}
             {signedIn ? (
-              <li>
+              <li data-icon="sync">
                 <SyncNavLink />
               </li>
             ) : null}
             {signedIn ? (
-              <li>
+              <li data-icon="exit">
                 <button
                   type="button"
                   onClick={() => {

@@ -85,7 +85,7 @@ Optional fields per event (`c` correlationId, `s` state, `k` code, `o` operation
 | `technician_profile_step_failed` | error | a profile step failed | s, c |
 | `job_offers_viewed`, `job_offer_opened` | funnel | the offer list, one offer, loaded | - |
 | `job_offer_accept_confirmed`, `job_offer_decline_confirmed` | funnel | an offer response was confirmed by Fixora | - |
-| `jobs_viewed`, `schedule_viewed`, `appointment_opened` | funnel | my jobs, the schedule, one appointment loaded | - |
+| `jobs_viewed`, `schedule_viewed`, `calendar_viewed`, `appointment_opened` | funnel | my jobs, the schedule, the week calendar, one appointment loaded | - |
 | `appointment_reschedule_confirmed`, `appointment_cancel_confirmed` | funnel | Fixora confirmed a reschedule, a cancellation | - |
 | `availability_saved` | funnel | Fixora saved the technician's availability | - |
 | `visit_time_opened`, `visit_time_confirmed` | funnel | the visit-time screen loaded; Fixora confirmed the time | - |
@@ -103,7 +103,7 @@ Optional fields per event (`c` correlationId, `s` state, `k` code, `o` operation
 | `completion_refused` | error | Fixora did not complete the work | s (the closed completion answer) |
 | `offline_operation_queued` | funnel | a finding was kept on the device, not sent | c |
 | `offline_operation_committed`, `offline_operation_conflict`, `offline_operation_rejected` | funnel | the replay's answer: saved, conflicted, refused | c |
-| `sync_center_viewed`, `sync_send_now`, `sync_review_reapply`, `sync_answer_removed` | funnel | the Sync Center loaded; Send now; a reapply reviewed; an answer removed | - |
+| `sync_center_viewed`, `sync_send_now`, `sync_review_reapply`, `sync_answer_removed`, `sync_unconfirmed_forgotten` | funnel | the Sync Center loaded; Send now; a reapply reviewed; an answer removed; a kept send forgotten | - |
 | `pwa_update_available`, `pwa_update_applied` | funnel | a new build is ready; the person applied it | k |
 | `pwa_registration_failed`, `pwa_update_failed`, `local_state_rejected`, `offline_replay_suspended` | error | the FIX-TECH-015 failures | k |
 | `load_failed` | error | a screen's server read failed | s, c |

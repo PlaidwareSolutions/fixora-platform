@@ -1,3 +1,5 @@
+import { dayText } from '@fixora/shared-types';
+
 import { clockIn, deviceZone, whenIn } from './zoned-time';
 
 /**
@@ -9,6 +11,11 @@ import { clockIn, deviceZone, whenIn } from './zoned-time';
  */
 export function whenHere(iso: string): string {
   return whenIn(iso, deviceZone());
+}
+
+/** A calendar day sent as midnight UTC (an expiry), read back in UTC so it never slips a day. */
+export function dayOf(iso: string): string {
+  return Number.isNaN(Date.parse(iso)) ? 'Date unavailable' : dayText(iso, 'UTC');
 }
 
 /** "9:00 AM CST": when this page last asked the server, by this device's clock. */

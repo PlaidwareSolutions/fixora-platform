@@ -6,6 +6,8 @@ import {
   classifyFailure,
 } from '@fixora/api-client';
 
+import { accountRefusalOf } from './refusal';
+
 /**
  * The technician context (FIX-TECH-001 D4): who the signed-in person is as a technician, derived
  * from the server and nothing else. The only operations used are the four below; the client never
@@ -79,12 +81,19 @@ export async function loadTechnicianContext(
   if (!memberships.ok) return memberships;
   const profiles: TechnicianProfile[] = [];
   const claimable: ClaimableProfile[] = [];
-  const nameOf = async (contractorId: string): Promise<string | undefined> => {
+  /** The company's name, when it can be read; only a refusal of the account stops the whole read. */
+  const nameOf = async (
+    contractorId: string,
+  ): Promise<
+    | { readonly ok: true; readonly name: string | undefined }
+    | Extract<ApiResult<never>, { ok: false }>
+  > => {
     const company: ApiResult<ContractorResponse> = await api.call('getContractor', {
       params: { contractorId },
       correlationId,
     });
-    return company.ok ? company.data.legal_name : undefined;
+    if (!company.ok && accountRefusalOf(company) !== undefined) return company;
+    return { ok: true, name: company.ok ? company.data.legal_name : undefined };
   };
   for (const membership of memberships.data.memberships) {
     const contractorId = membership.organization_id;
@@ -103,14 +112,18 @@ export async function loadTechnicianContext(
       }
       const oldest = open.data.technicians[0];
       if (oldest === undefined) continue;
+      const company = await nameOf(contractorId);
+      if (!company.ok) return company;
       claimable.push({
         contractorId,
-        contractorName: await nameOf(contractorId),
+        contractorName: company.name,
         slot: { id: oldest.id, version: oldest.version },
       });
       continue;
     }
-    profiles.push({ technician: mine.data, contractorName: await nameOf(contractorId) });
+    const company = await nameOf(contractorId);
+    if (!company.ok) return company;
+    profiles.push({ technician: mine.data, contractorName: company.name });
   }
   const extra = options.claimable === true ? { claimable } : {};
   return {

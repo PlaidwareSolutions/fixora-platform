@@ -259,6 +259,69 @@ test.describe('Earnings (mocked states)', () => {
     await checkAccessibility();
   });
 
+  test("the account refused for one company: the other company's list, whose read failed, goes too", async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const OTHER = '33333333-3333-4333-8333-444444444444';
+    await mock(page, (route, n) =>
+      n === 1
+        ? answer(route, 200, earnings([job(1, ['PAID'])]))
+        : answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED')),
+    );
+    await page.route(`${API_ORIGIN}/api/v1/me/organization-memberships`, (route) =>
+      route.request().method() === 'OPTIONS'
+        ? route.fallback()
+        : answer(route, 200, {
+            data: {
+              user_id: '44444444-4444-4444-8444-444444444444',
+              memberships: [CONTRACTOR, OTHER].map((organization, i) => ({
+                organization_membership_id: `55555555-5555-4555-8555-55555555555${String(i)}`,
+                organization_id: organization,
+                started_at: '2026-11-01T00:00:00Z',
+                role_keys: ['opaque'],
+              })),
+            },
+          }),
+    );
+    await page.route(`${API_ORIGIN}/api/v1/contractors/${OTHER}/technicians/me`, (route) =>
+      route.request().method() === 'OPTIONS'
+        ? route.fallback()
+        : answer(route, 200, {
+            data: {
+              id: 'abcdef12-3333-4333-8333-444444444444',
+              contractor_id: OTHER,
+              status: 'ACTIVE',
+              created_at: '2026-10-28T18:00:00.000Z',
+              profile_started_at: '2026-10-30T18:00:00.000Z',
+              status_changed_at: '2026-11-02T00:00:00Z',
+              version: 3,
+              service_profile_approved: true,
+            },
+          }),
+    );
+    let reads = 0;
+    await page.route(`${API_ORIGIN}/api/v1/technician/contractors/${OTHER}/earnings`, (route) => {
+      if (route.request().method() === 'OPTIONS') return route.fallback();
+      reads += 1;
+      return reads === 1
+        ? answer(route, 200, earnings([job(2, ['PAID'])]))
+        : route.abort('connectionreset');
+    });
+    await page.goto('/earnings');
+    await expect(page.getByTestId('earnings-job')).toHaveCount(2);
+    const other = page.locator(`[data-contractor-id="${OTHER}"]`);
+    await other.getByTestId('earnings-refresh').click();
+    await expect(other).toHaveAttribute('data-display', 'stale');
+    await page
+      .locator(`[data-contractor-id="${CONTRACTOR}"]`)
+      .getByTestId('earnings-refresh')
+      .click();
+    await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+    await expect(page.getByTestId('earnings-job')).toHaveCount(0);
+  });
+
   test('the 50-job bound is stated, empty is stated, and the layout holds at 360 px', async ({
     page,
     signInAs,

@@ -2,6 +2,7 @@ import {
   type ApiClient,
   type ApiResult,
   type AppointmentCommandResponse,
+  type ClientState,
   type CommandOutcome,
   type Intent,
   type RunCommandOptions,
@@ -10,10 +11,12 @@ import {
 
 import { type SendSession, runBound } from './owner';
 import type { ActionIntent } from './action-intents';
-import { type AppointmentView, toView } from './appointments';
+import { type AppointmentView, loadAppointments, toView } from './appointments';
 import { loadAvailability } from './availability';
 import { loadTechnicianContext } from './context';
-import type { JobWindow } from './jobs';
+import { type JobWindow, findMyJob } from './jobs';
+import { accountRefusalOf, saysOnlyAccount } from './refusal';
+import { type Zone, localDateKey, zoneOf } from './zoned-time';
 
 /**
  * "Set the visit time" (FIX-TECH-020 D-6 to D-9; OD-W4-04 A; lead ruling after review): the assigned
@@ -97,13 +100,99 @@ export interface BusyWindow {
   readonly endsAt: string;
 }
 
+/** The appointment states the server's calendar check counts as occupying (a display hint, review m5). */
+const LIVE_STATES: ReadonlySet<string> = new Set(['SCHEDULED', 'CONFIRMED', 'EN_ROUTE', 'ARRIVED']);
+
+/** The technician's own live windows; `exceptId` leaves out a visit that is itself being moved. */
+export function busyWindows(
+  mine: readonly AppointmentView[],
+  exceptId?: string,
+): readonly BusyWindow[] {
+  return mine.flatMap((a) =>
+    a.id !== exceptId && LIVE_STATES.has(a.state) && a.startsAt !== null && a.endsAt !== null
+      ? [{ startsAt: a.startsAt, endsAt: a.endsAt }]
+      : [],
+  );
+}
+
+/** Starts grouped by their local date in the zone (DST-safe: built from instants). */
+export function startsByDay(
+  starts: readonly number[],
+  zone: Zone,
+): ReadonlyMap<string, readonly number[]> {
+  const groups = new Map<string, number[]>();
+  for (const at of starts) {
+    const key = localDateKey(at, zone.id);
+    const list = groups.get(key);
+    if (list === undefined) groups.set(key, [at]);
+    else list.push(at);
+  }
+  return groups;
+}
+
+const MINUTE_MS = 60_000;
+
 /**
- * What the form can offer (lead ruling item 3; review m4 and m5): every step mark inside a meeting
- * where the whole window fits, plus the meeting's own start and its latest fitting start when those
- * fall off the step marks, so a meeting that holds a window is never reported as not fitting; none
- * before the device's now; and, as a display hint only, none whose window overlaps one of the
- * technician's own live appointments (the server stays the authority on the overlap). Each empty
- * result names its side in neutral words; no number is restated.
+ * The steps tried, widest first, in time that is already open. The half-hour marks are what a person
+ * expects, but close to the end of a window none may be left although a visit still fits: the finer
+ * steps then keep every such window choosable, and never the present minute.
+ */
+const OPEN_STEPS = [STEP_MS, 5 * MINUTE_MS, MINUTE_MS] as const;
+
+interface Span {
+  readonly from: number;
+  readonly to: number;
+}
+
+/** What is left of a span once the busy windows are taken out; windows that only touch stay apart. */
+function freeSpans(span: Span, taken: readonly Span[]): readonly Span[] {
+  const free: Span[] = [];
+  let from = span.from;
+  for (const b of [...taken].sort((x, y) => x.from - y.from)) {
+    if (b.from >= span.to) break;
+    if (b.from > from) free.push({ from, to: b.from });
+    from = Math.max(from, b.to);
+  }
+  if (from < span.to) free.push({ from, to: span.to });
+  return free;
+}
+
+/** The step marks from `from` to `last`, both included. */
+function marks(from: number, last: number, step: number): readonly number[] {
+  const found: number[] = [];
+  for (let at = Math.ceil(from / step) * step; at <= last; at += step) found.push(at);
+  return found;
+}
+
+/**
+ * The starts of one free span: its earliest and its latest fitting start and the half-hour marks
+ * between. Whole minutes only (a button shows no seconds) and always after now. In a span that is
+ * already open "now" is past by the time it is sent, so the earliest is the next mark that fits.
+ */
+function startsIn(span: Span, length: number, nowMs: number, except?: number): readonly number[] {
+  const last = Math.floor((span.to - length) / MINUTE_MS) * MINUTE_MS;
+  const isOpen = span.from <= nowMs;
+  const from = isOpen
+    ? (Math.floor(nowMs / MINUTE_MS) + 1) * MINUTE_MS
+    : Math.ceil(span.from / MINUTE_MS) * MINUTE_MS;
+  if (last < from) return [];
+  const others = (starts: readonly number[]) => starts.filter((at) => at !== except);
+  if (!isOpen) return others([from, ...marks(from, last, STEP_MS), last]);
+  for (const step of OPEN_STEPS) {
+    const some = others(marks(from, last, step));
+    if (some.length > 0) return others([...some, last]);
+  }
+  return [];
+}
+
+/**
+ * What the form can offer (lead ruling item 3; review m4 and m5). The technician's own live
+ * appointments are taken out of each meeting FIRST (a display hint: the server stays the authority
+ * on the overlap), then every free span gives its earliest and latest fitting start and the step
+ * marks between, so a span that holds a window is never reported as having none, wherever it starts.
+ * `no_fit` says no window fits even without the appointments; `all_busy` that only they are in the
+ * way. Each empty result names its side in neutral words; no number is restated. `except` leaves out
+ * one start: the time a visit being moved already has.
  */
 export function offerStarts(
   homeowner: readonly JobWindow[],
@@ -111,30 +200,34 @@ export function offerStarts(
   arrivalMinutes: number,
   nowMs: number,
   busy: readonly BusyWindow[] = [],
+  except?: number,
 ): Offer {
   if (!homeowner.some((h) => Number.isFinite(ms(h.endsAt)) && ms(h.endsAt) > nowMs)) {
     return { kind: 'no_homeowner_time' };
   }
   const ranges = candidateRanges(homeowner, availability, nowMs);
   if (ranges.length === 0) return { kind: 'no_overlap' };
-  const length = arrivalMinutes * 60_000;
-  const fitting = new Set<number>();
-  for (const range of ranges) {
-    const from = Math.max(ms(range.startsAt), nowMs);
-    const last = ms(range.endsAt) - length;
-    if (last < from) continue;
-    fitting.add(from);
-    fitting.add(last);
-    for (let at = Math.ceil(from / STEP_MS) * STEP_MS; at <= last; at += STEP_MS) fitting.add(at);
-  }
-  if (fitting.size === 0) return { kind: 'no_fit' };
+  const length = arrivalMinutes * MINUTE_MS;
+  const spans = ranges.map((r) => ({ from: ms(r.startsAt), to: ms(r.endsAt) }));
   const taken = busy
     .map((b) => ({ from: ms(b.startsAt), to: ms(b.endsAt) }))
     .filter((b) => Number.isFinite(b.from) && Number.isFinite(b.to) && b.to > b.from);
-  const free = [...fitting].filter((at) => !taken.some((b) => at < b.to && b.from < at + length));
-  if (free.length === 0) return { kind: 'all_busy' };
-  return { kind: 'starts', starts: Object.freeze(free.sort((a, b) => a - b)) };
+  const free = new Set(
+    spans
+      .flatMap((span) => freeSpans(span, taken))
+      .flatMap((span) => startsIn(span, length, nowMs, except)),
+  );
+  if (free.size > 0) {
+    return { kind: 'starts', starts: Object.freeze([...free].sort((a, b) => a - b)) };
+  }
+  return spans.some((span) => startsIn(span, length, nowMs).length > 0)
+    ? { kind: 'all_busy' }
+    : { kind: 'no_fit' };
 }
+
+/** The offered starts that are still ahead: one can pass while the page is open. */
+export const stillAhead = (starts: readonly number[], nowMs: number): readonly number[] =>
+  starts.filter((at) => at > nowMs);
 
 /** The request body for a chosen start: the end is the start plus the server's arrival length. */
 export function windowFor(
@@ -192,6 +285,94 @@ export async function loadOwnAvailability(
     ...base,
     data: { kind: 'windows', windows: Object.freeze(windows), records, skipped },
   };
+}
+
+/**
+ * The times a technician may move a visit to, offered instead of typed. The server judges a
+ * technician's new window by the rules of a first visit time (inside ONE homeowner window and ONE
+ * availability window, the arrival length it states, no overlap with another appointment), so the
+ * starts are the same `offerStarts`; the visit being moved does not block itself, and the time it
+ * already has is not offered. The server's answer stays final.
+ */
+export type NewTime =
+  /** The reads are under way. */
+  | { readonly kind: 'loading' }
+  | {
+      readonly kind: 'choices';
+      readonly starts: readonly number[];
+      readonly arrival: number;
+      readonly zone: Zone;
+    }
+  /** The server's lists leave no other time; `reason` names the empty side. */
+  | {
+      readonly kind: 'none';
+      readonly reason: Exclude<Offer['kind'], 'starts'> | 'only_current';
+    }
+  /** A read failed or the server states no arrival length: the times are typed. */
+  | { readonly kind: 'unknown' }
+  /** The account is refused: nothing of the visit is shown any more. */
+  | { readonly kind: 'refused'; readonly state: ClientState; readonly reference: string };
+
+/** The choices, from what the server said. */
+export function newTimeOf(
+  appointment: Pick<AppointmentView, 'id' | 'startsAt'>,
+  homeowner: readonly JobWindow[],
+  own: readonly JobWindow[],
+  arrival: number,
+  zone: Zone,
+  mine: readonly AppointmentView[],
+  nowMs: number,
+): NewTime {
+  const busy = busyWindows(mine, appointment.id);
+  const offer = offerStarts(homeowner, own, arrival, nowMs, busy);
+  if (offer.kind !== 'starts') return { kind: 'none', reason: offer.kind };
+  const now = appointment.startsAt === null ? Number.NaN : Date.parse(appointment.startsAt);
+  const other = offerStarts(homeowner, own, arrival, nowMs, busy, now);
+  return other.kind === 'starts'
+    ? { kind: 'choices', starts: other.starts, arrival, zone }
+    : { kind: 'none', reason: 'only_current' };
+}
+
+type Renewing = <T>(read: () => Promise<ApiResult<T>>) => Promise<ApiResult<T>>;
+
+/**
+ * Reads the job, the technician's own availability and their appointments. A failed appointment read
+ * hides nothing (the overlap is the server's to judge); any other missing answer is `unknown`.
+ */
+export async function loadNewTime(
+  api: Caller,
+  renewing: Renewing,
+  appointment: AppointmentView,
+  correlationId: string,
+  nowMs: () => number = Date.now,
+): Promise<NewTime> {
+  const refused = (answer: ApiResult<unknown>): NewTime | undefined => {
+    const refusal = accountRefusalOf(answer);
+    return refusal === undefined ? undefined : { kind: 'refused', ...refusal };
+  };
+  const found = await renewing(() => findMyJob(api, appointment.requestId, correlationId));
+  const noJob = refused(found);
+  if (noJob !== undefined) return noJob;
+  if (!found.ok || found.data.kind !== 'found' || found.data.job.arrivalMinutes === null) {
+    return { kind: 'unknown' };
+  }
+  const { job } = found.data;
+  const own = await renewing(() => loadOwnAvailability(api, correlationId));
+  const noHours = refused(own);
+  if (noHours !== undefined) return noHours;
+  if (!own.ok || own.data.kind === 'none') return { kind: 'unknown' };
+  const mine = await loadAppointments(api, correlationId);
+  const noVisits = refused(mine);
+  if (noVisits !== undefined) return noVisits;
+  return newTimeOf(
+    appointment,
+    job.windows,
+    own.data.windows,
+    found.data.job.arrivalMinutes,
+    zoneOf(job.timeZone ?? appointment.timeZone),
+    mine.ok && mine.data.kind === 'appointments' ? mine.data.appointments : [],
+    nowMs(),
+  );
 }
 
 /** The send of one stored intent: the stored body goes out unchanged, with the stored key, on every retry. */
@@ -267,7 +448,12 @@ const UNKNOWN: ReadonlySet<string> = new Set([
   'aborted',
 ]);
 /** Review 5d: the server answered that it did not take the request (nothing was set). */
-const NOT_TAKEN: ReadonlySet<string> = new Set(['unavailable', 'rate_limited', 'session_expired']);
+const NOT_TAKEN: ReadonlySet<string> = new Set([
+  'unavailable',
+  'rate_limited',
+  'session_expired',
+  'provider_unavailable',
+]);
 
 /** The window reasons the technician's own choice can cause, by the server's closed list. */
 const WINDOW_REASONS: Readonly<Record<string, ScheduleSettled['kind']>> = Object.freeze({
@@ -280,6 +466,13 @@ const WINDOW_REASONS: Readonly<Record<string, ScheduleSettled['kind']>> = Object
   TOO_FAR: 'window_rules_later',
 });
 
+/** The refusal a closed window reason stands for; `window_invalid` when the server gave none we know. */
+export function windowRefusalOf(reason: unknown): string {
+  return typeof reason === 'string' && Object.hasOwn(WINDOW_REASONS, reason)
+    ? (WINDOW_REASONS[reason] ?? 'window_invalid')
+    : 'window_invalid';
+}
+
 export function settleSchedule(
   outcome: CommandOutcome<AppointmentCommandResponse>,
 ): ScheduleSettled {
@@ -287,12 +480,7 @@ export function settleSchedule(
   const { failure, state } = outcome;
   const code = failure.kind === 'api' ? failure.code : '';
   if (code === 'FULFILLMENT_APPOINTMENT_WINDOW_INVALID' && failure.kind === 'api') {
-    const reason = failure.details.reason;
-    const kind =
-      typeof reason === 'string' && Object.hasOwn(WINDOW_REASONS, reason)
-        ? WINDOW_REASONS[reason]
-        : undefined;
-    return { kind: kind ?? 'window_invalid' } as ScheduleSettled;
+    return { kind: windowRefusalOf(failure.details.reason) } as ScheduleSettled;
   }
   if (code === 'FULFILLMENT_APPOINTMENT_OVERLAP') return { kind: 'overlap' };
   if (code === 'FULFILLMENT_NOT_ELIGIBLE') return { kind: 'not_eligible' };
@@ -311,7 +499,7 @@ export function settleSchedule(
 
 /** Only a definitive answer resolves the intent; "no answer" and "not taken" keep the key for another try. */
 export const resolvesSchedule = (settled: ScheduleSettled): boolean =>
-  settled.kind !== 'unconfirmed' && settled.kind !== 'not_delivered';
+  settled.kind !== 'unconfirmed' && settled.kind !== 'not_delivered' && !saysOnlyAccount(settled);
 
 /** A refusal of the window: the job is read again and the person is returned to the choice (review 4). */
 export const isWindowRefusal = (settled: ScheduleSettled): boolean =>

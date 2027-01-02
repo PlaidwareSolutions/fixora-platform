@@ -2,7 +2,16 @@
 
 import { type ClientState, classifyFailure, createCorrelation } from '@fixora/api-client';
 import Link from 'next/link';
-import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  type Ref,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import { useMountBinding, useServices } from '../lib/app-context';
 import { type BriefAnswer, isRequestId, loadBrief } from '../lib/brief';
@@ -33,17 +42,39 @@ import {
   settleFinding,
 } from '../lib/findings';
 import type { OfflineOperation } from '../lib/offline-queue';
-import { draftOfQueued, routeAccept, routeSave, shownAfterReplay } from '../lib/offline-findings';
+import {
+  FORGET_NOT_DONE,
+  type FindingStores,
+  ONLY_BY_TAP,
+  draftOfQueued,
+  earlierTry,
+  recordAsNew,
+  routeAccept,
+  routeSave,
+  sameWords,
+  shownAfterReplay,
+  shownAfterSave,
+  toldEarlierTries,
+} from '../lib/offline-findings';
 import type { ReplayResult } from '../lib/offline-replay';
 import { jobSendRefusal, ownerAllows } from '../lib/owner';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
+import {
+  type AccountRefusal,
+  accountRefusalOf,
+  isAccountRefusal,
+  isReadRefusal,
+} from '../lib/refusal';
 import { ROUTES, briefPath, scopePath } from '../lib/routes';
 import { type TextProblem, textProblem } from '../lib/text-bound';
 import { whenHere } from '../lib/time';
-import { isExpiredAnswer, useLoad } from '../lib/use-load';
+import { type LoadState, isExpiredAnswer, useLoad } from '../lib/use-load';
+import { type Standing, keptSend, refusedForget } from '../lib/kept-sends';
+import { endedElsewhere, stillStored, storedOutcome } from '../lib/shown-send';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { StateView } from './state-view';
+import { type SendNoticeKind, useSendNotice } from './send-notice';
 
 /**
  * The findings screen (FIX-TECH-007). Two regions that never mix (invariant 1): "Your findings", the
@@ -66,8 +97,11 @@ const EMPTY_DRAFT: Draft = Object.freeze({ text: '', correcting: null });
 export type Screen =
   | { readonly phase: 'loading' }
   | { readonly phase: 'error'; readonly state: ClientState; readonly reference: string }
-  /** The person's own lists name no work order of this job (one answer for every reason). */
-  | { readonly phase: 'absent' }
+  /**
+   * The person's own lists name no work order of this job (one answer for every reason). `ended`: they
+   * did name one while this page was open.
+   */
+  | { readonly phase: 'absent'; readonly ended?: boolean }
   /** The findings read was refused (403 or 404: one answer, no reason claimed). */
   | { readonly phase: 'refused' }
   /** The server answered with a body this app cannot show safely. */
@@ -107,6 +141,8 @@ export type Outcome =
       readonly lastTry?: 'unconfirmed' | 'not_delivered';
       /** Review MINOR-4: a new Save was refused because this entry already waits (this tab or another). */
       readonly blocked?: boolean;
+      /** What stands of it on the device, read as it is shown. */
+      readonly stands?: Standing;
     }
   /** `queued`: the answer was to a finding kept offline and sent later (its envelope, text included). */
   | { readonly kind: 'settled'; readonly settled: Settled; readonly queued?: OfflineOperation };
@@ -114,6 +150,8 @@ export type Outcome =
 export interface FindingsHandlers {
   readonly edit: (draft: Draft) => void;
   readonly save: () => void;
+  /** The person's decision that words tried before are another finding: saved under a send id of its own. */
+  readonly saveAsNew: () => void;
   /** Accept the work order (which begins the review), offered only on the server's `can_accept_work_order`. */
   readonly accept: () => void;
   readonly check: () => void;
@@ -374,26 +412,46 @@ function QueuedView({
   readonly handlers: FindingsHandlers;
   readonly focusRef?: Ref<HTMLElement> | undefined;
 }) {
-  const { operation, lastTry, blocked } = outcome;
+  const { operation, lastTry, blocked, stands } = outcome;
+  const title = stands === 'memory' ? 'Kept on this page only' : 'Kept on this device';
   return (
     <Result
       kind="queued"
       title={
         lastTry === undefined
-          ? 'Kept on this device, not sent yet'
-          : 'Kept on this device, not confirmed yet'
+          ? `${title}, ${stands === 'provisional' ? 'not confirmed' : 'not sent'} yet`
+          : `${title}, not confirmed yet`
       }
       focusRef={focusRef}
     >
       <p>
         You saved this finding while this device was offline. It is not a finding until Fixora
-        confirms it. The app sends it when the connection is back, while this app is open; Fixora
-        then checks it against the job as it is at that moment.
+        confirms it.{' '}
+        {stands === 'provisional' || stands === 'suspended'
+          ? 'Fixora checks it against the job as it is when it arrives.'
+          : 'The app sends it when the connection is back, while this app is open; Fixora then checks it against the job as it is at that moment.'}
       </p>
+      {stands === 'provisional' ? (
+        <p data-testid="finding-queued-by-tap">
+          <strong>{ONLY_BY_TAP}</strong> Press Send now to send it, or forget it.
+        </p>
+      ) : stands === 'suspended' ? (
+        <p data-testid="finding-queued-forget-not-done">
+          <strong>{FORGET_NOT_DONE}</strong> Free some space on this device and forget it again, or
+          press Send now if you want it sent.
+        </p>
+      ) : stands === 'memory' ? (
+        <p data-testid="finding-queued-page-only">
+          <strong>
+            This device did not let the app store it, so it is lost if you close this page before it
+            is sent.
+          </strong>
+        </p>
+      ) : null}
       {lastTry === undefined ? null : (
         <p data-testid="finding-queued-last-try">
           {lastTry === 'not_delivered'
-            ? 'Fixora could not take it on the last try. It was not saved.'
+            ? 'Fixora did not take the last try. An earlier try may have been saved. Sending it again cannot record it twice.'
             : 'The last try got no answer, so it may or may not have been saved. Sending it again cannot record it twice.'}
         </p>
       )}
@@ -479,12 +537,14 @@ function FindingForm({
   handlers,
   problem,
   inputRef,
+  triedBefore,
 }: {
   readonly draft: Draft;
   readonly view: FindingsView;
   readonly handlers: FindingsHandlers;
   readonly problem: TextProblem | undefined;
   readonly inputRef: Ref<HTMLTextAreaElement>;
+  readonly triedBefore: boolean;
 }) {
   const correcting =
     draft.correcting === null ? undefined : view.findings.find((f) => f.id === draft.correcting);
@@ -547,6 +607,19 @@ function FindingForm({
           {correcting === undefined ? 'Save finding' : 'Save the correction'}
         </button>
       </p>
+      {triedBefore ? (
+        <div data-testid="finding-tried-before">
+          <p className="notice">
+            These words were tried before on this job, and Fixora may already have recorded them. If
+            they are not among your findings above, record them again.
+          </p>
+          <p>
+            <button type="button" onClick={handlers.saveAsNew} data-testid="finding-save-as-new">
+              Record it as a new finding
+            </button>
+          </p>
+        </div>
+      ) : null}
     </form>
   );
 }
@@ -560,6 +633,7 @@ export function FindingsRegion({
   problem,
   inputRef,
   refreshing = false,
+  triedBefore = false,
 }: {
   readonly view: FindingsView;
   readonly draft: Draft;
@@ -569,6 +643,8 @@ export function FindingsRegion({
   readonly inputRef?: Ref<HTMLTextAreaElement>;
   /** Review M2: the job is being read again after an answer; no action is offered from the old view. */
   readonly refreshing?: boolean;
+  /** The words in the form were tried before, and nobody here knows how that ended. */
+  readonly triedBefore?: boolean;
 }) {
   const corrected = correctedIds(view.findings);
   const busy =
@@ -608,6 +684,7 @@ export function FindingsRegion({
           handlers={handlers}
           problem={problem}
           inputRef={inputRef ?? null}
+          triedBefore={triedBefore}
         />
       ) : view.canAccept ? (
         <>
@@ -732,6 +809,7 @@ export function FindingsBody({
   focusRef,
   inputRef,
   refreshing = false,
+  triedBefore = false,
 }: {
   readonly screen: Screen;
   readonly draft: Draft;
@@ -742,6 +820,8 @@ export function FindingsBody({
   readonly inputRef?: Ref<HTMLTextAreaElement>;
   /** Review M2: a re-read after an answer is in flight; no action control is offered meanwhile. */
   readonly refreshing?: boolean;
+  /** The words in the form were tried before, and nobody here knows how that ended. */
+  readonly triedBefore?: boolean;
 }) {
   const busy = outcome?.kind === 'sending' || refreshing;
   const reread = busy ? null : (
@@ -815,6 +895,7 @@ export function FindingsBody({
             handlers={handlers}
             problem={problem}
             refreshing={refreshing}
+            triedBefore={triedBefore}
             {...(inputRef === undefined ? {} : { inputRef })}
           />
           {reread}
@@ -837,6 +918,21 @@ export function FindingsBody({
     </>
   );
 }
+
+/** A job the server does not show (any more) shows nothing of its brief, which was read before that. */
+export const hidesBrief = (screen: Screen): boolean =>
+  screen.phase === 'refused' ||
+  (screen.phase === 'absent' && screen.ended === true) ||
+  (screen.phase === 'error' && isReadRefusal(screen.state));
+
+/**
+ * The brief is read beside the findings. When its read hears that the account is refused, that holds
+ * for the findings too, whatever they said a moment earlier; "Try again" reads both.
+ */
+export const besideBrief = (screen: Screen, brief: LoadState<BriefAnswer>): Screen =>
+  screen.phase !== 'error' && brief.phase === 'error' && isAccountRefusal(brief.state)
+    ? { phase: 'error', state: brief.state, reference: brief.failure.correlationId }
+    : screen;
 
 /** Whether an outcome replaced the controls and so should take focus. */
 export function takesFocus(outcome: Outcome | undefined): boolean {
@@ -869,6 +965,18 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
   /** Review M2: a re-read after an answer is in flight; no action is offered from the old view. */
   const [refreshing, setRefreshing] = useState(false);
   const [store] = useState<FindingIntentStore>(() => deviceFindingIntentStore());
+  /** The words of the last Save that was stopped because they had been tried before. */
+  const [triedWords, setTriedWords] = useState<string | undefined>(undefined);
+  /** Both places a finding waits in, asked together by every Save (`earlierTry`). */
+  const stores = useMemo<FindingStores>(
+    () => ({ sent: store, queue: offline.queue }),
+    [offline, store],
+  );
+  /** What is on the page, for what happens outside a render. */
+  const outcomeRef = useRef<Outcome | undefined>(undefined);
+  useLayoutEffect(() => {
+    outcomeRef.current = outcome;
+  }, [outcome]);
   /** Review M3: only the latest read applies its answer. */
   const [gate] = useState<ReadGate>(() => createReadGate());
   const mounted = useRef(true);
@@ -877,6 +985,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
   /** Review M1: the signed-in person as the server names them; the owner of this device's sends. */
   const ownerRef = useRef<string | undefined>(undefined);
   const focusRef = useRef<HTMLElement>(null);
+  const { node: sendNotice, say, clear: clearNotice } = useSendNotice();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const route = '/jobs/[requestId]/findings';
   // FIX-TECH-019 Part 2: the screen's one holdsUnsent signal
@@ -897,6 +1006,8 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
           }),
     `findings-brief:${requestId}`,
   );
+  const { retry: rereadBrief } = brief;
+  const [wasHidden, setWasHidden] = useState(false);
 
   useEffect(() => {
     mounted.current = true;
@@ -909,7 +1020,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
   /** The owner's unresolved send of this job; nothing while the owner is not known (review M1). */
   const held = useCallback((): FindingIntent | undefined => {
     const owner = ownerRef.current;
-    return owner === undefined ? undefined : store.get(requestId, owner);
+    return owner === undefined ? undefined : store.peek(requestId, owner);
   }, [store, requestId]);
 
   /** FIX-TECH-016: the owner's entry of this job in the offline queue, if any. */
@@ -930,6 +1041,67 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
     setRefreshing(true);
     setAttempt((n) => n + 1);
   }, []);
+
+  /** The next read follows a tap that was stopped: it shows what is kept and starts no round itself. */
+  const stoppedRef = useRef(false);
+
+  /** The send on the page is not the stored one any more: what is stored now is shown, nothing is sent. */
+  const showStored = useCallback(
+    (why: SendNoticeKind = 'elsewhere') => {
+      const waiting = queuedOp();
+      const now = held();
+      if (waiting !== undefined) announce({ kind: 'queued', operation: waiting, initial: true });
+      else
+        announce(now === undefined ? undefined : { kind: 'pending', intent: now, initial: true });
+      say(why);
+      const owner = ownerRef.current;
+      if (owner !== undefined && (why === 'missing' || why === 'earlier_try'))
+        toldEarlierTries(stores, requestId, owner);
+      stoppedRef.current = true;
+      reread();
+    },
+    [announce, held, queuedOp, reread, requestId, say, stores],
+  );
+
+  /** How a send that is not kept any more went, when it did not end on this page. */
+  const endedOf = useCallback(
+    (key: string | undefined, owner: string | undefined): 'missing' | 'elsewhere' | undefined =>
+      owner === undefined
+        ? undefined
+        : endedElsewhere([stores.sent, stores.queue], requestId, owner, key),
+    [requestId, stores],
+  );
+
+  /** The finding or send on the page went away and not by this page: it never goes without a sentence. */
+  const sayIfEndedElsewhere = useCallback((): boolean => {
+    const owner = ownerRef.current;
+    const shown = outcomeRef.current;
+    const key =
+      shown?.kind === 'queued'
+        ? shown.operation.operation_id
+        : shown?.kind === 'pending'
+          ? shown.intent.idempotencyKey
+          : undefined;
+    if (!mounted.current || owner === undefined || key === undefined) return false;
+    const why = endedOf(key, owner);
+    if (why === undefined) return false;
+    showStored(why);
+    return true;
+  }, [endedOf, showStored]);
+
+  /**
+   * A send heard that the account is refused: nothing of the job stays on the page (the brief goes with
+   * it, `hidesBrief`), and a read still out brings nothing back. The words typed are kept.
+   */
+  const refused = useCallback(
+    (refusal: AccountRefusal) => {
+      if (!mounted.current) return;
+      gate.begin();
+      setScreen({ phase: 'error', ...refusal });
+      setRefreshing(false);
+    },
+    [gate],
+  );
 
   /** FIX-TECH-016: a replay's answer for this job, applied through `shownAfterReplay` (lib). */
   const showReplay = useCallback(
@@ -961,98 +1133,120 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
   );
 
   /** Sends the stored intent; the screen only ever shows what the server answered. */
-  const run = useCallback(async () => {
-    const intent = held();
-    if (intent === undefined || sendingRef.current) return;
-    sendingRef.current = true;
-    // shown at once, so an earlier answer is never left on the page while the person is read
-    // again; a refusal drops it
-    announce({ kind: 'sending', action: intent.action });
-    try {
-      // G-OWNER-BIND-2: what a send stopped by the owner check does (lib/owner.ts)
-      const refusal = jobSendRefusal({
-        clearOutcome: () => {
-          if (mounted.current) setOutcome(undefined);
-        },
-        forget: () => {
-          if (!mounted.current) return;
-          setDraft(EMPTY_DRAFT);
-          setOutcome(undefined);
-          setProblem(undefined);
-        },
-        show: (next) => {
-          if (!mounted.current) return;
-          setScreen(next);
-          setRefreshing(false);
-        },
-        reload: () => {
-          if (mounted.current) setAttempt((n) => n + 1);
-        },
-      });
-      // G-OWNER-BIND-2: the person signed in is read again right before the stored key goes out;
-      // anyone else (or no answer) and nothing is sent
-      const gate = await ownerAllows(
-        api,
-        bound,
-        intent.ownerId,
-        createCorrelation().correlationId,
-        refusal,
-      );
-      if (gate === undefined) return;
-      if (intent.action === 'accept') {
-        // the lead ruling on G-TECH-007-1: the same discipline as a finding (stored key and body)
-        const accepted = settleAccept(await sendAccept(api, gate.session, intent));
+  const run = useCallback(
+    async (intent: FindingIntent) => {
+      if (sendingRef.current) return;
+      sendingRef.current = true;
+      // shown at once, so an earlier answer is never left on the page while the person is read
+      // again; a refusal drops it
+      clearNotice();
+      announce({ kind: 'sending', action: intent.action });
+      try {
+        // G-OWNER-BIND-2: what a send stopped by the owner check does (lib/owner.ts)
+        const refusal = jobSendRefusal({
+          clearOutcome: () => {
+            if (mounted.current) setOutcome(undefined);
+          },
+          forget: () => {
+            if (!mounted.current) return;
+            setDraft(EMPTY_DRAFT);
+            setOutcome(undefined);
+            setProblem(undefined);
+          },
+          show: (next) => {
+            if (!mounted.current) return;
+            if (next.phase === 'error' && isAccountRefusal(next.state)) {
+              refused(next);
+              return;
+            }
+            setScreen(next);
+            setRefreshing(false);
+          },
+          reload: () => {
+            if (mounted.current) setAttempt((n) => n + 1);
+          },
+        });
+        // G-OWNER-BIND-2: the person signed in is read again right before the stored key goes out;
+        // anyone else (or no answer) and nothing is sent
+        const gate = await ownerAllows(
+          api,
+          bound,
+          intent.ownerId,
+          createCorrelation().correlationId,
+          refusal,
+          keptSend(
+            () =>
+              ownerRef.current === intent.ownerId
+                ? store.standing(intent.ownerId, intent.idempotencyKey)
+                : 'gone',
+            showStored,
+          ),
+        );
+        if (gate === undefined) return;
+        if (intent.action === 'accept') {
+          // the lead ruling on G-TECH-007-1: the same discipline as a finding (stored key and body)
+          const acceptance = await sendAccept(api, gate.session, intent);
+          // G-OWNER-BIND-2: a retry dropped after a renewal to someone else: nothing more is done here
+          if (gate.stopped()) return;
+          const accepted = settleAccept(acceptance);
+          const heard = accountRefusalOf(acceptance);
+          if (heard !== undefined) refused(heard);
+          if (resolvesAccept(accepted))
+            store.resolve(requestId, intent.idempotencyKey, intent.ownerId);
+          if (!resolvesAccept(accepted)) {
+            announce({
+              kind: 'pending',
+              intent,
+              ...(accepted.kind === 'accept_not_delivered' ? { notTaken: true } : {}),
+            });
+            return;
+          }
+          if (accepted.kind === 'accept_started') {
+            reporter.report({ kind: 'funnel', name: 'work_order_accepted', route });
+          }
+          announce({ kind: 'settled', settled: accepted });
+          // read again: the server now says whether a finding may be recorded (the form appears)
+          if (heard === undefined) reread();
+          return;
+        }
+        const outcomeOf = await sendFinding(api, gate.session, intent);
         // G-OWNER-BIND-2: a retry dropped after a renewal to someone else: nothing more is done here
         if (gate.stopped()) return;
-        if (resolvesAccept(accepted)) store.resolve(requestId, intent.idempotencyKey);
-        if (accepted.kind === 'accept_unconfirmed' || accepted.kind === 'accept_not_delivered') {
+        const settled = settleFinding(outcomeOf);
+        const heard = accountRefusalOf(outcomeOf);
+        if (heard !== undefined) refused(heard);
+        if (resolvesFinding(settled))
+          store.resolve(requestId, intent.idempotencyKey, intent.ownerId);
+        if (!resolvesFinding(settled)) {
           announce({
             kind: 'pending',
             intent,
-            ...(accepted.kind === 'accept_not_delivered' ? { notTaken: true } : {}),
+            ...(settled.kind === 'not_delivered' ? { notTaken: true } : {}),
           });
           return;
         }
-        if (accepted.kind === 'accept_started') {
-          reporter.report({ kind: 'funnel', name: 'work_order_accepted', route });
+        if (settled.kind === 'saved') {
+          reporter.report({
+            kind: 'funnel',
+            name: 'technician_finding_saved',
+            route,
+            correlationId: intent.correlationId,
+          });
+          if (mounted.current) setDraft(EMPTY_DRAFT);
+        } else if (isRefusal(settled) && mounted.current) {
+          // a refusal loses no draft: the text sent is the text kept (the intent is the owner's own)
+          const sent = intent.body as FindingBody;
+          setDraft({ text: sent.description, correcting: sent.supersedes_finding_id });
         }
-        announce({ kind: 'settled', settled: accepted });
-        // read again: the server now says whether a finding may be recorded (the form appears)
-        reread();
-        return;
+        announce({ kind: 'settled', settled });
+        // the findings are read again so the page shows the server's record and what it accepts now
+        if (heard === undefined) reread();
+      } finally {
+        sendingRef.current = false;
       }
-      const settled = settleFinding(await sendFinding(api, gate.session, intent));
-      // G-OWNER-BIND-2: a retry dropped after a renewal to someone else: nothing more is done here
-      if (gate.stopped()) return;
-      if (resolvesFinding(settled)) store.resolve(requestId, intent.idempotencyKey);
-      if (settled.kind === 'unconfirmed' || settled.kind === 'not_delivered') {
-        announce({
-          kind: 'pending',
-          intent,
-          ...(settled.kind === 'not_delivered' ? { notTaken: true } : {}),
-        });
-        return;
-      }
-      if (settled.kind === 'saved') {
-        reporter.report({
-          kind: 'funnel',
-          name: 'technician_finding_saved',
-          route,
-          correlationId: intent.correlationId,
-        });
-        if (mounted.current) setDraft(EMPTY_DRAFT);
-      } else if (isRefusal(settled) && mounted.current) {
-        // a refusal loses no draft: the text sent is the text kept (the intent is the owner's own)
-        const sent = intent.body as FindingBody;
-        setDraft({ text: sent.description, correcting: sent.supersedes_finding_id });
-      }
-      announce({ kind: 'settled', settled });
-      // the findings are read again so the page shows the server's record and what it accepts now
-      reread();
-    } finally {
-      sendingRef.current = false;
-    }
-  }, [api, bound, reporter, requestId, store, announce, held, reread]);
+    },
+    [api, bound, reporter, requestId, store, announce, refused, reread, showStored, clearNotice],
+  );
 
   useEffect(() => {
     const token = gate.begin();
@@ -1089,6 +1283,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       if (ownerRef.current !== undefined && ownerRef.current !== owner) {
         // another person now (review M1): nothing of the earlier person stays on the screen
         setDraft(EMPTY_DRAFT);
+        setTriedWords(undefined);
         setOutcome(undefined);
       }
       ownerRef.current = owner;
@@ -1096,25 +1291,26 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       // the store NOW and only the owner's: a send that settled while this read ran is no longer
       // pending, and a send still in flight keeps its own outcome
       const still = store.get(requestId, owner);
-      if (still !== undefined && !sendingRef.current) {
-        setOutcome((current) =>
-          current?.kind === 'pending' ? current : { kind: 'pending', intent: still, initial: true },
-        );
-      }
+      if (!sendingRef.current) setOutcome((current) => storedOutcome(current, still));
       // FIX-TECH-016 D-8: a finding kept in the offline queue is shown (and sent when online)
       const kept = offline.queue.get(requestId, owner);
+      // what the page showed until now ended in another tab: that is said, and the job is read again
+      if (sayIfEndedElsewhere()) return;
       // a replay of this job that finished before this screen was open (this tab, this session) is
       // shown once; a conflict or a refusal puts its words back in the form (memory only, MAJOR-1)
       const answered = offline.replayer.take(requestId, owner);
       if (answered !== undefined && kept === undefined) showReplay(answered);
       if (kept !== undefined) {
         setOutcome((current) =>
-          current?.kind === 'queued' ? current : { kind: 'queued', operation: kept, initial: true },
+          current?.kind === 'queued' && current.operation.operation_id === kept.operation_id
+            ? current
+            : { kind: 'queued', operation: kept, initial: true },
         );
-        if (isOnline()) void offline.replayer.replay();
+        if (isOnline() && !stoppedRef.current) void offline.replayer.replay();
       }
+      stoppedRef.current = false;
       if (found.data.kind === 'absent') {
-        apply({ phase: 'absent' });
+        apply({ phase: 'absent', ended: viewRef.current !== undefined });
         return;
       }
       const { workOrderId } = found.data;
@@ -1144,7 +1340,19 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       reporter.report({ kind: 'funnel', name: 'findings_viewed', route });
       apply({ phase: 'ready', view });
     })();
-  }, [api, session, reporter, requestId, attempt, store, valid, gate, offline, showReplay]);
+  }, [
+    api,
+    session,
+    reporter,
+    requestId,
+    attempt,
+    store,
+    valid,
+    gate,
+    offline,
+    showReplay,
+    sayIfEndedElsewhere,
+  ]);
 
   // FIX-TECH-016 D-8: the replayer's answers for this job are shown, and the findings read again
   useEffect(
@@ -1160,16 +1368,27 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
     [offline, requestId, showReplay],
   );
 
+  // a replay heard that the account is refused, whichever job's finding it was sending: it holds for
+  // this job too. The queued finding and its key stay on the device.
+  useEffect(() => offline.replayer.onAccountRefused(refused), [offline, refused]);
+
   // FIX-TECH-016: the queued entry went away elsewhere (forgotten in another tab, cleared at sign-out)
   useEffect(
     () =>
       offline.queue.subscribe(() => {
-        if (!mounted.current) return;
-        setOutcome((current) =>
-          current?.kind === 'queued' && queuedOp() === undefined ? undefined : current,
-        );
+        if (!mounted.current || sayIfEndedElsewhere()) return;
+        // it ended on this page, which says so itself (an answer, or "Forget it")
+        setOutcome((current) => {
+          if (current?.kind !== 'queued') return current;
+          const now = queuedOp();
+          if (now === undefined) return undefined;
+          // another one was kept in its place: that one is shown, so its buttons mean that one
+          return now.operation_id === current.operation.operation_id
+            ? current
+            : { kind: 'queued', operation: now };
+        });
       }),
-    [offline, queuedOp],
+    [offline, queuedOp, sayIfEndedElsewhere],
   );
 
   // the controls that had focus are gone once a result replaces them: focus moves to the result
@@ -1179,6 +1398,22 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
   useEffect(() => {
     if (focusKey !== '') focusRef.current?.focus();
   }, [focusKey]);
+
+  /** The send the page shows: its buttons mean that one, never another stored since. */
+  const shownKey = outcome?.kind === 'pending' ? outcome.intent.idempotencyKey : undefined;
+  const shownQueued = outcome?.kind === 'queued' ? outcome.operation.operation_id : undefined;
+
+  /** "Send now" on a queued finding: that one goes, never one kept in its place since (section 10). */
+  const sendQueued = async ({ operation_id: id, owner_id: owner }: OfflineOperation) => {
+    // the tap takes an earlier "Forget it" back, before anything is waited for
+    offline.queue.takeBack(owner, id);
+    const answers = await offline.replayer.replay([id]);
+    if (!mounted.current || answers.some((answer) => answer.operationId === id)) return;
+    const stands = offline.queue.standing(owner, id);
+    if (stands === 'gone' || stands === 'missing') showStored(endedOf(id, owner));
+    else if (stands === 'unsure')
+      showStored(offline.replayer.wentOut(id) ? 'unconfirmed' : 'unchecked');
+  };
 
   const handlers: FindingsHandlers = {
     edit: (next) => {
@@ -1210,7 +1445,9 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
             : null,
       };
       // FIX-TECH-016 D-5, D-6: one unresolved send per job, whether queued or sent without an answer
-      const routed = routeSave({ online: isOnline(), held: held(), queued: queuedOp() });
+      // (section 10) and none whose end is not known, in either place, before a new send id is made
+      const earlier = earlierTry(stores, requestId, owner, draft.text);
+      const routed = routeSave({ online: isOnline(), earlier });
       if (routed.kind === 'pending') {
         announce({ kind: 'pending', intent: routed.intent });
         return;
@@ -1219,6 +1456,18 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
         announce({ kind: 'queued', operation: routed.operation, blocked: true });
         return;
       }
+      if (routed.kind === 'unchecked') {
+        // the device cannot say whether a send of this job is kept: nothing new is, the words stay here
+        say('unchecked');
+        return;
+      }
+      if (routed.kind === 'ask') {
+        setTriedWords(routed.sameWords ? draft.text : undefined);
+        showStored(routed.sameWords ? 'earlier_try' : 'missing');
+        return;
+      }
+      // this Save makes a finding of its own: what was said of an earlier one is over
+      setTriedWords(undefined);
       if (routed.kind === 'queue') {
         // FIX-TECH-016 D-1: a finding is an allowlisted operation; offline, it is queued, not sent
         const queued = offline.queue.enqueue({
@@ -1229,29 +1478,57 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
           payload: body,
         });
         if (queued.kind === 'refused') return;
-        if (queued.kind === 'queued') {
+        const after = shownAfterSave(queued, (op) =>
+          offline.queue.standing(owner, op.operation_id),
+        );
+        if (after.kind === 'words_stay') {
+          // not known to be kept, sent or forgotten: the words are still in the form
+          if (after.say === 'missing') {
+            // these very words: a second send of them is the person's own decision
+            setTriedWords(draft.text);
+            showStored('earlier_try');
+          } else say(after.say);
+          return;
+        }
+        clearNotice();
+        if (!after.blocked)
           reporter.report({
             kind: 'funnel',
             name: 'offline_operation_queued',
             route,
-            correlationId: queued.operation.correlation_id,
+            correlationId: after.operation.correlation_id,
           });
-          setDraft(EMPTY_DRAFT);
-          announce({ kind: 'queued', operation: queued.operation });
-        } else {
-          // review MINOR-4: another tab queued one for this job meanwhile; the new words stay on the page
-          announce({ kind: 'queued', operation: queued.operation, blocked: true });
-        }
+        if (after.empties) setDraft(EMPTY_DRAFT);
+        // review MINOR-4: blocked, another tab queued one for this job meanwhile; the new words stay
+        announce({
+          kind: 'queued',
+          operation: after.operation,
+          ...(after.blocked ? { blocked: true } : {}),
+        });
+        if (after.unproven) say('unproven');
         return;
       }
       const begun = store.begin(requestId, owner, view.workOrderId, 'record', body);
+      if (begun.kind === 'unreadable') {
+        say('unchecked');
+        return;
+      }
       if (begun.kind === 'blocked') {
         // another send of this job is unresolved on this device: show it, send nothing new
         const pending = held();
         if (pending !== undefined) announce({ kind: 'pending', intent: pending });
+        else showStored('missing');
         return;
       }
-      void run();
+      void run(begun.intent);
+    },
+    saveAsNew: () => {
+      const owner = ownerRef.current;
+      if (owner === undefined || refreshing || sendingRef.current) return;
+      recordAsNew(stores, requestId, owner, draft.text);
+      setTriedWords(undefined);
+      // the same checks as every Save: one that waits after all is shown, and nothing new is made
+      handlers.save();
     },
     accept: () => {
       const view = viewRef.current;
@@ -1265,59 +1542,117 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       }
       const body: AcceptBody = { expected_version: view.version };
       const begun = store.begin(requestId, owner, view.workOrderId, 'accept', body);
+      if (begun.kind === 'unreadable') {
+        say('unchecked');
+        return;
+      }
       if (begun.kind === 'blocked') {
         const other = held();
         if (other !== undefined) announce({ kind: 'pending', intent: other });
+        else showStored('missing');
         return;
       }
-      void run();
+      void run(begun.intent);
     },
     // "Check with Fixora" / "Try again": the same stored key and body, so the server returns the prior result
     check: () => {
       // FIX-TECH-016: "Send now" on a queued finding asks the replayer (the same key and body)
-      if (queuedOp() !== undefined) void offline.replayer.replay();
-      else if (held() !== undefined) void run();
-      else reread();
+      const waiting = queuedOp();
+      const mine = stillStored(held(), shownKey);
+      if (waiting !== undefined && waiting.operation_id === shownQueued) {
+        void sendQueued(waiting);
+      } else if (mine !== undefined) {
+        store.takeBack(mine.ownerId, mine.idempotencyKey);
+        void run(mine);
+      } else showStored(endedOf(shownQueued ?? shownKey, ownerRef.current));
     },
     // the person may drop their own stored send; it undoes nothing on the server
     forget: () => {
       // Part 2 D-5: after "Forget it" nothing is reported until the person changes the words
       unsent.release();
       const kept = queuedOp();
-      if (kept !== undefined) {
-        offline.queue.remove(kept.operation_id);
+      if (kept !== undefined && kept.operation_id === shownQueued) {
+        if (!offline.queue.forget(kept.operation_id, kept.owner_id)) {
+          // the device refused the removal, or cannot say: it is still kept and would still be sent
+          const stands = offline.queue.standing(kept.owner_id, kept.operation_id);
+          showStored(refusedForget(stands) === 'kept' ? 'kept_waiting' : 'not_seen');
+          return;
+        }
         if (draft.text.trim() === '') setDraft(draftOfQueued(kept));
+        const ended = endedOf(kept.operation_id, kept.owner_id);
+        if (ended !== undefined) {
+          // another tab was first: what Fixora has of it is not known here
+          showStored(ended);
+          return;
+        }
+        clearNotice();
         announce(undefined);
         reread();
         return;
       }
-      const mine = held();
-      if (mine !== undefined) store.resolve(requestId, mine.idempotencyKey);
-      if (mine?.action === 'record' && draft.text.trim() === '') {
+      const mine = stillStored(held(), shownKey);
+      if (mine === undefined) {
+        showStored(endedOf(shownQueued ?? shownKey, ownerRef.current));
+        return;
+      }
+      if (!store.forget(requestId, mine.idempotencyKey, mine.ownerId)) {
+        // the device refused the removal, or cannot say: the send is still kept, and the page says so
+        showStored(refusedForget(store.standing(mine.ownerId, mine.idempotencyKey)));
+        return;
+      }
+      if (mine.action === 'record' && draft.text.trim() === '') {
         setDraft({ text: (mine.body as FindingBody).description, correcting: null });
       }
+      const ended = endedOf(mine.idempotencyKey, mine.ownerId);
+      if (ended !== undefined) {
+        showStored(ended);
+        return;
+      }
+      clearNotice();
       announce(undefined);
       reread();
     },
     reload: () => {
       setScreen({ phase: 'loading' });
       setAttempt((n) => n + 1);
+      // the brief too: what it said earlier does not outlive a job the server no longer shows
+      rereadBrief();
     },
   };
 
+  // The brief read before the server stopped showing the job does not come back with the next screen,
+  // whatever that screen is (a failed read, too): it is read again, and only that answer is shown.
+  const hidden = hidesBrief(screen);
+  if (hidden !== wasHidden) {
+    setWasHidden(hidden);
+    if (!hidden) rereadBrief();
+  }
+  const shown = besideBrief(screen, brief.result);
   return (
     <>
+      {sendNotice}
       <FindingsBody
-        screen={screen}
+        screen={shown}
         draft={draft}
-        outcome={outcome}
+        outcome={
+          outcome?.kind === 'queued'
+            ? {
+                ...outcome,
+                stands: offline.queue.standing(
+                  outcome.operation.owner_id,
+                  outcome.operation.operation_id,
+                ),
+              }
+            : outcome
+        }
         handlers={handlers}
         problem={problem}
         focusRef={focusRef}
         inputRef={inputRef}
         refreshing={refreshing}
+        triedBefore={triedWords !== undefined && sameWords(triedWords, draft.text)}
       />
-      {screen.phase === 'ready' && scopeHref !== undefined ? (
+      {shown.phase === 'ready' && scopeHref !== undefined ? (
         <p>
           {/* FIX-TECH-008 D-1: from the findings to the job's scope */}
           <Link href={scopeHref} data-testid="findings-scope-link">
@@ -1325,11 +1660,13 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
           </Link>
         </p>
       ) : null}
-      <AiHypothesis
-        answer={brief.result.phase === 'success' ? brief.result.data : undefined}
-        failed={brief.result.phase === 'error'}
-        requestId={requestId}
-      />
+      {hidesBrief(shown) ? null : (
+        <AiHypothesis
+          answer={brief.result.phase === 'success' ? brief.result.data : undefined}
+          failed={brief.result.phase === 'error'}
+          requestId={requestId}
+        />
+      )}
       {BACK}
     </>
   );

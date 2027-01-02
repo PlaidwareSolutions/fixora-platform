@@ -14,6 +14,15 @@ import {
   test,
 } from '../harness/index.js';
 import {
+  anotherTab,
+  deviceReadable,
+  deviceUnreadable,
+  expectOldScreenHarmless,
+  expectSaidUnchecked,
+  expectSaidUnconfirmed,
+  keptText,
+} from '../harness/other-tab.js';
+import {
   pageErrors,
   pastTheWait,
   signOutThenSignInB,
@@ -142,10 +151,8 @@ async function mockDetail(page: Page, mocks: Mocks): Promise<void> {
 const accepted = () => ({ data: { offer: offer('ACCEPTED'), assignment: assignment() } });
 
 async function storedIntents(page: Page): Promise<unknown> {
-  return page.evaluate((key) => {
-    const raw = localStorage.getItem(key);
-    return raw === null ? null : (JSON.parse(raw) as { intents: unknown[] }).intents;
-  }, INTENTS_KEY);
+  const raw = await keptText(page, INTENTS_KEY);
+  return raw === null ? null : (JSON.parse(raw) as { intents: unknown[] }).intents;
 }
 
 test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and the wire shape', () => {
@@ -211,7 +218,7 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     await expect(page.getByTestId('assignment-area')).toHaveText('77406');
     await expect(page.getByTestId('assignment-note')).toContainText('not shown here');
     expect(await page.locator('main').innerText()).not.toMatch(/Hostile|aaaaaaaa|99999999/);
-    expect(await storedIntents(page)).toEqual([]);
+    expect(await storedIntents(page)).toBeNull();
     expect(posts).toHaveLength(1);
     expect(posts[0]?.path).toBe(`/technician/job-offers/${OFFER}/accept`);
     expect(posts[0]?.body).toBe('{}');
@@ -277,9 +284,11 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
       read: (route) => answer(route, 200, { data: offer(state) }),
       decline: (route) => answer(route, 200, { data: { offer: offer('DECLINED') } }),
     });
-    const seed = async (): Promise<void> => {
+    const FIRST = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const SECOND = 'dddddddd-dddd-4ddd-8ddd-ddddddddddd2';
+    const seed = async (sendKey: string): Promise<void> => {
       await page.evaluate(
-        ([key, offerId, owner]) => {
+        ([key, offerId, owner, idempotencyKey]) => {
           localStorage.setItem(
             key,
             JSON.stringify({
@@ -289,7 +298,7 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
                   offerId,
                   ownerId: owner,
                   action: 'decline',
-                  idempotencyKey: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+                  idempotencyKey,
                   correlationId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
                   createdAt: Date.now(),
                 },
@@ -297,11 +306,11 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
             }),
           );
         },
-        [INTENTS_KEY, OFFER, ownerId] as const,
+        [INTENTS_KEY, OFFER, ownerId, sendKey] as const,
       );
     };
     await page.goto(`/offers/${OFFER}`);
-    await seed();
+    await seed(FIRST);
     await page.reload();
     await expect(page.locator('[data-state="unconfirmed"]')).toContainText(
       'We could not confirm your decline',
@@ -312,17 +321,104 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     state = 'WITHDRAWN';
     await page.getByRole('button', { name: 'Check with Fixora' }).click();
     await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
+    await expect(page.locator('main')).toContainText('This offer was withdrawn');
+    await expect(page.locator('main')).toContainText('You were not assigned');
     expect(posts).toEqual([]);
-    expect(await storedIntents(page)).toEqual([]);
+    expect(await storedIntents(page)).toBeNull();
     // still offered: the check sends the SAME key, once
     state = 'OFFERED';
-    await seed();
+    // the one dropped before never comes back, even when an older tab writes it back
+    await seed(FIRST);
+    await page.reload();
+    await expect(page.getByTestId('decline')).toBeVisible();
+    await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
+    await seed(SECOND);
     await page.reload();
     await expect(page.locator('[data-state="unconfirmed"]')).toBeVisible();
     expect(posts).toEqual([]);
     await page.getByRole('button', { name: 'Check with Fixora' }).click();
     await expect(page.locator('[data-state="declined"]')).toBeVisible();
-    expect(posts.map((p) => p.key)).toEqual(['dddddddd-dddd-4ddd-8ddd-dddddddddddd']);
+    expect(posts.map((p) => p.key)).toEqual([SECOND]);
+  });
+
+  test('an offer refused at "Check with Fixora": nothing of it stays, nothing is sent, and the outcome is said to be open', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    let shown = true;
+    await mockDetail(page, {
+      read: (route) =>
+        shown
+          ? answer(route, 200, { data: offer() })
+          : answer(route, 403, error('FULFILLMENT_ACTOR_NOT_PERMITTED')),
+      decline: (route) => route.abort('connectionreset'),
+    });
+    await page.goto(`/offers/${OFFER}`);
+    await page.getByTestId('decline').click();
+    await page.getByRole('button', { name: 'Confirm decline' }).click();
+    await expect(page.locator('[data-state="unconfirmed"]')).toBeVisible();
+    const sent = posts.length;
+    shown = false;
+    await page.getByRole('button', { name: 'Check with Fixora' }).click();
+    const state = page.locator('[data-state="forbidden"]');
+    await expect(state).toContainText('we could not confirm your decline');
+    await expect(state).not.toContainText('Nothing was accepted or declined');
+    await expect(state).toBeFocused();
+    expect(await page.locator('main').innerText()).not.toMatch(/77406|Plumbing/);
+    expect(posts).toHaveLength(sent);
+    expect(await storedIntents(page)).toHaveLength(1);
+    await checkAccessibility();
+    // opened again: the outcome is still not known, and is not said to be
+    await page.reload();
+    await expect(state).toContainText('we could not confirm your decline');
+    await expect(state).not.toContainText('Nothing was accepted or declined');
+    expect(posts).toHaveLength(sent);
+  });
+
+  test('"Check with Fixora" tapped twice asks once, so an older answer never lands after a refusal', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let reads = 0;
+    let mode: 'shown' | 'held' | 'refused' = 'shown';
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await mockDetail(page, {
+      read: async (route) => {
+        reads += 1;
+        if (mode === 'shown') return answer(route, 200, { data: offer() });
+        if (mode === 'refused') return answer(route, 403, error('FULFILLMENT_ACTOR_NOT_PERMITTED'));
+        // the first tap's read is held and then fails; a second one would be refused meanwhile
+        mode = 'refused';
+        await gate;
+        return route.abort('connectionreset');
+      },
+      decline: (route) => route.abort('connectionreset'),
+    });
+    await page.goto(`/offers/${OFFER}`);
+    await page.getByTestId('decline').click();
+    await page.getByRole('button', { name: 'Confirm decline' }).click();
+    const check = page.getByRole('button', { name: 'Check with Fixora' });
+    await expect(check).toBeVisible();
+    const before = reads;
+    mode = 'held';
+    await check.dblclick();
+    await expect.poll(() => reads).toBe(before + 1);
+    await page.waitForTimeout(500);
+    expect(reads).toBe(before + 1);
+    release();
+    // the read that failed is over: the next tap asks again, and is refused for good
+    await expect(async () => {
+      if (await check.isVisible()) await check.click();
+      await expect(page.locator('[data-state="forbidden"]')).toBeVisible({ timeout: 500 });
+    }).toPass();
+    expect(await page.locator('main').innerText()).not.toMatch(/77406|Plumbing/);
   });
 
   test('FIX-TECH-OWNER-BIND review MINOR-1: the server names another person at "Check with Fixora": nothing is sent, and the stored response is not shown again', async ({
@@ -374,7 +470,7 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     await page.waitForTimeout(1_000);
     expect(posts).toEqual([]);
     expect(named).toContain(person);
-    expect(await storedIntents(page)).toEqual([]);
+    expect(await storedIntents(page)).toBeNull();
   });
 
   test('G-OWNER-BIND-1: the accept answers 401 and the renewal lands on another person: the retry is NOT sent (one POST)', async ({
@@ -400,7 +496,7 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     await expect(page.locator('[data-state="accepted"]')).toHaveCount(0);
     // the dropped retry is not an expiry: the renewed session stays signed in, no sign-in prompt
     await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
-    expect(await storedIntents(page)).toEqual([]);
+    expect(await storedIntents(page)).toBeNull();
   });
 
   test('FIX-TECH-OWNER-BIND review MINOR-2: the self read fails (500): the ordinary error state, and no stored response is shown or sent', async ({
@@ -460,7 +556,7 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     await expect(lost).toContainText('Another technician accepted first');
     await expect(page.locator('[data-state="accepted"]')).toHaveCount(0);
     await expect(page.getByTestId('accept')).toHaveCount(0);
-    expect(await storedIntents(page)).toEqual([]);
+    expect(await storedIntents(page)).toBeNull();
     await checkAccessibility();
     await page.getByTestId('back-to-offers').click();
     await expect(page).toHaveURL(/\/offers$/);
@@ -545,7 +641,7 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     const refused = page.locator('[data-state="refused"]');
     await expect(refused).toContainText('Nothing was accepted');
     await expect(refused.getByTestId('support-reference')).not.toBeEmpty();
-    expect(await storedIntents(page)).toEqual([]);
+    expect(await storedIntents(page)).toBeNull();
     await checkAccessibility();
   });
 
@@ -591,8 +687,83 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     expect(posts[0]?.path).toBe(`/technician/job-offers/${OFFER}/decline`);
     expect(posts[0]?.body).toBe('{}');
     expect(posts[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
-    expect(await storedIntents(page)).toEqual([]);
+    expect(await storedIntents(page)).toBeNull();
     await checkAccessibility();
+  });
+
+  test('phone on its side: a double tap on Decline never answers its question and one on Keep never accepts, wherever the dialog lands; a later tap works', async ({
+    browser,
+    signInAs,
+  }) => {
+    const { token } = await signInAs('homeowner');
+    const context = await browser.newContext({
+      hasTouch: true,
+      isMobile: true,
+      viewport: { width: 667, height: 375 },
+      serviceWorkers: 'block',
+    });
+    try {
+      const page = await context.newPage();
+      await page.goto(`${TECHNICIAN_WEB_ORIGIN}/health`);
+      await page.evaluate(
+        ([key, value]) => {
+          sessionStorage.setItem(key, value);
+        },
+        [FIXTURE_SESSION_KEY, token] as const,
+      );
+      const posts = recordPosts(page);
+      await mockDetail(page, {
+        decline: (route) => answer(route, 200, { data: { offer: offer('DECLINED') } }),
+      });
+      await page.goto(`${TECHNICIAN_WEB_ORIGIN}/offers/${OFFER}`);
+      const confirm = page.getByRole('button', { name: 'Confirm decline' });
+      // where the answer appears on this window
+      await page.getByTestId('decline').tap();
+      const box = await confirm.boundingBox();
+      if (box === null) throw new Error('the answer has no box');
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await page.getByRole('button', { name: 'Keep the offer' }).tap();
+      await page.waitForTimeout(600);
+      // whatever the scroll position, Decline is put exactly there
+      await page.getByTestId('decline').evaluate(
+        (el, [left, top]) => {
+          el.setAttribute(
+            'style',
+            `position:fixed;z-index:9;left:${String(left - 60)}px;top:${String(top - 22)}px;width:120px;height:44px`,
+          );
+        },
+        [x, y] as const,
+      );
+      await page.touchscreen.tap(x, y);
+      await expect(confirm).toBeVisible();
+      await page.touchscreen.tap(x, y);
+      await page.touchscreen.tap(x, y);
+      await page.waitForTimeout(600);
+      await expect(confirm).toBeVisible();
+      expect(posts).toEqual([]);
+      // the other way round: "Keep the offer" closes the dialog and uncovers Accept
+      const keep = page.getByRole('button', { name: 'Keep the offer' });
+      const kept = await keep.boundingBox();
+      if (kept === null) throw new Error('the keep button has no box');
+      const at = { x: kept.x + kept.width / 2, y: kept.y + kept.height / 2 };
+      const style = `[data-testid="accept"]{position:fixed!important;z-index:9;left:${String(at.x - 60)}px;top:${String(at.y - 22)}px;width:120px;height:44px}`;
+      await page.addStyleTag({ content: style });
+      await page.touchscreen.tap(at.x, at.y);
+      await expect(page.getByTestId('accept')).toBeVisible();
+      await page.touchscreen.tap(at.x, at.y);
+      await page.waitForTimeout(600);
+      expect(posts).toEqual([]);
+      await expect(page.getByTestId('accept')).toBeVisible();
+      // read, and meant
+      await page.getByTestId('decline').tap();
+      await page.waitForTimeout(600);
+      await confirm.tap();
+      await expect(page.locator('[data-state="declined"]')).toBeVisible();
+      expect(posts.map(({ path }) => path)).toEqual([`/technician/job-offers/${OFFER}/decline`]);
+    } finally {
+      await context.close();
+    }
   });
 
   test('a lost response is NOT final: the same key is retried, then "not confirmed" waits for the person, who checks with the same key', async ({
@@ -623,7 +794,127 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     await page.getByRole('button', { name: 'Check with Fixora' }).click();
     await expect(page.locator('[data-state="accepted"]')).toBeVisible();
     expect(new Set(posts.map((p) => p.key)).size).toBe(1); // still that one key
-    expect(await storedIntents(page)).toEqual([]);
+    expect(await storedIntents(page)).toBeNull();
+  });
+
+  test('another tab forgot this send, or sent something else in its place: the old screen sends and removes nothing', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const sent = recordPosts(page);
+    await mockDetail(page, {
+      accept: (route) => route.abort('failed'),
+      decline: (route) => route.abort('failed'),
+    });
+    await page.goto(`/offers/${OFFER}`);
+    await page.getByTestId('accept').click();
+    await expect(page.locator('[data-state="unconfirmed"]')).toContainText(
+      'We could not confirm your acceptance',
+    );
+    await expectOldScreenHarmless({
+      page,
+      storageKey: INTENTS_KEY,
+      sent,
+      shown: page.locator('[data-state="unconfirmed"]'),
+      check: page.getByRole('button', { name: 'Check with Fixora' }),
+      // the technician declined the same offer in the other tab
+      changes: { action: 'decline' },
+    });
+    expect(sent.map((p) => p.path).filter((path) => path.endsWith('/decline'))).toEqual([]);
+    // the offer is still open: both answers are offered again
+    await expect(page.getByTestId('accept')).toBeVisible();
+  });
+
+  test('the acceptance is forgotten in another tab while Fixora is asked who is signed in: it is not sent', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const sent = recordPosts(page);
+    let hold = false;
+    let release: () => void = () => undefined;
+    let held = 0;
+    await mockDetail(page, {
+      accept: (route) => route.abort('failed'),
+      memberships: async (route) => {
+        if (hold) {
+          held += 1;
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        }
+        await answer(route, 200, { data: { user_id: USER, memberships: [] } });
+      },
+    });
+    await page.goto(`/offers/${OFFER}`);
+    await page.getByTestId('accept').click();
+    await expect(page.locator('[data-state="unconfirmed"]')).toBeVisible();
+    const before = sent.length;
+    hold = true;
+    await page.getByRole('button', { name: 'Check with Fixora' }).click();
+    await expect.poll(() => held).toBe(1);
+    await anotherTab(page, INTENTS_KEY, 'forgot');
+    hold = false;
+    release();
+    await expect(page.getByTestId('accept')).toBeVisible();
+    await page.waitForTimeout(700); // a send would have gone out by now
+    expect(sent.length).toBe(before);
+  });
+
+  test('the device cannot be read after the first try: "may or may not have received it"; before a try: "nothing was sent"', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const sent = recordPosts(page);
+    let lost = true;
+    await mockDetail(page, {
+      accept: async (route) => {
+        if (!lost) return answer(route, 200, accepted());
+        // the request is out; its answer is lost, and from now on the device cannot be read
+        await deviceUnreadable(page);
+        await route.abort('failed');
+      },
+    });
+    await page.goto(`/offers/${OFFER}`);
+    await page.getByTestId('accept').click();
+    await expectSaidUnconfirmed(page);
+    await expect(page.locator('[data-state="unconfirmed"]')).toBeVisible();
+    await page.waitForTimeout(2_500); // a retry would have gone out by now
+    expect(sent).toHaveLength(1);
+    // still not to be read: this tap sends nothing, and says so
+    await page.getByRole('button', { name: 'Check with Fixora' }).click();
+    await expectSaidUnchecked(page);
+    expect(sent).toHaveLength(1);
+    lost = false;
+    await deviceReadable(page);
+    await page.getByRole('button', { name: 'Check with Fixora' }).click();
+    await expect(page.locator('[data-state="accepted"]')).toBeVisible();
+    expect(sent).toHaveLength(2);
+    expect(new Set(sent.map((p) => p.key)).size).toBe(1); // the one key throughout
+  });
+
+  test('the acceptance was taken, its answer lost and the device unreadable: the read confirms it, and nothing says otherwise', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const sent = recordPosts(page);
+    let taken = false;
+    await mockDetail(page, {
+      read: (route) => answer(route, 200, { data: offer(taken ? 'ACCEPTED' : 'OFFERED') }),
+      accept: async (route) => {
+        taken = true;
+        await deviceUnreadable(page);
+        await route.abort('failed');
+      },
+    });
+    await page.goto(`/offers/${OFFER}`);
+    await page.getByTestId('accept').click();
+    await expect(page.locator('[data-state="accepted"]')).toBeVisible();
+    await expect(page.getByTestId('send-notice')).toHaveCount(0);
+    expect(sent).toHaveLength(1);
   });
 
   test('the inbox links an open offer to its detail', async ({ page, signInAs }) => {
@@ -815,7 +1106,7 @@ test.describe
     await page.getByRole('button', { name: 'Check with Fixora' }).click();
     await expect(page.locator('[data-state="accepted"]')).toContainText('Fixora confirmed it');
     expect(posts.slice(before).map((p) => p.key)).toEqual([stored[0]?.idempotencyKey]);
-    expect(await storedIntents(page)).toEqual([]);
+    expect(await storedIntents(page)).toBeNull();
     rows = await fulfillmentRows(world.requestId);
     expect(rows.assignments).toBe(1);
     await context.close();
@@ -846,7 +1137,7 @@ test.describe
     await expect(page.locator('[data-state="accepted"]')).toContainText('Fixora confirmed it');
     await expect(page.getByTestId('assignment-area')).toHaveText('99701');
     expect(posts.slice(before)).toEqual([]);
-    expect(await storedIntents(page)).toEqual([]);
+    expect(await storedIntents(page)).toBeNull();
     expect((await fulfillmentRows(world.requestId)).assignments).toBe(1);
     await context.close();
   });
@@ -883,7 +1174,7 @@ test.describe
     expect(rows.request_state).toBe('ASSIGNED');
     // the loser keeps no pending intent and is never shown as accepted
     const loserPage = winners[0] === 1 ? pageB : pageA;
-    expect(await storedIntents(loserPage)).toEqual([]);
+    expect(await storedIntents(loserPage)).toBeNull();
     await expect(loserPage.getByText('Accepted. Fixora confirmed it.')).toHaveCount(0);
     if ((await lost(loserPage).count()) === 1) {
       await expect(lost(loserPage)).toContainText('Another technician accepted first');
@@ -948,7 +1239,7 @@ test.describe
     }
     const rows = await fulfillmentRows(world.requestId);
     expect(rows.assignments).toBe(0);
-    expect(await storedIntents(page)).toEqual([]);
+    expect(await storedIntents(page)).toBeNull();
     await context.close();
   });
 
