@@ -29,8 +29,8 @@ export function isRetentionHoldKind(value: unknown): value is RetentionHoldKind 
 }
 
 /**
- * What the place-hold route accepts as a subject (FIX-RISK-005, amendment of 2027-01-02): FD-14 and
- * the counsel brief name a person and a home. A guard against typing mistakes, not a rule of what a
+ * What the place-hold route accepts as a subject (FIX-RISK-005, amendment of 2027-01-02): the
+ * counsel brief (section 4) names a person and a home. A guard against typing mistakes, not a rule of what a
  * hold does: a stored hold on another kind stays readable and releasable.
  */
 export const RETENTION_HOLD_SUBJECT_TYPES = Object.freeze(['user', 'property'] as const);
