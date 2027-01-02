@@ -503,6 +503,51 @@ test('an empty inbox says so', async ({ page, signInAs, checkAccessibility }) =>
   await checkAccessibility();
 });
 
+test('an empty inbox says service updates are off only when the server says so, and reads the choices only when empty', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { pages: { first: { items: [], next: null } }, count: 0 });
+  let reads = 0;
+  let choice: { enabled: boolean } | 'fail' = { enabled: false };
+  await page.route(`${API_ORIGIN}/api/v1/me/communication-preferences`, (route) => {
+    if (route.request().method() !== 'OPTIONS') reads += 1;
+    return choice === 'fail'
+      ? answer(route, 503, failure(503, 'DATABASE_UNAVAILABLE'))
+      : answer(route, 200, {
+          data: {
+            preferences: [],
+            choices: [
+              { channel: 'in_app', topic: 'service_updates', can_enable: true, ...choice },
+              { channel: 'in_app', topic: 'marketing', enabled: false, can_enable: false },
+            ],
+          },
+        });
+  });
+  const empty = page.getByTestId('inbox-empty');
+  const note = page.getByTestId('inbox-updates-off');
+  await openInbox(page);
+  await expect(note).toBeVisible();
+  for (const next of [{ enabled: true }, 'fail'] as const) {
+    choice = next;
+    reads = 0;
+    await openInbox(page);
+    await expect(empty).toBeVisible();
+    await expect.poll(() => reads).toBeGreaterThan(0);
+    await page.waitForLoadState('networkidle');
+    await expect(note).toHaveCount(0);
+    // a failed read of the choices never takes the inbox away
+    await expect(empty).toHaveText('You have no notifications.');
+  }
+  stub.pages = { first: { items: [notice(N1)], next: null } };
+  reads = 0;
+  await openInbox(page);
+  await expect(page.getByTestId('inbox-item')).toHaveCount(1);
+  await page.waitForLoadState('networkidle');
+  expect(reads).toBe(0);
+});
+
 test('review n2: a refused record read for Open is renewed once through the session, like page one', async ({
   page,
   signInAs,

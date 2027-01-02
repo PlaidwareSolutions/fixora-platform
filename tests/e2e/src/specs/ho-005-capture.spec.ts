@@ -153,7 +153,7 @@ test('AC-01 to AC-04, AC-07, AC-10: consent, people, record on the fake camera, 
   await page.getByRole('button', { name: 'Continue' }).click();
 
   // people in frame: the server's text; nothing is recorded until the person confirms
-  await expect(page.getByRole('heading', { name: 'People in the picture' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'People in the picture' })).toBeFocused();
   // the consent is recorded with the wording set and version the person read
   const recorded = await api<{
     history: { consent_type: string; policy_or_terms_version?: string }[];
@@ -199,6 +199,7 @@ test('AC-01 to AC-04, AC-07, AC-10: consent, people, record on the fake camera, 
   const send = page.getByRole('button', { name: 'Send my case' });
   await send.dblclick();
   await expect(page.getByTestId('capture-sent')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your case was sent' })).toBeFocused();
   expect(seen.requests.filter((r) => r.url.endsWith('/submit'))).toHaveLength(1);
   // the server's wording for the returned outcome (review): not a stop, not an all-clear
   await expect(page.getByTestId('capture-sent')).toHaveAttribute('data-outcome', 'review');
@@ -355,10 +356,16 @@ test('local validation uses the limits the server returned: a type or size over 
   await page.goto(`/diagnose/capture?case=${caseId}`);
   await expect(page.getByRole('heading', { name: 'Add photos or video' })).toBeVisible();
   await page.getByLabel('Choose photos or video').setInputFiles(file('a.mp4', 'video/mp4'));
+  await expect(page.getByTestId('refusals').locator('li')).toHaveText([
+    'That kind of file is not accepted.',
+  ]);
   await page
     .getByLabel('Choose photos or video')
     .setInputFiles(file('b.webm', 'video/webm', 5_000_001));
-  await expect(page.getByTestId('refusals').locator('li')).toHaveCount(2);
+  // only what was chosen last is spoken of
+  await expect(page.getByTestId('refusals').locator('li')).toHaveText([
+    'That file is too large to add here.',
+  ]);
   expect(seen.requests.filter((r) => r.url.includes('/media/upload-requests'))).toHaveLength(0);
   expect((await storedObjects()).count).toBe(stored);
 });

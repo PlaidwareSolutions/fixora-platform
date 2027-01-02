@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/services' }));
 
@@ -24,6 +24,13 @@ const ROW: RequestRow = {
   window: { startsAt: '2026-01-08T15:00:00Z', endsAt: '2026-01-08T17:00:00Z' },
   windowZone: 'America/Chicago',
 };
+beforeEach(() => {
+  // before the visit of `ROW`
+  vi.useFakeTimers({ now: new Date('2026-01-05T12:00:00Z'), toFake: ['Date'] });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 const show = (view: Partial<ServicesView>, showHome = false): string =>
   render(
     testServices().services,

@@ -20,7 +20,7 @@ import { useCommandBook } from '../../lib/onboarding-property/use-command-book';
 import { answerClash, typeInto, useDraft } from '../../lib/onboarding-property/rebase';
 import { addressLine } from '../../lib/property-dashboard/views';
 import { ROUTES } from '../../lib/routes';
-import { ADDRESS_LABELS, AddressFormView } from '../onboarding/address-form';
+import { ADDRESS_LABELS, AddressFormView, focusAddressError } from '../onboarding/address-form';
 import { StateView } from '../state-view';
 import { ChangedMeanwhile, ClashChoice } from './changed-meanwhile';
 import { EditGate, ReadingAgain } from './edit-gate';
@@ -83,6 +83,7 @@ function AddressEdit({
     const found = validateAddress(fields);
     setErrors(found);
     setFailure(undefined);
+    focusAddressError(found);
     if (Object.keys(found).length > 0 || draft.clashes.length > 0) return;
     setDraft((current) => ({ ...current, moved: [] }));
     const key = payloadKey(property.property_id, fields);
