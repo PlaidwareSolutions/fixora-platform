@@ -191,7 +191,7 @@ test('D-10: an entry corrected by another member under an open confirm closes it
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   const section = warranties(page);
   await expect(section.getByTestId('record-outcome')).toHaveText(
-    'The entry on this page changed before you confirmed, so nothing was sent.',
+    'The entry on this page was changed, so this form was closed. Nothing was recorded from it.',
   );
   await expect(section.getByTestId('record-confirm')).toHaveCount(0);
   await expect(section.getByTestId('record-provider').first()).toHaveText('Other name');
@@ -215,7 +215,7 @@ test('D-10: an entry corrected by another member while its form is open closes t
   ];
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(section.getByTestId('record-outcome')).toHaveText(
-    'The entry on this page changed before you confirmed, so nothing was sent.',
+    'The entry on this page was changed, so this form was closed. Nothing was recorded from it.',
   );
   await expect(section.getByTestId('record-provider').first()).toHaveText('Other name');
   await section.getByTestId('record-open-form').last().click();

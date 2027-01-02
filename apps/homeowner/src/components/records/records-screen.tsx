@@ -169,6 +169,7 @@ function RecordSection(props: SectionProps) {
     setNotice({
       kind: 'confirm_closed',
       unclear: editing !== undefined && unanswered.has(editing.form),
+      correction: editing?.correcting !== undefined,
     });
   }
   // and focus moves to the outcome that says so

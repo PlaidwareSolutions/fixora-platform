@@ -161,9 +161,15 @@ describe('FIX-HO-016 D-12: the outcome is the server answer only', () => {
   });
 
   it('a confirm that closes says that nothing was sent only when nothing was', () => {
-    const words = (unclear: boolean) => noticeWords({ kind: 'confirm_closed', unclear });
+    const words = (unclear: boolean, correction = false) =>
+      noticeWords({ kind: 'confirm_closed', unclear, correction });
     expect(words(false)).toContain('nothing was sent');
     expect(words(true)).not.toContain('nothing was sent');
+    // a correction may have been sent and refused
+    expect(words(false, true)).toBe(
+      'The entry on this page was changed, so this form was closed. Nothing was recorded from it.',
+    );
+    expect(words(true, true)).toBe(words(true));
     expect(words(true)).toContain('It may have been recorded. Check the entries here');
   });
 
