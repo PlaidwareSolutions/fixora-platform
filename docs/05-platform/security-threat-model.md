@@ -93,6 +93,11 @@ Fifteen requirement files of Waves 1 and 2 hold an unticked box. Each was read a
 FIX-DIAG-003, FIX-HO-003 and FIX-EVT-003B have no such box, and their records say that the pass did not run. They
 belong to TM-I-19 as well: ten requirements.
 
+**Reviewed by hand on 2027-01-01 and 2027-01-02,** at `929c2453a`: FIX-HO-002, FIX-HO-003, FIX-HOME-002, FIX-HOME-005,
+FIX-HOME-006, FIX-DIAG-002, FIX-DIAG-003, FIX-EVT-003B and FIX-VS-001. None had a finding of medium severity or
+higher; each record says what was read and tried. These were not runs of the `/security-review` command, so no box
+is ticked. FIX-HO-001 is still to be recorded.
+
 **This is not a complete count.** Twenty other finished requirements of Waves 1 and 2 have no such box either, and
 their records were not read for this table. Still to do before the invited homeowner beta: read those records and
 decide which of them need the pass. Nobody is named for it yet.

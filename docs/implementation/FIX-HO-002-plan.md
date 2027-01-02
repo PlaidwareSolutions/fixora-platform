@@ -289,3 +289,10 @@ Two independent reviews ran on 2026-11-04.
 
 - **Lifecycle.** The requirement file is marked DONE here with the proven boxes ticked; the progress report is not edited here, and its DONE comes after merge through reconciliation. The `/security-review` box is ticked on the strength of the independent security/architecture review above.
 - **After merge.** No migration and no new Railway variables. The smoke check must pass on Development and Staging.
+
+## Security review by hand, 2027-01-01
+
+The code on `main` at `929c2453a` was reviewed by hand. This was not a run of the `/security-review`
+command, and no box is ticked for it. The onboarding screens and the routes behind them were read.
+Creating a home for another household, extra fields and a key used by two people were tried against
+the running API. No finding of medium severity or higher.
