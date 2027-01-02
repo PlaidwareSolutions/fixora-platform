@@ -396,8 +396,9 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
     state.phase === 'failed' ||
     (state.phase === 'ready' && state.stale !== undefined) ||
     (actions.state.phase === 'ready' && actions.state.stale !== undefined);
-  // actions wait for a failed re-read, a lost connection and a read in flight (D-4, A-43)
-  const actionsOff = readFailed || offline || busy;
+  // actions wait for a failed re-read and a lost connection (D-4, A-43), and for a read in flight:
+  // that one is `readingAgain`, because nothing has failed then and nobody may be told so
+  const actionsOff = readFailed || offline;
 
   return (
     <>

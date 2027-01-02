@@ -178,6 +178,8 @@ const REFUSAL_TEXT: Readonly<Record<Refusal, string>> = {
   type: 'That kind of file is not accepted.',
   size: 'That file is too large to add here.',
   count: 'No more files can be added here.',
+  details:
+    'We could not take the place, time and phone details out of this photo, so it was not added. Choose another photo, or save this one as a JPEG and add it again.',
 };
 
 const REASON_TEXT: Readonly<Record<FailureReason, string>> = {
@@ -201,6 +203,12 @@ const REASON_TEXT: Readonly<Record<FailureReason, string>> = {
 
 export function refusalText(refusal: Refusal): string {
   return REFUSAL_TEXT[refusal];
+}
+
+/** The notes that stay when the person adds something again: what was said of the files before is over. */
+export function withoutRefusals(notes: readonly string[]): readonly string[] {
+  const refusals = new Set(Object.values(REFUSAL_TEXT));
+  return notes.filter((note) => !refusals.has(note));
 }
 
 function ItemRow({
@@ -313,6 +321,7 @@ export function CaptureView({
   items,
   unfinished,
   notes,
+  preparing = false,
   device,
   videoRef,
   videoOffered,
@@ -346,6 +355,8 @@ export function CaptureView({
   readonly items: readonly ItemView[];
   readonly unfinished: readonly { readonly id: string }[];
   readonly notes: readonly string[];
+  /** A chosen file is being made ready. */
+  readonly preparing?: boolean;
   readonly device: CaptureDevice;
   readonly videoRef: RefObject<HTMLVideoElement | null>;
   readonly videoOffered: boolean;
@@ -476,6 +487,18 @@ export function CaptureView({
                 event.currentTarget.value = '';
               }}
             />
+          </p>
+          <p className="help">
+            A photo is sent without the place, time and phone details your phone saved in it.
+          </p>
+          {accept.includes('video/') ? (
+            <p className="help" data-testid="video-details">
+              A video you choose here is sent as your phone saved it, and it may hold the place and
+              time.
+            </p>
+          ) : null}
+          <p role="status" data-testid="preparing">
+            {preparing ? 'Getting your files ready. This can take a few seconds.' : ''}
           </p>
           {notes.length > 0 ? (
             <ul data-testid="refusals" role="status">

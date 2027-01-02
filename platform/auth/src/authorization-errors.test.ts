@@ -42,7 +42,7 @@ describe('the authorization errors (FIX-PLAT-005)', () => {
       ...AUTH_ERRORS,
       ...AUTHORIZATION_ERRORS,
     ]);
-    expect(catalog.codes).toHaveLength(10);
+    expect(catalog.codes).toHaveLength(11);
     expect(catalog.get('AUTH_FORBIDDEN')).toBe(AUTH_FORBIDDEN);
   });
 
@@ -55,6 +55,7 @@ describe('the authorization errors (FIX-PLAT-005)', () => {
       'AUTH_RECENT_SIGN_IN_REQUIRED',
       'AUTH_MULTI_FACTOR_REQUIRED',
       'AUTH_SESSION_TOO_OLD',
+      'AUTH_SIGN_IN_REPORT_INVALID',
     ]);
   });
 

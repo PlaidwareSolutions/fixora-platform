@@ -20,6 +20,7 @@ import {
   storedObjects,
   test,
 } from '../harness/index.js';
+import { phonePhoto } from '../harness/phone-photo.js';
 import type { TestPrincipal } from '../harness/index.js';
 
 /**
@@ -161,13 +162,6 @@ async function inProgressByApi(job: Job): Promise<void> {
   await step('startWork', '/start');
 }
 
-/** A small photo: the server checks the declared type and the exact size, never the bytes. */
-const photo = (name = 'after.jpg', size = 4096) => ({
-  name,
-  mimeType: 'image/jpeg',
-  buffer: Buffer.alloc(size, 0xff),
-});
-
 /**
  * AC-3: nothing of a link or an object key is anywhere the page can keep it: local and session
  * storage (the fixture session aside), IndexedDB, Cache Storage, cookies, the URL and the console.
@@ -262,7 +256,7 @@ test.describe.serial('FIX-TECH-010 Evidence capture and upload on the real serve
 
     // a photo on the page is not evidence; sending it without saying what it shows sends nothing
     const before = await storedObjects();
-    await page.getByTestId('evidence-file').setInputFiles(photo());
+    await page.getByTestId('evidence-file').setInputFiles(phonePhoto());
     await expect(page.getByTestId('evidence-picked')).toContainText(
       'is not evidence until Fixora attaches it',
     );
@@ -325,7 +319,7 @@ test.describe.serial('FIX-TECH-010 Evidence capture and upload on the real serve
     const seen = traffic(page);
     await page.goto(`/jobs/${job.requestId}/evidence`);
     await page.getByTestId('evidence-kind-COMPLETION').check();
-    await page.getByTestId('evidence-file').setInputFiles(photo('done.jpg', 6144));
+    await page.getByTestId('evidence-file').setInputFiles(phonePhoto('done.jpg', 6144));
     await refuseStorage(1);
     await page.getByTestId('evidence-send').click();
     const attempt = page.getByTestId('evidence-attempt');
@@ -364,7 +358,7 @@ test.describe.serial('FIX-TECH-010 Evidence capture and upload on the real serve
     const seen = traffic(page);
     await page.goto(`/jobs/${job.requestId}/evidence`);
     await page.getByTestId('evidence-kind-BEFORE').check();
-    await page.getByTestId('evidence-file').setInputFiles(photo('before.jpg'));
+    await page.getByTestId('evidence-file').setInputFiles(phonePhoto('before.jpg'));
     await refuseStorage(2);
     await page.getByTestId('evidence-send').click();
     await expect(page.getByTestId('evidence-attempt')).toHaveAttribute(
@@ -405,7 +399,7 @@ test.describe.serial('FIX-TECH-010 Evidence capture and upload on the real serve
     await signIn(page, job.technician.token);
     await page.goto(`/jobs/${job.requestId}/evidence`);
     await page.getByTestId('evidence-kind-AFTER').check();
-    await page.getByTestId('evidence-file').setInputFiles(photo());
+    await page.getByTestId('evidence-file').setInputFiles(phonePhoto());
     await refuseStorage(1);
     await page.getByTestId('evidence-send').click();
     await expect(page.getByTestId('evidence-attempt')).toHaveAttribute(

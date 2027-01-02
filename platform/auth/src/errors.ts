@@ -105,6 +105,16 @@ export const AUTH_SESSION_TOO_OLD = defineError({
   owner: 'FIX-SEC-004',
 });
 
+/** G-PROD-006-4: a report of a failed browser sign-in that is not three words of the closed lists. */
+export const AUTH_SIGN_IN_REPORT_INVALID = defineError({
+  code: 'AUTH_SIGN_IN_REPORT_INVALID',
+  category: 'VALIDATION',
+  status: 400,
+  retryable: false,
+  message: 'The report is not one of the listed values.',
+  owner: 'FIX-PROD-006',
+});
+
 /** Every error definition this package owns, for a bootstrap's catalog composition. */
 export const AUTH_ERRORS = Object.freeze([
   AUTH_REQUIRED,
@@ -114,4 +124,5 @@ export const AUTH_ERRORS = Object.freeze([
   AUTH_RECENT_SIGN_IN_REQUIRED,
   AUTH_MULTI_FACTOR_REQUIRED,
   AUTH_SESSION_TOO_OLD,
+  AUTH_SIGN_IN_REPORT_INVALID,
 ] as const);

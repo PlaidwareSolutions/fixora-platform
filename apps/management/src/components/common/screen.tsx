@@ -1,6 +1,6 @@
 'use client';
 
-import { PageTitle } from '@fixora/staff-shell';
+import { PageTitle, RefreshButton } from '@fixora/staff-shell';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
@@ -37,7 +37,12 @@ export function ScreenHead({
   readonly back?: { readonly href: string; readonly label: string } | undefined;
   /** Reads the screen again: "Refresh", named for who only hears it ("Refresh the policies"). */
   readonly again?:
-    { readonly what: string; readonly onClick: () => void; readonly disabled: boolean } | undefined;
+    | {
+        readonly what: string;
+        readonly onClick: () => void;
+        readonly reading: boolean;
+      }
+    | undefined;
   /** The explanations not everybody needs. */
   readonly about?: ReactNode;
   readonly aboutTitle?: string;
@@ -64,15 +69,12 @@ export function ScreenHead({
         </div>
         {again === undefined ? null : (
           <div className="actions">
-            <button
-              type="button"
+            <RefreshButton
               className="secondary again"
-              onClick={again.onClick}
-              disabled={again.disabled}
-              aria-label={`Refresh ${again.what}`}
-            >
-              Refresh
-            </button>
+              label={`Refresh ${again.what}`}
+              busy={again.reading}
+              onRefresh={again.onClick}
+            />
           </div>
         )}
       </div>

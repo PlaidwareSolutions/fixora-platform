@@ -74,6 +74,9 @@ import {
 } from '../../infrastructure/repositories/records-repositories.js';
 import {
   closeAlert,
+  KINDS_OF_A_PAYMENT,
+  peopleAskedFor,
+  putAway,
   OTHER_STAFF,
   STAFF,
   TEST_FEE_BPS,
@@ -8583,7 +8586,75 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           const { s, operationId, item } = await lost();
           await say('made', newPayout(), { data: operationId, account: accountOf(s) });
           expect(await reasonFor(alone(s, item))).toBe('OUTSIDE_NEEDS_TWO');
+          expect(await peopleAskedFor(app, inTx, s.payout.paymentId)).toMatchObject([
+            { id: item.id, page: 'TWO', server: 'TWO' },
+          ]);
+          await together(s, item);
+          expect(await openOf(s)).toEqual([]);
         });
+
+        test.each([
+          ['agrees', 'RELEASED'],
+          ['agrees', 'FAILED'],
+          ['agrees', 'PAID'],
+          ['does not agree', 'RELEASED'],
+          ['does not agree', 'PAID'],
+        ] as const)(
+          'what is named for it %s, the payout is %s: the page asks for as many people as the server, for every kind of alert',
+          async (named, state) => {
+            const call =
+              state === 'FAILED'
+                ? await onceFailed()
+                : await (async () => {
+                    const one = await inFlight();
+                    await one.answer(finalAnswer('PENDING', one.reference));
+                    await createdReport(one);
+                    if (state === 'PAID') {
+                      await say('paid', one.reference, { key: one.operationId });
+                    }
+                    return one;
+                  })();
+            const { s, operationId } = call;
+            const { paymentId } = s.payout;
+            if (named === 'does not agree') {
+              await say('made', newPayout(), { data: operationId, account: accountOf(s) });
+            }
+            expect((await payoutNow(s.payout.id)).state).toBe(state);
+            const ids = new Map<string, string>();
+            for (const kind of KINDS_OF_A_PAYMENT) {
+              const id = randomUUID();
+              await inTx(async (tx) => {
+                await reconciliationRepository.createReconciliationItem(tx, {
+                  id,
+                  kind,
+                  paymentId,
+                  payoutId: s.payout.id,
+                  difference: usd(0n),
+                  detectedAt: world.now,
+                });
+                await reconciliationRepository.recordItemOperation(tx, id, operationId);
+              });
+              ids.set(id, kind);
+            }
+            const asked = (await peopleAskedFor(app, inTx, paymentId)).filter(({ id }) =>
+              ids.has(id),
+            );
+            await inTx((tx) => putAway(tx, ids.keys(), world.now));
+            expect(asked).toHaveLength(KINDS_OF_A_PAYMENT.length);
+            expect(asked.filter((one) => one.page !== one.server)).toEqual([]);
+            const two = asked.filter((one) => one.server === 'TWO');
+            if (named === 'does not agree') expect(two).toHaveLength(KINDS_OF_A_PAYMENT.length);
+            else {
+              expect(two.map(({ kind }) => kind).sort()).toEqual([
+                'APPLY_CONFLICT',
+                'PROVIDER_ANSWER_CONFLICT',
+                ...(state === 'PAID' ? ['PROVIDER_DECLINED'] : []),
+                'PROVIDER_FACT_REFUSED',
+                'PROVIDER_OUTCOME_UNKNOWN',
+              ]);
+            }
+          },
+        );
 
         test('old cases: one alert for each request that still waits, none for one that agrees, in pages', async () => {
           const { one, two, unknown } = await twoRequests();
@@ -8900,13 +8971,18 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         test('the answer and two sweeps at the same moment: one item, one mark, every time', async () => {
           const replica = composeFor(db(), world, fake.providers);
           for (let round = 0; round < 4; round += 1) {
-            const call = await inFlight();
+            // both start when the answer has just been saved and its own step has not run yet
+            const sweeps: Promise<unknown>[] = [];
+            const call = await inFlight({
+              database: pausedAfterAnswer(db(), () => {
+                sweeps.push(sweepAnswers(app, 0), sweepAnswers(replica, 0));
+                return Promise.resolve();
+              }),
+            });
             await failedReport(call, round % 2 === 0 ? undefined : true);
-            await Promise.all([
-              call.answer(finalAnswer('SUCCEEDED', call.reference)),
-              sweepAnswers(app, 0),
-              sweepAnswers(replica, 0),
-            ]);
+            await call.answer(finalAnswer('SUCCEEDED', call.reference));
+            expect(sweeps).toHaveLength(2);
+            await Promise.all(sweeps);
             await sweepAnswers(app, 0);
             expect(await itemsOf(call.s.payout.id)).toEqual([conflictItem]);
             expect(await compared(call.operationId)).toEqual([true]);

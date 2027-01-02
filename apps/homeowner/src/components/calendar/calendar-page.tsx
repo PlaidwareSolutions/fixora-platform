@@ -16,6 +16,7 @@ import {
   todayZone,
   weekOf,
 } from '../../lib/calendar/days';
+import { isOver } from '../../lib/tracking/appointment-view';
 import { calendarFile, calendarFileName } from '../../lib/calendar/file';
 import { ROUTES } from '../../lib/routes';
 import { statusWords, tradeName } from '../../lib/services/words';
@@ -53,7 +54,11 @@ function VisitCard({
     <li className="card" data-testid="calendar-visit">
       <h3>{tradeName(visit.row.tradeCode)}</h3>
       <p>
-        <span className="chip" data-tone="good">
+        <span
+          className="chip"
+          // the good colour is for a visit still to come or under way
+          data-tone={visit.row.visit === 'scheduled' && isOver(visit.window) ? undefined : 'good'}
+        >
           {statusWords(visit.row)}
         </span>
       </p>

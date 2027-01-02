@@ -132,11 +132,12 @@ for (const [state, step, at, title, words] of [
   ['BEING_PREPARED', null, null, 'Being prepared.', 'Fixora is working on your payment setup.'],
   ['BEING_PREPARED', 'START', null, 'Not finished yet.', 'You can go on now.'],
   [
+    // the account exists, and the setup is withheld in this environment
     'DETAILS_NEEDED',
     null,
     null,
-    'Your details are needed.',
-    'We have not heard from our payment provider yet.',
+    'Not open just now.',
+    'payment setup is not open just now.',
   ],
   [
     'DETAILS_NEEDED',

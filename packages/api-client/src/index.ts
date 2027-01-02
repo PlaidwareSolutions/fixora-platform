@@ -30,6 +30,7 @@ export {
 export type { ApiFailure, ClientState } from './failure.js';
 export { createCorrelation, createIntent, isUuid, randomId } from './ids.js';
 export type { Correlation, IdGenerator, Intent } from './ids.js';
+export { photoCopy } from './photo-copy.js';
 export { OPERATIONS } from './generated/operations.js';
 export type { OperationDescriptor, OperationId } from './generated/operations.js';
 export type * from './generated/types.js';

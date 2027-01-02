@@ -35,6 +35,9 @@ import { paymentRepository } from '../../infrastructure/repositories/payment-rep
 import { reconciliationRepository } from '../../infrastructure/repositories/records-repositories.js';
 import {
   type World,
+  KINDS_OF_A_PAYMENT,
+  peopleAskedFor,
+  putAway,
   OTHER_STAFF,
   STAFF,
   TEST_FEE_BPS,
@@ -878,6 +881,29 @@ describe('an alert about money needs two people', () => {
         expect(item).not.toHaveProperty('outside');
         expect(await why(state(item))).toBe('ONE_PERSON_CLOSES');
         await closeAlone(paymentId, item);
+      },
+    );
+
+    test.each(['AuthorizePayment', 'CapturePayment', 'RefundPayment'] as const)(
+      'every kind of alert about %s: the page asks for as many people as the server',
+      async (command) => {
+        const { paymentId } = await paidOtherwise();
+        const operationId = await operationOf(paymentId, command);
+        for (const kind of KINDS_OF_A_PAYMENT) await itemAbout(paymentId, kind, operationId);
+        const asked = await peopleAskedFor(app, inTx, paymentId);
+        await inTx((tx) =>
+          putAway(
+            tx,
+            asked.map(({ id }) => id),
+            world.now,
+          ),
+        );
+        expect(asked).toHaveLength(KINDS_OF_A_PAYMENT.length + 1);
+        // refused both ways, before anybody asks how many people it takes
+        const stays = asked.filter((one) => one.server === 'REQUEST_STUCK');
+        expect(stays.map(({ kind }) => kind)).toEqual(['CHARGED_JOB_ENDED']);
+        expect(asked.filter((one) => one.page !== one.server && !stays.includes(one))).toEqual([]);
+        expect(new Set(asked.map(({ page }) => page))).toEqual(new Set(['ONE', 'TWO']));
       },
     );
 

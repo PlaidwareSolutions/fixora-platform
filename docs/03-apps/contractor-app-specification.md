@@ -375,3 +375,7 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 # Amendment 2026-12-30: section 5, Notifications (FIX-CON-013 Part 3)
 
 Recorded under the delegated authority of the engineering lead for spec amendments; the text above is unchanged and reads together with it. The app has a page **`/notifications`**, with a menu entry "Notifications" for the company's administrators only and the server's unread number beside it (on a phone also on the closed menu button). It shows the in-app notices of the signed-in account, newest first, from `listNotifications`, `getUnreadNotificationCount` and `markNotificationRead`. A notice about a request for the company's payment setup leads to `/payouts`. A notice that is not about this company, such as one the person has as a homeowner, is plain text without a link and says so. A technician-role member has no entry and is refused the page without a request. Nothing is kept on the device. The choices and what is still open are in `docs/implementation/FIX-CON-013-plan.md` (D-23 to D-25).
+
+# Amendment 2027-01-02: documents that are photos (FIX-CON-005)
+
+A licence or insurance document that is a picture is sent as a copy without what the phone wrote beside it (place, time, device), made on the device before its size and type are declared; the rules are those of the homeowner app's amendment of the same day. A picture that cannot be made clean is refused with a sentence and nothing is sent. A PDF or another document is sent as it is.

@@ -508,7 +508,8 @@ dl.pairs > .wide {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
 }
 /* a heading only for those who read by headings: the page's own title says the same */
-.workspace main .unseen {
+.workspace main .unseen,
+.heard-only {
   position: absolute;
   width: 1px;
   height: 1px;

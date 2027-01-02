@@ -8,6 +8,7 @@ import {
   type EffectiveConsentResponse,
   type SubmittedDiagnosticCaseResponse,
   isUuid,
+  photoCopy,
 } from '@fixora/api-client';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -30,7 +31,7 @@ import {
   type Recording,
 } from '../../lib/capture/camera';
 import { type FailureReason, type UploadHandle, createCaptureFlow } from '../../lib/capture/flow';
-import { allowedFamily, countAssets, validateAsset } from '../../lib/capture/limits';
+import { type Refusal, allowedFamily, countAssets, validateAsset } from '../../lib/capture/limits';
 import type { MediaState } from '../../lib/capture/media-state';
 import { previewKind } from '../../lib/capture/preview';
 import { canSubmit, consentGranted, currentStep, microphoneAllowed } from '../../lib/capture/steps';
@@ -56,6 +57,7 @@ import {
   SentResult,
   UnavailableView,
   refusalText,
+  withoutRefusals,
 } from './capture-views';
 import { CaseState } from '../diagnose/case-state';
 import { type FileStage, FileWindow } from './file-preview';
@@ -117,6 +119,14 @@ const LABEL = { photo: 'Photo', video: 'Video', audio: 'Narration' } as const;
 /** What is left to know after a withdrawal that did not get through; the files are already gone. */
 const NOT_WITHDRAWN =
   'We could not confirm that your consent was withdrawn. You can withdraw it again below. Files that Fixora had not received were removed from this page.';
+
+/** Every view of this page has one `h1`; it takes the focus when its step replaced another. */
+function focusPageHeading(): void {
+  const heading = document.querySelector<HTMLElement>('main h1');
+  if (heading === null) return;
+  heading.tabIndex = -1;
+  heading.focus();
+}
 
 const sizeText = (bytes: number): string =>
   bytes >= 1_000_000
@@ -196,6 +206,11 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
   const itemsRef = useRef<readonly Item[]>([]);
   // set by a withdrawal: nothing new is accepted until consent is granted again (M-2)
   const blocked = useRef(false);
+  /** The files being made ready, one after the other; a send waits for them. */
+  const taking = useRef<Promise<void>>(Promise.resolve());
+  const [preparing, setPreparing] = useState(0);
+  /** Counts the withdrawals: a file chosen before one is not taken in after it. */
+  const round = useRef(0);
   const [emptyConfirmed, setEmptyConfirmed] = useState(false);
   const checked = useRef(false);
   const [orphanIds, setOrphanIds] = useState<ReadonlySet<string> | undefined>(undefined);
@@ -258,6 +273,33 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per load, on the first readable draft
   }, [current?.status, questions]);
+
+  // a step that takes the place of the one before it: the pressed button is gone with it, so the new
+  // heading has the focus and is in view (never on a page load)
+  const stage: string | undefined =
+    sent !== undefined
+      ? 'sent'
+      : current === undefined || requirements === undefined || consents === undefined
+        ? undefined
+        : currentStep({
+            requirements,
+            storageConfigured: settings.storageOrigin !== undefined,
+            consents,
+            answers: current.intake_answers,
+          });
+  const shownStage = stage === 'consent' && declined ? 'declined' : stage;
+  // what is true now, for the work that goes on while the page is drawn again
+  const now = useRef({ media: current?.media, stage });
+  useEffect(() => {
+    now.current = { media: current?.media, stage };
+  });
+  const stageBefore = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (shownStage === undefined) return;
+    const before = stageBefore.current;
+    stageBefore.current = shownStage;
+    if (before !== undefined && before !== shownStage) focusPageHeading();
+  }, [shownStage]);
 
   // files not sent yet live in this page only, so the browser asks before they are lost
   const unsent =
@@ -502,7 +544,8 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
       return false;
     }
     for (;;) {
-      if (blocked.current) return false;
+      await taking.current; // a photo chosen just before this may still be made ready
+      if (!alive() || blocked.current) return false;
       const next = itemsRef.current.find((item) => item.state === 'SELECTED_OR_CAPTURED');
       if (next === undefined) break;
       if (!(await upload(next))) return false;
@@ -525,17 +568,22 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     );
 
   /** Puts an edited or different file in the place of one still on the device; says why when refused. */
-  const exchange = (id: string, blob: Blob): string | undefined => {
-    const item = itemsRef.current.find((entry) => entry.id === id);
-    if (limits === null || blocked.current || item?.state !== 'SELECTED_OR_CAPTURED') {
-      return 'This file can no longer be changed here.';
-    }
-    const verdict = validateAsset(
-      { type: blob.type, size: blob.size },
-      existingCount() - 1,
-      limits,
-    );
-    if (!verdict.ok) return refusalText(verdict.reason);
+  const exchange = async (id: string, file: Blob): Promise<string | undefined> => {
+    const check = (next: Blob) => {
+      const item = itemsRef.current.find((entry) => entry.id === id);
+      if (limits === null || blocked.current || item?.state !== 'SELECTED_OR_CAPTURED') {
+        return 'This file can no longer be changed here.';
+      }
+      const verdict = validateAsset(next, existingCount() - 1, limits);
+      return verdict.ok ? verdict : refusalText(verdict.reason);
+    };
+    const before = check(file);
+    if (typeof before === 'string') return before;
+    const blob = await photoCopy(file, limits?.allowed_content_types ?? []);
+    if (!alive()) return undefined;
+    if (blob === undefined) return refusalText('details');
+    const verdict = check(blob);
+    if (typeof verdict === 'string') return verdict;
     // a new handle, and a new local name for its keys: the file before it was never sent
     itemCounter.current += 1;
     patch(id, {
@@ -558,17 +606,36 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
         files.push({ assetId: handle?.assetId, placeUnknown: handle?.placeUnknown });
       }
     }
-    return countAssets(current.media, files, others, flow.unnamedLeftovers(caseId));
+    return countAssets(
+      now.current.media ?? current.media,
+      files,
+      others,
+      flow.unnamedLeftovers(caseId),
+    );
   };
 
-  const addBlob = (blob: Blob): void => {
-    // nothing is taken in once consent is withdrawn, nor when the capture step is not the one shown
-    if (limits === null || blocked.current || step !== 'capture') return;
-    const verdict = validateAsset({ type: blob.type, size: blob.size }, existingCount(), limits);
-    if (!verdict.ok) {
-      setNotes((previous) => [...previous, refusalText(verdict.reason)]);
+  const addBlob = async (file: Blob, chosenIn: number): Promise<void> => {
+    const refuse = (reason: Refusal): void => {
+      setNotes((previous) => [...previous, refusalText(reason)]);
+    };
+    const check = (next: Blob) => {
+      // nothing is taken in once consent is withdrawn, nor when the capture step is not the one shown
+      if (limits === null || blocked.current || round.current !== chosenIn) return undefined;
+      if (!alive() || now.current.stage !== 'capture') return undefined;
+      const verdict = validateAsset(next, existingCount(), limits);
+      if (verdict.ok) return verdict;
+      refuse(verdict.reason);
+      return undefined;
+    };
+    if (check(file) === undefined) return;
+    // from here on only the copy without the phone's own details exists for this page
+    const blob = await photoCopy(file, limits?.allowed_content_types ?? []);
+    if (blob === undefined) {
+      if (alive() && round.current === chosenIn) refuse('details');
       return;
     }
+    const verdict = check(blob);
+    if (verdict === undefined) return;
     itemCounter.current += 1;
     const id = `f${String(itemCounter.current)}`;
     const handle = handleFor(id, blob, verdict.contentType);
@@ -585,6 +652,24 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     };
     itemsRef.current = [...itemsRef.current, item];
     setItems(itemsRef.current);
+  };
+
+  /** What the person adds now; a file refused before is no longer spoken of. */
+  const takeIn = (blobs: readonly Blob[]): void => {
+    setNotes(withoutRefusals);
+    const chosenIn = round.current;
+    setPreparing((n) => n + blobs.length);
+    for (const blob of blobs) {
+      taking.current = taking.current.then(async () => {
+        try {
+          await addBlob(blob, chosenIn);
+        } catch {
+          // one file that fails never stops the files and the send after it
+          if (alive()) setNotes((previous) => [...previous, refusalText('details')]);
+        }
+        if (alive()) setPreparing((n) => n - 1);
+      });
+    }
   };
 
   const device_ = typeof navigator === 'undefined' ? undefined : navigator.mediaDevices;
@@ -645,7 +730,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
         recordingRef.current = undefined; // it holds the recording as well
         if (!alive()) return;
         closeCamera();
-        addBlob(blob);
+        takeIn([blob]);
       },
     });
     setDevice('recording');
@@ -685,7 +770,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
         narrationStream.current = undefined;
         if (!alive()) return;
         setNarrating(false);
-        addBlob(blob);
+        takeIn([blob]);
       },
     });
     setNarrating(true);
@@ -769,6 +854,8 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
         keep(late);
         return;
       }
+      await taking.current;
+      if (!alive()) return;
       // a file that came in at the last moment is not left behind: the person sends again
       if (itemsRef.current.some((item) => item.state === 'SELECTED_OR_CAPTURED')) return;
       // a case that became empty meanwhile needs its own confirmation first
@@ -810,6 +897,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     await guard.current.run(async () => {
       // stop what is in flight first: a recording, a narration, every upload not yet stored (M-2)
       blocked.current = true;
+      round.current += 1;
       recordingRef.current?.stop();
       narrationRecording.current?.stop();
       stopStream(narrationStream.current);
@@ -969,6 +1057,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
         items={views}
         unfinished={unfinished}
         notes={notes}
+        preparing={preparing > 0}
         device={device}
         videoRef={videoRef}
         videoOffered={canRecordVideo}
@@ -998,7 +1087,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
           narrationRecording.current?.stop();
         }}
         onFiles={(files) => {
-          for (const file of Array.from(files)) addBlob(file);
+          takeIn(Array.from(files));
         }}
         onOpen={setOpened}
         onUploadNow={() => {

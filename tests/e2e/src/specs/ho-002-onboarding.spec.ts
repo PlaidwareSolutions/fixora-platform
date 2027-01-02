@@ -34,6 +34,20 @@ async function fillAddress(page: Page, postal: string): Promise<void> {
   await page.getByLabel('ZIP code').fill(postal);
 }
 
+test('an address that cannot be sent leads to the first field that needs something', async ({
+  page,
+  signInAs,
+}) => {
+  await createHouseholdFor(await signInAs('homeowner'));
+  await page.goto('/property/onboard');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByLabel('Street address')).toBeFocused();
+  await expect(page.getByLabel('Street address')).toHaveAttribute('aria-invalid', 'true');
+  await fillAddress(page, '77');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByLabel('ZIP code')).toBeFocused();
+});
+
 test('AC-01, AC-07, AC-12: an address in the open zone is saved, access arrives, the equipment step is optional', async ({
   page,
   signInAs,

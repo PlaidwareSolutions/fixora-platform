@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/services' }));
 
@@ -24,6 +24,13 @@ const ROW: RequestRow = {
   window: { startsAt: '2026-01-08T15:00:00Z', endsAt: '2026-01-08T17:00:00Z' },
   windowZone: 'America/Chicago',
 };
+beforeEach(() => {
+  // before the visit of `ROW`
+  vi.useFakeTimers({ now: new Date('2026-01-05T12:00:00Z'), toFake: ['Date'] });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 const show = (view: Partial<ServicesView>, showHome = false): string =>
   render(
     testServices().services,
@@ -121,5 +128,10 @@ describe('a problem with no request yet', () => {
     // a state this app has no words for is left to the progress page, never shown raw
     expect(sent).not.toContain('NEW_STATE');
     expect(sent).toContain('See progress');
+  });
+
+  it('says that the result is ready once the server has published it, and not before', () => {
+    expect(show({ open: [row('CUSTOMER_DECISION')] })).toContain('Result ready');
+    expect(show({ open: [row('PRELIMINARY_RESULT_READY')] })).not.toContain('Result ready');
   });
 });

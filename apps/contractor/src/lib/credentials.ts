@@ -130,7 +130,13 @@ export function rejectionCodeOf(credential: SupplyCredentialResponse): string | 
 /** What a failed upload step means to the person. The server's message text is never read. */
 export type UploadProblem =
   /** The limits or the store are not set up yet: calm, the credential record stays. */
-  'not_available' | 'file_not_accepted' | 'slots_full' | 'not_stored' | 'try_again';
+  | 'not_available'
+  | 'file_not_accepted'
+  | 'slots_full'
+  | 'not_stored'
+  | 'try_again'
+  /** A photo the phone's own details could not be taken out of: it was not sent. */
+  | 'not_clean';
 
 const BY_CODE: Readonly<Record<string, UploadProblem>> = Object.freeze({
   SUPPLY_EVIDENCE_LIMITS_NOT_SET: 'not_available',
@@ -152,6 +158,8 @@ export const UPLOAD_PROBLEM_COPY: Readonly<Record<UploadProblem, string>> = Obje
   not_available:
     'Document upload is not available yet. The details are recorded; you can add the document later.',
   file_not_accepted: 'That file cannot be accepted. Choose a different file.',
+  not_clean:
+    'We could not take the place, time and phone details out of this photo, so it was not sent. Choose another photo, or save this one as a JPEG or PDF and try again.',
   slots_full: 'This credential already has the most documents it can hold.',
   not_stored: 'The document did not arrive intact. Choose the file and try again.',
   try_again: 'That upload could not be completed. Choose the file and try again.',

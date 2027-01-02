@@ -50,16 +50,4 @@ export function PageHead({
   );
 }
 
-export function RefreshButton({
-  busy,
-  onRefresh,
-}: {
-  readonly busy: boolean;
-  readonly onRefresh: () => void;
-}) {
-  return (
-    <button type="button" className="secondary" disabled={busy} onClick={onRefresh}>
-      Refresh
-    </button>
-  );
-}
+export { RefreshButton } from '@fixora/staff-shell';

@@ -57,7 +57,7 @@ function Home() {
           ))}
         </ul>
         <p>
-          <Link href={ROUTES.propertyOnboarding}>Add your home</Link>
+          <Link href={ROUTES.propertyOnboarding}>Add a home</Link>
         </p>
         <p>
           <Link href={ROUTES.accountPasskeys}>Passkeys</Link>

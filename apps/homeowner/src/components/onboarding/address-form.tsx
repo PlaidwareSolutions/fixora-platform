@@ -28,6 +28,12 @@ export const ADDRESS_LABELS: Readonly<Record<keyof AddressFields, string>> = Obj
   postal: 'ZIP code',
 });
 
+/** The first field with an error takes the focus, in the order of the form. */
+export function focusAddressError(errors: AddressErrors): void {
+  const first = FIELDS.find(({ name }) => errors[name] !== undefined);
+  if (first !== undefined) document.getElementById(`addr-${first.name}`)?.focus();
+}
+
 export function AddressFormView({
   heading = 'Add your home',
   lead = 'Tell us where your home is. We use the address to find out whether Fixora serves it.',

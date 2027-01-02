@@ -37,6 +37,13 @@ const body = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+describe('the first steps of a job', () => {
+  it('says nobody waits for the technician to take it: a work order comes from an offer they took', () => {
+    expect(WORK_ORDER_STATE_LABEL.CREATED).toBe('With the technician, not started yet');
+    expect(WORK_ORDER_STATE_LABEL.ACCEPTED).toBe('Started by the technician');
+  });
+});
+
 describe('the last steps of a job', () => {
   it('waits for the homeowner only until they signed off: the review opens with the sign-off', () => {
     expect(WORK_ORDER_STATE_LABEL.COMPLETED).toBe(

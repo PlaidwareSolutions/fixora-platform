@@ -221,7 +221,11 @@ export function AiScreen() {
   const deps = useCommandDeps();
   const shell = useShell();
   const { reporter } = useServices();
-  const { state, refresh, reading } = useScreenRead<AiView, AiRefusal>(readAi, REPORT);
+  const { state, refresh, reading } = useScreenRead<AiView, AiRefusal>(
+    readAi,
+    REPORT,
+    ({ evidence }) => unreadStates(evidence).length > 0,
+  );
   const [outcome, setOutcome] = useState<Outcome<AiRefusal> | undefined>(undefined);
   const [blocked, setBlocked] = useState<AiRefusal | undefined>(undefined);
 
@@ -292,7 +296,11 @@ export function AiScreen() {
         title="AI versions"
         lead="The model, the prompt and the rules the diagnosis analysis runs as, and every change of them."
         guard="Whatever versions run, a person still reviews the result where review is required and the fixed safety rules still apply."
-        again={{ what: 'the versions', onClick: refresh, disabled: reading }}
+        again={{
+          what: 'the versions',
+          onClick: refresh,
+          reading,
+        }}
         aboutTitle="How a version changes, and what is not here"
         about={
           <>

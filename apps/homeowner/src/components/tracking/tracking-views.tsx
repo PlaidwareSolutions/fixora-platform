@@ -11,6 +11,7 @@ import {
   type AppointmentView as Model,
   type ArrivalWindow,
   canChange,
+  isOver,
   isUnderway,
 } from '../../lib/tracking/appointment-view';
 import {
@@ -215,7 +216,18 @@ export function AppointmentPanelView({
             ? ''
             : statementText(statement, stale)}
       </p>
-      <p data-testid="appointment-text">{copy.text}</p>
+      {model.outcome === 'scheduled' && isOver(model.window) ? (
+        // nobody set out by what the server holds: a window that is over is never called expected
+        <p data-testid="appointment-text">
+          This time has passed, and we have no newer update on your visit. If nobody came,{' '}
+          <Link className="in-text" href={ROUTES.support}>
+            contact support
+          </Link>
+          .
+        </p>
+      ) : (
+        <p data-testid="appointment-text">{copy.text}</p>
+      )}
       {isUnderway(model.outcome) ? <p data-testid="cancel-closed">{CANCEL_CLOSED}</p> : null}
       {model.window === undefined || model.outcome === 'cancelled' ? null : (
         <p className="when" data-testid="appointment-window">

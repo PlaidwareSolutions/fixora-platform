@@ -25,6 +25,13 @@ type). Never edit the generated files and never hand-write a path, type or DTO.
 | `createCorrelation()`, `createIntent()`            | one correlation id per user action; one `Idempotency-Key` per submission, held in memory                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `runCommand(send, { intent })`                     | the submission runner: retries a timeout, a network failure, `IDEMPOTENCY_REQUEST_IN_PROGRESS`, 429 (`Retry-After`) and 503 with the **same key**; a replay is success; `VERSION_CONFLICT` returns `currentVersion` for a refetch, never an overwrite; `IDEMPOTENCY_KEY_REUSED` is never retried                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
+**Photos (`photoCopy(file, allowed)`).** The copy of a chosen photo that may be sent: the picture
+without what the phone wrote beside it. A JPEG or PNG keeps its picture byte for byte and how it is
+turned (a colour profile is left out as well); any other picture is drawn again as a type of
+`allowed`; a file that is not a picture comes back as it is (video: G-HO-005-1).
+`undefined` means the details could not be taken out: the person is told, and the original is never
+sent. Call it before the size and type of a file are declared to the server.
+
 **Retries bound to the person (G-CMD-RETRY-PERSON-1, lead ruling 2026-11-29).** `runCommand(send,
 { stillCurrent })` asks `stillCurrent()` before every attempt after the first (after the wait); when
 it answers `false` the run ends as `{ ok: false, state: 'aborted', failure: { kind: 'aborted' } }`
