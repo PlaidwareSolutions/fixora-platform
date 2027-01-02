@@ -4,9 +4,9 @@
 
 | Report identity | |
 |---|---|
-| Last updated | 2026-12-31 |
+| Last updated | 2027-01-02 |
 | Authoritative view | The copy of this file on the `main` branch. It reports **merged** work only. A copy on any other branch describes that branch and may be ahead of what is merged. |
-| As of `main` commit | `a69a60279d4b13ad18376d05e27449142817a1df` |
+| As of `main` commit | `6949b443296f4a8d41ccd71035463d3f0cd70712` |
 | Prepared on | branch `claude/project-thread-lyd881`, on top of `main` at merge #698. The counts, status lists and last completed requirement are computed from `main` by `node scripts/reconcile.mjs --sync`; the narrative rows are refreshed at each delivery point and by the daily narrative refresh. |
 | Evidence | Requirement files and implementation records on `main`, git history, the Master Requirements Catalog, the Wave 0, Wave 1 and Wave 2 execution sequences. Factual counts are reproduced by `node scripts/progress-metrics.mjs` and checked by `node scripts/progress-metrics.mjs --check`. |
 
@@ -15,7 +15,7 @@ This report is a **derived management view**. It never decides architecture, req
 **How this report is organised.** Sections 1 to 4 are the current picture: the snapshot, the founder decisions, progress by wave, and the recent and next requirements. Sections 5 to 10 are the plan: the roadmap, the current wave ledger, decisions, risks, metrics and the recent change log. The appendices are reference material that rarely changes: vision, strategy, product surfaces, architecture, completed work in detail, glossary and report rules.
 
 <!-- progress-metrics
-main_sha: a69a60279d4b13ad18376d05e27449142817a1df
+main_sha: 6949b443296f4a8d41ccd71035463d3f0cd70712
 catalog_total: 272
 wave_totals: 0=41,1=21,2=21,3=21,4=22,5=24,6=17,7=19,8=35,9=24,10=8,11=10,12=9
 wave_0_done: 41
@@ -26,7 +26,7 @@ awaiting_merge: none
 blocked: none
 next: none
 next_step: Development paused for a hand-over (owner, 2026-11-30). FIX-ID-009 (#506) merged and reconciled on 2026-12-01 (UTC). Waiting: train 4 (reviewed, not merged)
-last_completed: FIX-COM-005
+last_completed: FIX-OPSW-008
 rollbacks: 427a869ec3833c5981a8010d9432c8e111137dc1=de8292010eeb003f5c446c702cd220c02ba2a430
 not_implementation: 183592ba000c37bb0a0a563e48b871869acfd92d
 -->
