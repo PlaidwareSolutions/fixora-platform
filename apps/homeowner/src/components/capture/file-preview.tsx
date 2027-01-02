@@ -189,7 +189,7 @@ export function FileWindow({
   readonly stage: FileStage;
   readonly accept: string;
   /** Takes the new file; answers why not when it is refused. */
-  readonly onChange: (blob: Blob) => string | undefined;
+  readonly onChange: (blob: Blob) => Promise<string | undefined>;
   readonly onRemove: () => void;
   readonly onClose: () => void;
 }) {
@@ -220,8 +220,13 @@ export function FileWindow({
     if (leaving) saveButton.current?.focus();
   }, [leaving]);
 
-  const take = (next: Blob): void => {
-    const refused = onChange(next);
+  const take = async (next: Blob): Promise<void> => {
+    setSaved(false);
+    setSaving(true);
+    const refused = await onChange(next);
+    setSaving(false);
+    // the window went away meanwhile
+    if (dialog.current?.open !== true) return;
     setProblem(refused);
     setSaved(refused === undefined);
     if (refused !== undefined) return;
@@ -240,7 +245,7 @@ export function FileWindow({
     // the window went away meanwhile: nothing is changed behind it
     if (dialog.current?.open !== true) return;
     if (next === undefined) setProblem('This photo could not be changed here.');
-    else take(next);
+    else await take(next);
   };
 
   const unsaved = canEdit && isEdited(edit);
@@ -345,7 +350,7 @@ export function FileWindow({
             accept={accept}
             onChange={(event) => {
               const next = event.currentTarget.files?.[0];
-              if (next !== undefined) take(next);
+              if (next !== undefined) void take(next);
               event.currentTarget.value = '';
             }}
           />
@@ -356,7 +361,7 @@ export function FileWindow({
         </p>
       )}
       <p role="status" data-testid="file-saved">
-        {saved ? 'Your change is saved.' : ''}
+        {saving ? 'Getting the photo ready.' : saved ? 'Your change is saved.' : ''}
       </p>
       {leaving && unsaved ? (
         <p role="alert" data-testid="file-unsaved">

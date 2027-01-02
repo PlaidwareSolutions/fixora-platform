@@ -2,6 +2,8 @@ import { describe, expect, test } from 'vitest';
 
 import {
   governanceWithMediaLimits,
+  hasRoomForVideo,
+  maxSizeOf,
   mediaLimitsFromValues,
   placeholderGovernance,
 } from './settings.js';
@@ -46,8 +48,45 @@ describe('mediaLimitsFromValues (OD-W2-02, decided 2026-11-08)', () => {
     ['a zero size', { ...decided, maxSizeBytes: 0 }],
     ['a fractional count', { ...decided, maxAssetsPerCase: 1.5 }],
     ['a zero duration', { ...decided, maxDurationSeconds: 0 }],
+    ['a zero photo size', { ...decided, maxPhotoSizeBytes: 0 }],
+    ['a photo above the largest object', { ...decided, maxPhotoSizeBytes: 524_288_001 }],
+    [
+      'a photo size alone',
+      {
+        allowedContentTypes: undefined,
+        maxSizeBytes: undefined,
+        maxAssetsPerCase: undefined,
+        maxDurationSeconds: undefined,
+        maxPhotoSizeBytes: 1,
+      },
+    ],
   ])('refuses %s with a TypeError', (_name, values) => {
     expect(() => mediaLimitsFromValues(values)).toThrow(TypeError);
+  });
+});
+
+describe('the photo size and the video total (OD-W2-02)', () => {
+  const MB = 1024 * 1024;
+  const limits = mediaLimitsFromValues({ ...decided, maxPhotoSizeBytes: 15 * MB });
+  if (limits === null) throw new Error('no limits');
+
+  test('a photo has its own limit, anything else the general one; without it a photo has that too', () => {
+    expect(maxSizeOf(limits, 'image/heic')).toBe(15 * MB);
+    expect(maxSizeOf(limits, 'video/mp4')).toBe(500 * MB);
+    const before = mediaLimitsFromValues(decided);
+    expect(before).not.toHaveProperty('maxPhotoSizeBytes');
+    expect(before === null ? null : maxSizeOf(before, 'image/heic')).toBe(500 * MB);
+  });
+
+  test('all videos of a case share 500 MB, to the last byte; photos take nothing of it', () => {
+    const held = [
+      { contentType: 'video/mp4', sizeBytes: 200 * MB },
+      { contentType: 'video/quicktime', sizeBytes: 100 * MB },
+      { contentType: 'image/jpeg', sizeBytes: 15 * MB },
+    ];
+    expect(hasRoomForVideo(limits, held, 200 * MB)).toBe(true);
+    expect(hasRoomForVideo(limits, held, 200 * MB + 1)).toBe(false);
+    expect(hasRoomForVideo(limits, [], 500 * MB)).toBe(true);
   });
 });
 

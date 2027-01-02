@@ -107,6 +107,8 @@ Who decides: **Founder** (a business position), **Counsel** (a legal answer the 
 - **Options.** Strict limits (cheap, more re-captures); generous limits (better evidence, higher cost); strict first with a flag-free server setting that can change without a release.
 - **Recommendation.** Keep every limit in server configuration or governed data, never in code or in the client alone; start strict for internal alpha. The numbers wait for the founder.
 
+- **G-HO-005-1, found and closed 2027-01-02: a video chosen from the device was sent as the phone saved it.** The second of the two ways was built: the page rewrites an MP4 or MOV on the device before sending, without encoding it again (`packages/api-client/src/movie-parts.ts`). Only what a player needs is kept, and of the media data only the samples of picture and sound, so notes between the picture data go too. The retention of originals (OD-W2-11) is not touched. **What stays:** the samples themselves are not looked into, so pictures that were cut away on the phone stay when the phone kept them in the file; a video of another kind or format, or in fragments, is refused; it was tested with films made by Apple's film library and by FFmpeg, not yet with files of real phones.
+
 ### OD-W2-03 Trades and supported job types (FD-02, founder)
 
 **Trade list decided 2026-11-24 (founder, round 20; `docs/01-business/founder-decisions/founder-round-20.md`): the pilot trades are HVAC, plumbing and electrical.** It is the real pilot list, used on Staging and later in Production. Supply holds the trades as data entered by staff (FIX-SUP-006). The per-trade licence, credential and insurance requirements still come from counsel before real technicians onboard (OD-W3-02, OD-W3-03 unchanged). The problem types Diagnosis covers per trade, and per-trade intake, are not decided by this answer.
@@ -223,6 +225,8 @@ Who decides: **Founder** (a business position), **Counsel** (a legal answer the 
 - **Question.** The protocol by which a deletion job asks the Trust & Risk hold query and then deletes without a race (OD-RISK-002-04, "check-then-act").
 - **Decision.** Two-phase tombstone with a veto window: deletion intent + outbox event, Trust & Risk veto or clearance within the window, hard delete only past the window with no veto. The window is the policy value `trust-risk.deletion-veto-window`, initial value 24 hours. Recorded as `docs/adr/ADR-0017-deletion-with-legal-holds.md`; settled once for Home, Diagnosis and Identity, as recommended.
 - **Unblocks.** FIX-HOME-005 part B, the raw-media retention class in FIX-DIAG-004, FIX-DIAG-008 and, after it, FIX-ID-006.
+
+- **G-HOME-007-1, found 2027-01-02: a new join that comes before the withdrawal was recorded.** A person who gives the waitlist consent again and joins again for the same ZIP code stays on the list (FIX-HOME-007, amended that day), once the consumer has recorded the withdrawal. If the join comes before that, the entry keeps its old date and goes at the end of the window. Engineering proposes that the consent port of Home Intelligence also answers when the standing consent was given, so that `JoinWaitlist` renews every entry older than it. To be settled before the erasure pass is wired into the worker; it does not run today.
 
 ### OD-OPSW-001-01 to OD-OPSW-001-06 Operations shell: hosting, access and staff sign-in (founder; owner actions)
 

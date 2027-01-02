@@ -4,6 +4,7 @@ import {
   type Intent,
   createIntent,
   isOutcomeUnknown,
+  photoCopy,
 } from '@fixora/api-client';
 import type { SessionController } from '@fixora/auth-client';
 
@@ -16,6 +17,9 @@ import { type Transport, putObject } from './uploader';
  * action is bound once to the person who chose the file, so the request and the confirm go out for
  * that person only; after a person change or a sign-out (the PUT is the long wait) nothing more is
  * sent and the action ends as `gone`. The link lives in this function only for the attempt.
+ *
+ * A document that is a photo goes out as its clean copy (`photoCopy`), or not at all; any other
+ * document goes as it is.
  *
  * An action without a clear answer hands back its attempt. Sending the same file again resumes it:
  * the server is first asked about the document it may already hold, under the same key, and only when
@@ -41,6 +45,8 @@ export type EvidenceUpload =
       readonly expired: boolean;
       readonly attempt?: UploadAttempt;
     }
+  /** The phone's own details could not be taken out of the photo: nothing was sent. */
+  | { readonly kind: 'not_clean' }
   /** The person may have changed: nothing more was sent; the screen has started afresh. */
   | { readonly kind: 'gone' };
 
@@ -51,6 +57,9 @@ export interface EvidenceUploadDeps {
   readonly now: () => number;
   readonly sleep?: (ms: number) => Promise<void>;
 }
+
+/** A picture that has to be drawn again becomes one of these (the server names its list only when asked). */
+const PHOTO_TYPES = ['image/jpeg'];
 
 const attemptOf = (file: Blob): UploadAttempt => ({
   file,
@@ -86,10 +95,13 @@ const isNotUploaded = ({ failure }: Refused): boolean =>
 export async function uploadEvidence(
   deps: EvidenceUploadDeps,
   credentialId: string,
-  file: Blob,
+  chosen: Blob,
   earlier?: UploadAttempt,
 ): Promise<EvidenceUpload> {
   const bound = deps.session.bind();
+  const file = await photoCopy(chosen, PHOTO_TYPES);
+  if (!bound.current()) return { kind: 'gone' };
+  if (file === undefined) return { kind: 'not_clean' };
   const wait = deps.sleep === undefined ? {} : { sleep: deps.sleep };
   let resumed = earlier !== undefined && isSameFile(earlier.file, file);
   let attempt = earlier !== undefined && resumed ? earlier : attemptOf(file);

@@ -212,7 +212,7 @@ An unaccepted audio track is never a reason to refuse the video. `audioIndex` na
 
 **m-G, the HEIC limit stated.** Any file whose first box is `ftyp` naming an HEVC-coded HEIF brand is kept as uploaded and counted as evidence **without decoding**:
 - a forged brand passes this check;
-- only the general object size limit applies; the 15 MB photo cap of OD-W2-02 is still open (beta checklist item 17);
+- only the general object size limit applies; the 15 MB photo cap of OD-W2-02 is still open (beta checklist item 17; built 2027-01-01, in force once its setting is applied);
 - the file is shown only to a staff reviewer, as the original.
 
 **Decided:** a file kept as uploaded must have been declared `image/heic`. A HEIF body declared as JPEG or PNG is `MEDIA_UNSUPPORTED`. A declared video sniffed as a photo, or the reverse, was already refused by the family check. Tested end to end.

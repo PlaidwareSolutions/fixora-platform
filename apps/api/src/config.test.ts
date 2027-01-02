@@ -34,6 +34,7 @@ describe('the api configuration section', () => {
       'ORGANIZATION_INVITATION_LIFETIME_MS',
       'DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES',
       'DIAGNOSIS_MEDIA_MAX_SIZE_BYTES',
+      'DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES',
       'DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE',
       'DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS',
       'SUPPLY_EVIDENCE_ALLOWED_CONTENT_TYPES',
@@ -228,6 +229,24 @@ describe('the api configuration section', () => {
       ],
     ],
     [
+      'a photo size alone',
+      'FIX-VS-002',
+      { DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES: '7777' },
+      ['CONFIG_INVALID DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES'],
+    ],
+    [
+      'a photo size above the general one',
+      'FIX-VS-002',
+      {
+        DIAGNOSIS_MEDIA_ALLOWED_CONTENT_TYPES: 'image/jpeg',
+        DIAGNOSIS_MEDIA_MAX_SIZE_BYTES: '7777',
+        DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE: '1',
+        DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS: '60',
+        DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES: '30000',
+      },
+      ['CONFIG_INVALID DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES'],
+    ],
+    [
       'a size without the types',
       'FIX-VS-003',
       { SUPPLY_EVIDENCE_MAX_SIZE_BYTES: '7777' },
@@ -408,6 +427,20 @@ describe('the governed media limits (OD-W2-02, FIX-VS-002 F-1)', () => {
       maxDurationSeconds: 60,
     });
     expect(Object.isFrozen(limits)).toBe(true);
+    const photo = { DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES: '15728640' };
+    expect(settingsOf({ ...media, ...photo }).mediaLimits).toEqual({
+      ...limits,
+      maxPhotoSizeBytes: 15728640,
+    });
+  });
+
+  test.each([
+    ['alone', {}, '1000'],
+    ['above the general one', media, '524288001'],
+  ])('a photo size %s refuses to start and names its key', (_name, others, size) => {
+    expect(() => settingsOf({ ...others, DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES: size })).toThrow(
+      /DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES/,
+    );
   });
 
   test.each([
@@ -434,6 +467,7 @@ describe('the governed media limits (OD-W2-02, FIX-VS-002 F-1)', () => {
     ['DIAGNOSIS_MEDIA_MAX_SIZE_BYTES', '0'],
     ['DIAGNOSIS_MEDIA_MAX_SIZE_BYTES', '-5'],
     ['DIAGNOSIS_MEDIA_MAX_SIZE_BYTES', '500MB'],
+    ['DIAGNOSIS_MEDIA_MAX_PHOTO_SIZE_BYTES', '0'],
     ['DIAGNOSIS_MEDIA_MAX_ASSETS_PER_CASE', '1.5'],
     ['DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS', '0'],
     ['DIAGNOSIS_MEDIA_MAX_DURATION_SECONDS', 'sixty'],

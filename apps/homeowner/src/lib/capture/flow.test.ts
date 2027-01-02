@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createReporter } from '../reporting';
 import type { ClientReport } from '../reporting';
 import { scriptedProvider } from '../test-services';
-import { type CaptureDeps, MAX_EXPIRIES, createCaptureFlow } from './flow';
+import { type CaptureDeps, MAX_EXPIRIES, createCaptureFlow, reasonOf } from './flow';
 import type { Transport } from './uploader';
 
 const CASE = '33333333-3333-4333-8333-333333333333';
@@ -367,6 +367,20 @@ describe('the upload of one file (AC-04, AC-05, AC-06)', () => {
       const result = await t.flow.createUpload(CASE, FILE).run();
       expect(result, code).toMatchObject({ ok: false, reason });
       expect(t.urls, code).toHaveLength(0);
+    }
+  });
+
+  it('B-17: a refused limit says which one it was, so that nobody removes another file for nothing', () => {
+    const reasonFor = (details: Record<string, unknown>) =>
+      reasonOf({
+        ok: false,
+        state: 'failed',
+        failure: { ...apiFailure(422, 'DIAGNOSIS_MEDIA_LIMIT_EXCEEDED'), details },
+      } as never).reason;
+    expect(reasonFor({ limit: 'SIZE' })).toBe('too_large');
+    expect(reasonFor({ limit: 'TYPE' })).toBe('type_refused');
+    for (const limit of ['COUNT', 'VIDEO_TOTAL', undefined, 'another']) {
+      expect(reasonFor({ limit }), limit).toBe('limit');
     }
   });
 
