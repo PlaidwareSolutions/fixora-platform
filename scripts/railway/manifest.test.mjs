@@ -46,6 +46,7 @@ import {
 import { APPROVED_DEPLOYABLES } from '../validate-workspace.mjs';
 import {
   LINK_DIR,
+  applyMode,
   createRunner,
   displayEdit,
   domainEntries,
@@ -56,9 +57,12 @@ import {
   main,
   mergeDomains,
   pendingSettings,
+  planMode,
+  readLive,
   STORED_DEFAULTS,
   storedTypeMatches,
   templateOrphans,
+  verifyLive,
 } from './apply.mjs';
 import {
   DEPLOYMENT_YAML_PATH,
@@ -378,7 +382,7 @@ function fakeRailway(state, options = {}) {
       state.services.push({ id, name });
       // Created in the workspace's default region, whose key Railway records as `sfo`.
       const deploy = { multiRegionConfig: { sfo: { numReplicas: 1 } } };
-      state.config.services[id] = database
+      (state.config.services ??= {})[id] = database
         ? {
             source: { image: TEMPLATE_IMAGE[database] },
             deploy,
@@ -4563,6 +4567,307 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
     assert.equal(result.code, 1, result.output);
     assert.match(result.output, /RAILWAY_RECOVERY recovery/);
     assert.deepEqual(fake.calls, []);
+  });
+
+  const CODE = production()
+    .services.filter((service) => service.template === undefined)
+    .map((service) => service.name);
+
+  test('no Production service names a branch or a wait for checks; Development and Staging still do (G-DEP-008-3)', () => {
+    assert.equal(CODE.length, 8);
+    for (const name of CODE) {
+      assert.deepEqual(byName(production(), name).source, {
+        repo: 'PlaidwareSolutions/fixora-platform',
+      });
+      for (const other of otherManifests) {
+        assert.equal(byName(other, name).source.branch, 'main', name);
+        assert.equal(byName(other, name).source.checkSuites, true, name);
+      }
+    }
+  });
+
+  for (const [label, change] of [
+    ['a branch', { branch: 'main' }],
+    ['an empty branch', { branch: '' }],
+    ['a wait for checks without a branch', { checkSuites: true }],
+    ['a wait for checks as text', { checkSuites: 'true' }],
+  ]) {
+    test(`refuses ${label} on any Production service (G-DEP-008-3)`, () => {
+      for (const name of CODE) {
+        const manifest = production();
+        Object.assign(byName(manifest, name).source, change);
+        assert.deepEqual(productionFindings(manifest), [`RAILWAY_SOURCE ${name}`]);
+      }
+    });
+  }
+
+  describe('on a made-up Production project (G-DEP-008-3)', () => {
+    // `main` refuses Production until OD-W11-05 amends RAILWAY_RECOVERY, so the modes run directly
+    const ids = {
+      workspace: 'ws-production',
+      project: 'prj-production',
+      environment: 'env-production',
+    };
+    const direct = (mode, state, options = {}) => {
+      const fake = fakeRailway(state, {
+        linked: ids,
+        recordDir: linkDirOf(repoRoot, 'production'),
+        names: { project: 'Fixora Production', environment: 'production' },
+        ...options,
+      });
+      const lines = [];
+      const out = (line) => lines.push(line);
+      const manifest = decided();
+      const live = () => readLive(fake.runner, ids, { ingress: false });
+      let code;
+      let error;
+      try {
+        code =
+          mode === 'plan'
+            ? planMode(fake.runner, live(), ids, manifest, productionContext, out)
+            : applyMode(fake.runner, ids, manifest, productionContext, out);
+      } catch (caught) {
+        error = caught;
+      }
+      const writes = fake.calls.filter((args) => !isReadOnly(args));
+      return { code, error, writes, output: lines.join('\n') };
+    };
+    const connects = (writes) => writes.filter((args) => args.includes('connect'));
+    const serviceConfig = (state, name) =>
+      state.config.services[state.services.find((service) => service.name === name).id];
+    /** Everything applied, then each source connected by hand without a branch. */
+    const connected = () => {
+      const state = emptyState();
+      assert.equal(direct('apply', state).code, 1);
+      for (const name of CODE) {
+        serviceConfig(state, name).source = { repo: 'PlaidwareSolutions/fixora-platform' };
+      }
+      return state;
+    };
+    const sourceFindings = (state) => {
+      const fake = fakeRailway(state, { linked: ids });
+      return verifyLive(readLive(fake.runner, ids), decided(), productionContext)
+        .filter((item) => item.code === 'RAILWAY_SOURCE' || /source\./.test(item.message))
+        .map((item) => `${item.code} ${item.service}`);
+    };
+
+    test('plan and apply connect no source, and say who does', () => {
+      const plan = direct('plan', emptyState());
+      assert.equal(plan.code, 0, plan.output);
+      assert.match(plan.output, /NOTE .*fixora-api.*Railway shows no source/);
+      assert.doesNotMatch(plan.output, /PLAN .*(source connect|checkSuites|"branch")/);
+      const state = emptyState();
+      const applied = direct('apply', state);
+      assert.equal(applied.code, 1, applied.output);
+      assert.match(applied.output, /INCOMPLETE .*Railway shows no source: in Production apply/);
+      for (const name of CODE) assert.match(applied.output, new RegExp(`INCOMPLETE .*${name}`));
+      assert.ok(applied.writes.length > 0);
+      assert.deepEqual(connects(applied.writes), []);
+      for (const name of CODE) assert.equal(serviceConfig(state, name).source?.repo, undefined);
+    });
+
+    test('with each source connected by hand and no branch, apply writes nothing and verify finds nothing about the source', () => {
+      const state = connected();
+      const applied = direct('apply', state);
+      assert.equal(applied.code, 0, applied.output);
+      assert.deepEqual(applied.writes, []);
+      assert.deepEqual(sourceFindings(state), []);
+      // Railway may answer `null` or `false` for what is not set
+      serviceConfig(state, 'fixora-api').source.branch = null;
+      serviceConfig(state, 'fixora-api').source.checkSuites = false;
+      assert.deepEqual(sourceFindings(state), []);
+    });
+
+    /** A state that is wrong in one way, with something else to write, so "nothing written" means it. */
+    const wrong = (change) => {
+      const state = connected();
+      serviceConfig(state, 'fixora-api').deploy.healthcheckTimeout = 1;
+      change(state);
+      return state;
+    };
+    const REFUSED = [
+      [
+        'follows a branch',
+        'technician-web',
+        (at) => (at.source.branch = 'main'),
+        /source\.branch is set/,
+      ],
+      [
+        'has an empty text as its branch',
+        'technician-web',
+        (at) => (at.source.branch = ''),
+        /source\.branch is set/,
+      ],
+      [
+        'waits for checks',
+        'technician-web',
+        (at) => (at.source.checkSuites = true),
+        /source\.checkSuites is set/,
+      ],
+      ...['triggers', 'autoDeploy', 'branches', 'Branch', 'image'].map((key) => [
+        `has the unknown key ${key}`,
+        'fixora-worker',
+        (at) => (at.source[key] = false),
+        new RegExp(`source\\.${key} is not known to be harmless`),
+      ]),
+      ...['main', ['main'], 7, true].map((source) => [
+        `answers ${JSON.stringify(source)} as its source`,
+        'fixora-api',
+        (at) => (at.source = source),
+        /source cannot be read/,
+      ]),
+      [
+        'is a database that follows a branch',
+        'postgres',
+        (at) => (at.source.branch = 'main'),
+        /source\.branch is set/,
+      ],
+      [
+        'is a database with an unknown key',
+        'redis',
+        (at) => (at.source.autoUpdates = {}),
+        /source\.autoUpdates is not/,
+      ],
+    ].map(([label, name, change, words]) => [
+      label,
+      name,
+      (state) => change(serviceConfig(state, name)),
+      words,
+    ]);
+    const settingsAre = (name, value) => (state) => {
+      state.config.services[state.services.find((service) => service.name === name).id] = value;
+    };
+    REFUSED.push(
+      ...[undefined, null, 'text', []].map((value) => [
+        `answers ${String(JSON.stringify(value))} as its settings`,
+        'homeowner-web',
+        settingsAre('homeowner-web', value),
+        /its settings cannot be read/,
+      ]),
+      [
+        'is not in the file and follows a branch',
+        'left-over',
+        (state) => {
+          state.services.push({ id: 'svc-left', name: 'left-over' });
+          state.config.services['svc-left'] = { source: { repo: 'a/b', branch: 'main' } };
+        },
+        /source\.branch is set/,
+      ],
+      [
+        'is only in the configuration',
+        'svc-hidden',
+        (state) => (state.config.services['svc-hidden'] = {}),
+        /not in the service list/,
+      ],
+      ...[undefined, null, 'text', []].map((value) => [
+        `cannot be seen: the services are ${String(JSON.stringify(value))}`,
+        'environment',
+        (state) => (state.config.services = value),
+        /its configuration cannot be read/,
+      ]),
+      ...[null, 'text', []].map((value) => [
+        `cannot be seen: the configuration is ${JSON.stringify(value)}`,
+        'environment',
+        (state) => (state.config = value),
+        /its configuration cannot be read/,
+      ]),
+    );
+    for (const [label, name, change, words] of REFUSED) {
+      test(`a live service that ${label}: apply writes nothing, plan and verify fail`, () => {
+        const applied = direct('apply', wrong(change));
+        assert.equal(applied.error?.exitCode, 1, applied.output);
+        assert.ok(applied.error.message.startsWith(`${name}: `), applied.error.message);
+        assert.match(applied.error.message, words);
+        assert.match(applied.error.message, /nothing was changed$/);
+        assert.deepEqual(applied.writes, []);
+        const plan = direct('plan', wrong(change));
+        assert.equal(plan.code, 1, plan.output);
+        assert.match(plan.output, new RegExp(`FAIL ${name}: `));
+        const fake = fakeRailway(wrong(change), { linked: ids });
+        const found = verifyLive(readLive(fake.runner, ids), decided(), productionContext);
+        assert.equal(
+          found.filter(
+            (item) =>
+              item.code === 'RAILWAY_SOURCE' && item.service === name && words.test(item.message),
+          ).length,
+          1,
+        );
+      });
+    }
+
+    test('a source that is absent or null is "not connected", and a service not yet created is no problem', () => {
+      for (const source of [undefined, null, {}]) {
+        const state = connected();
+        serviceConfig(state, 'operations-web').source = source;
+        const applied = direct('apply', state);
+        assert.equal(applied.code, 1, applied.error?.message);
+        assert.match(applied.output, /INCOMPLETE operations-web: Railway shows no source/);
+      }
+      const state = connected();
+      const gone = state.services.findIndex((service) => service.name === 'management-web');
+      Reflect.deleteProperty(state.config.services, state.services[gone].id);
+      state.services.splice(gone, 1);
+      const applied = direct('apply', state);
+      assert.match(applied.output, /APPLY created management-web/, applied.error?.message);
+      assert.match(applied.output, /INCOMPLETE management-web: Railway shows no source/);
+    });
+
+    test('a new, empty project may leave the services out; any other unreadable answer stops it too', () => {
+      for (const config of [{}, { services: null }, { services: {} }]) {
+        const applied = direct('apply', { ...emptyState(), config });
+        assert.equal(applied.code, 1, applied.error?.message);
+        assert.match(applied.output, /APPLY created fixora-api/);
+        assert.match(applied.output, /INCOMPLETE .*Railway shows no source/);
+      }
+      for (const config of [null, 'text', [], { services: 'text' }, { services: [] }]) {
+        const applied = direct('apply', { ...emptyState(), config });
+        assert.equal(applied.error?.exitCode, 1, JSON.stringify(config));
+        assert.match(applied.error.message, /^environment: its configuration cannot be read/);
+        assert.deepEqual(applied.writes, []);
+      }
+    });
+
+    test('a branch that appears while apply writes is found on the last read, and apply does not say that nothing was changed', () => {
+      const state = wrong(() => undefined);
+      const applied = direct('apply', state, {
+        // `fail` sees every call: with the first edit somebody connects a branch
+        fail: (args) => {
+          if (isEdit(args)) serviceConfig(state, 'contractor-web').source.branch = 'main';
+          return false;
+        },
+      });
+      assert.equal(applied.writes.length, 1);
+      assert.equal(applied.error?.exitCode, 1, applied.output);
+      assert.match(applied.error.message, /^contractor-web: source\.branch is set/);
+      assert.match(applied.error.message, /may already have written settings$/);
+      assert.doesNotMatch(applied.error.message, /nothing was changed/);
+      assert.doesNotMatch(applied.output, /apply: done/);
+    });
+
+    test('Development still tells an absent branch from the one in its file', () => {
+      const manifest = copy();
+      const state = emptyState();
+      const fake = fakeRailway(state);
+      applyMode(fake.runner, IDS, manifest, context, () => undefined);
+      serviceConfig(state, 'fixora-api').source.triggers = [];
+      const before = verifyLive(readLive(fake.runner, IDS), manifest, context);
+      assert.ok(!before.some((item) => /source/.test(item.message)), JSON.stringify(before));
+      serviceConfig(state, 'fixora-api').source.branch = null;
+      const after = verifyLive(readLive(fake.runner, IDS), manifest, context);
+      assert.ok(after.some((item) => item.message === 'source.branch differs from the manifest'));
+      // `null` and "not there" are the same answer in Production only
+      delete byName(manifest, 'fixora-api').source.branch;
+      const unnamed = verifyLive(readLive(fake.runner, IDS), manifest, context);
+      assert.ok(unnamed.some((item) => item.message === 'source.branch differs from the manifest'));
+    });
+
+    test('an undeclared public domain is named before anyone is told to connect a source', () => {
+      const state = emptyState();
+      direct('apply', state);
+      const applied = direct('apply', state, { proxies: { postgres: [{ id: 'proxy-1' }] } });
+      assert.match(applied.error?.message ?? applied.output, /postgres: has an undeclared public/);
+      assert.doesNotMatch(applied.output, /INCOMPLETE/);
+    });
   });
 
   test('a Production manifest is never applied under another environment', () => {

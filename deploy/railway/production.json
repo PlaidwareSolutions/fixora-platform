@@ -1,6 +1,6 @@
 {
   "requirement": "FIX-DEP-003",
-  "description": "Fixora Production on Railway (FIX-DEP-003 Part 1): the ten resources of the Deployment Manifest section 2, written as configuration only. Production does not exist: whether, when, where and at what budget it is created is the owner's decision (OD-W11-03), so every ID, the region of every service, the budget and the backup posture (OD-W11-05) are null, and apply.mjs refuses Production while any of them is. Nothing is shared with Development or Staging: no ID, no project name, no budget, no shared reference, no R2 bucket. Every adapter starts unselected or none: AUTH_PROVIDER unselected, EMAIL_PROVIDER none, DIAGNOSIS_AI_PROVIDER none, no object store, diagnosis processing off, matching off. No hostname is bound (deploy/cloudflare/production.json), so no custom domain, no PORT on the public services and CORS none. fixora-api seals DATABASE_MIGRATION_URL, the migration login of FIX-DEP-008 (D-2), which db:migrate requires in Production. Holds no secret.",
+  "description": "Fixora Production on Railway (FIX-DEP-003 Part 1): the ten resources of the Deployment Manifest section 2, written as configuration only. Production does not exist: whether, when, where and at what budget it is created is the owner's decision (OD-W11-03), so every ID, the region of every service, the budget and the backup posture (OD-W11-05) are null, and apply.mjs refuses Production while any of them is. No service follows a branch: a release deploys the approved commit by name (FIX-DEP-008 D-1, G-DEP-008-3). Nothing is shared with Development or Staging: no ID, no project name, no budget, no shared reference, no R2 bucket. Every adapter starts unselected or none: AUTH_PROVIDER unselected, EMAIL_PROVIDER none, DIAGNOSIS_AI_PROVIDER none, no object store, diagnosis processing off, matching off. No hostname is bound (deploy/cloudflare/production.json), so no custom domain, no PORT on the public services and CORS none. fixora-api seals DATABASE_MIGRATION_URL, the migration login of FIX-DEP-008 (D-2), which db:migrate requires in Production. Holds no secret.",
   "workspace": {
     "name": null,
     "id": null
@@ -31,9 +31,7 @@
         "memoryBytes": 1073741824
       },
       "source": {
-        "repo": "PlaidwareSolutions/fixora-platform",
-        "branch": "main",
-        "checkSuites": true
+        "repo": "PlaidwareSolutions/fixora-platform"
       },
       "build": {
         "buildCommand": "pnpm turbo run build --filter=@fixora/homeowner-web...",
@@ -80,9 +78,7 @@
         "memoryBytes": 1073741824
       },
       "source": {
-        "repo": "PlaidwareSolutions/fixora-platform",
-        "branch": "main",
-        "checkSuites": true
+        "repo": "PlaidwareSolutions/fixora-platform"
       },
       "build": {
         "buildCommand": "pnpm turbo run build --filter=@fixora/technician-web...",
@@ -129,9 +125,7 @@
         "memoryBytes": 1073741824
       },
       "source": {
-        "repo": "PlaidwareSolutions/fixora-platform",
-        "branch": "main",
-        "checkSuites": true
+        "repo": "PlaidwareSolutions/fixora-platform"
       },
       "build": {
         "buildCommand": "pnpm turbo run build --filter=@fixora/operations-web...",
@@ -175,9 +169,7 @@
         "memoryBytes": 1073741824
       },
       "source": {
-        "repo": "PlaidwareSolutions/fixora-platform",
-        "branch": "main",
-        "checkSuites": true
+        "repo": "PlaidwareSolutions/fixora-platform"
       },
       "build": {
         "buildCommand": "pnpm turbo run build --filter=@fixora/contractor-web...",
@@ -224,9 +216,7 @@
         "memoryBytes": 1073741824
       },
       "source": {
-        "repo": "PlaidwareSolutions/fixora-platform",
-        "branch": "main",
-        "checkSuites": true
+        "repo": "PlaidwareSolutions/fixora-platform"
       },
       "build": {
         "buildCommand": "pnpm turbo run build --filter=@fixora/management-web...",
@@ -270,9 +260,7 @@
         "memoryBytes": 1073741824
       },
       "source": {
-        "repo": "PlaidwareSolutions/fixora-platform",
-        "branch": "main",
-        "checkSuites": true
+        "repo": "PlaidwareSolutions/fixora-platform"
       },
       "build": {
         "buildCommand": "pnpm turbo run build --filter=@fixora/api...",
@@ -338,9 +326,7 @@
         "memoryBytes": 1073741824
       },
       "source": {
-        "repo": "PlaidwareSolutions/fixora-platform",
-        "branch": "main",
-        "checkSuites": true
+        "repo": "PlaidwareSolutions/fixora-platform"
       },
       "build": {
         "buildCommand": "pnpm turbo run build --filter=@fixora/worker...",
@@ -422,9 +408,7 @@
         "memoryBytes": 536870912
       },
       "source": {
-        "repo": "PlaidwareSolutions/fixora-platform",
-        "branch": "main",
-        "checkSuites": true
+        "repo": "PlaidwareSolutions/fixora-platform"
       },
       "build": {
         "buildCommand": "pnpm turbo run build --filter=@fixora/ai-worker...",
