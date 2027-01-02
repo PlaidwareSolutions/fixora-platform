@@ -16,14 +16,14 @@ const QUALITY = 0.92;
 /** The brands of the HEIF family, in the first box of the file. */
 const HEIF = /^ftyp(hei[cxms]|hev[cxms]|mif[12]|msf1|avi[fs])$/;
 
-/** By the first bytes; the given type counts only where they say nothing. */
+/** By the first bytes, or by the given type where they do not name a picture. */
 async function kindOf(file: Blob): Promise<'picture' | 'film' | 'other'> {
   const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
   const brand = String.fromCharCode(...head.slice(4));
   if (photoTypeOf(head) !== undefined || HEIF.test(brand)) return 'picture';
-  if (brand.startsWith('ftyp')) return 'film';
   const family = file.type.toLowerCase().split('/')[0];
   if (family === 'image') return 'picture';
+  if (brand.startsWith('ftyp')) return 'film';
   return family === 'video' || family === 'audio' ? 'film' : 'other';
 }
 

@@ -632,7 +632,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     };
     if (check(file) === undefined) return;
     // from here on only the copy without the phone's own details exists for this page; a recording
-    // that this page made never had any
+    // that this page made holds no place and no phone details
     const blob = madeHere ? file : await photoCopy(file, limits?.allowed_content_types ?? []);
     if (blob === undefined) {
       if (alive() && round.current === chosenIn) refuse(unclean(file));
@@ -736,7 +736,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
         recordingRef.current = undefined; // it holds the recording as well
         if (!alive()) return;
         closeCamera();
-        takeIn([blob]);
+        takeIn([blob], true);
       },
     });
     setDevice('recording');
@@ -776,7 +776,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
         narrationStream.current = undefined;
         if (!alive()) return;
         setNarrating(false);
-        takeIn([blob]);
+        takeIn([blob], true);
       },
     });
     setNarrating(true);

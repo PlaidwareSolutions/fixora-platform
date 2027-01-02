@@ -43,8 +43,8 @@ const rename = (from: string, to: string) => (bytes: Uint8Array<ArrayBuffer>) =>
 const box = (name: string, content: string): number[] => [
   0,
   0,
-  0,
-  content.length + 8,
+  (content.length + 8) >>> 8,
+  (content.length + 8) & 255,
   ...Array.from(name + content, (c) => c.charCodeAt(0)),
 ];
 
@@ -100,6 +100,130 @@ describe('a film without what the phone wrote beside picture and sound', () => {
     expect(textOf(copy ?? extra)).not.toContain('PLANTED');
   });
 
+  const PLANTED = 'PLANTED PLACE!!!';
+  const list = (...content: (string | number | readonly number[])[]): string =>
+    content
+      .map((c) =>
+        typeof c === 'string'
+          ? c
+          : String.fromCharCode(
+              ...(typeof c === 'number'
+                ? [c >>> 24, (c >>> 16) & 255, (c >>> 8) & 255, c & 255]
+                : c),
+            ),
+      )
+      .join('');
+  const part = (name: string, ...content: (string | number | readonly number[])[]): string =>
+    String.fromCharCode(...box(name, list(...content)));
+  const none = (n: number): string => '\0'.repeat(n);
+  /** A film with one track of two samples of four bytes, built here so that any box can hold notes. */
+  const built = (
+    with_: {
+      kind?: string;
+      format?: string;
+      inFormat?: string;
+      maker?: string;
+      end?: string;
+      table?: string;
+      more?: string;
+    } = {},
+  ): Uint8Array<ArrayBuffer> => {
+    const { kind = 'vide', format = 'avc1', inFormat = '', maker = none(4), end = '' } = with_;
+    const fields = kind === 'vide' ? 78 : 28;
+    const first = part('ftyp', 'qt  ', 0);
+    const index = (at: number): string =>
+      part(
+        'moov',
+        part('mvhd', none(26), end.padEnd(10, '\0').slice(0, 10), none(64), end),
+        part(
+          'trak',
+          part('tkhd', none(84), end),
+          part('edts', part('elst', 0, 1, none(12), end)),
+          part(
+            'mdia',
+            part('mdhd', none(24), end),
+            part('hdlr', none(8), kind, none(12)),
+            part(
+              'minf',
+              kind === 'vide' ? part('vmhd', none(12), end) : part('smhd', none(8), end),
+              part('dinf', part('dref', 0, 1, part('url ', 1))),
+              part(
+                'stbl',
+                part('stsd', 0, 1, part(format, none(12), maker, none(fields - 16), inFormat)),
+                part('stts', 0, 1, 2, 1, end),
+                part('stss', 0, 1, 1, end),
+                part('stsc', 0, 1, 1, 2, 1, end),
+                part('stsz', 0, 0, 2, 4, 4, end),
+                part('stco', 0, 1, at, end),
+                with_.table ?? '',
+              ),
+            ),
+          ),
+        ),
+        with_.more ?? '',
+      );
+    const at = first.length + index(0).length + 8;
+    const film = first + index(at) + part('mdat', 'SAMPLES!');
+    return Uint8Array.from(film, (c) => c.charCodeAt(0));
+  };
+
+  it.each([
+    ['after the end of every table', built({ end: PLANTED })],
+    ['as the maker of the encoder', built({ maker: 'PLAN' })],
+    ['as the maker of a sound encoder', built({ kind: 'soun', format: 'mp4a', maker: 'PLAN' })],
+    ['in an unknown part of the format', built({ inFormat: part('note', PLANTED) })],
+    ['in a colour profile', built({ inFormat: part('colr', 'prof', PLANTED) })],
+    [
+      'after the numbers of the colours',
+      built({ inFormat: part('colr', 'nclc', none(6), PLANTED) }),
+    ],
+    [
+      'in the wave of a sound format',
+      built({
+        kind: 'soun',
+        format: 'mp4a',
+        inFormat: part(
+          'wave',
+          part('frma', 'mp4a'),
+          part('note', PLANTED),
+          part('mp4a', none(4), PLANTED),
+          part('\0\0\0\0'),
+        ),
+      }),
+    ],
+    [
+      'in a group of samples of an unknown kind',
+      built({ table: part('sgpd', [1, 0, 0, 0], 'note', 16, 1, PLANTED) }),
+    ],
+    [
+      'after a group of samples of a known kind',
+      built({ table: part('sgpd', [1, 0, 0, 0], 'roll', 2, 1, [0, 1], PLANTED) }),
+    ],
+  ])('empties notes %s', async (_where, film) => {
+    expect(textOf(film)).toContain('PLAN');
+    const copy = await clean(film);
+    expect(copy).toHaveLength(film.length);
+    expect(textOf(copy ?? film)).not.toContain('PLAN');
+    expect(textOf(copy ?? film)).toContain('SAMPLES!');
+  });
+
+  it('keeps what a known format and a known group of samples need', async () => {
+    const wave = part('wave', part('frma', 'alac'), part('alac', 'COOKIE'), part('\0\0\0\0'));
+    const sound = await clean(built({ kind: 'soun', format: 'alac', inFormat: wave }));
+    expect(textOf(sound ?? new Uint8Array())).toContain(wave);
+    const groups =
+      part('sgpd', [1, 0, 0, 0], 'roll', 2, 1, [0, 1]) + part('sbgp', 0, 'roll', 1, 2, 1);
+    expect(textOf((await clean(built({ table: groups }))) ?? new Uint8Array())).toContain(groups);
+  });
+
+  it.each(['jpeg', 'text', 'encv', 'mebx'])(
+    'refuses a picture track of format %s',
+    async (format) => {
+      expect(await clean(built({ format }))).toBeUndefined();
+      expect(await clean(built({ kind: 'soun', format }))).toBeUndefined();
+    },
+  );
+
   it('gives nothing for a film it cannot vouch for', async () => {
     const number =
       (name: string, skip: number, value: number) => (bytes: Uint8Array<ArrayBuffer>) => {
@@ -131,6 +255,16 @@ describe('a film without what the phone wrote beside picture and sound', () => {
     for (const [name, film] of Object.entries(cases)) {
       expect(await clean(film), name).toBeUndefined();
     }
+  });
+
+  it('empties a track that has no samples', async () => {
+    const track = textOf(built()).slice(textOf(built()).indexOf('trak') - 4);
+    const end = track.indexOf('mdat') - 4;
+    const nothing = track.slice(0, end).replace(list('stsz', 0, 0, 2), list('stsz', 0, 0, 0));
+    const film = built({ more: nothing });
+    const copy = await clean(film);
+    expect(textOf(film).split('trak')).toHaveLength(3);
+    expect(textOf(copy ?? film).split('trak')).toHaveLength(2);
   });
 
   it('is what photoCopy gives for a film, by its bytes or by its type; never the film itself', async () => {
