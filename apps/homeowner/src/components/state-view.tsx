@@ -191,7 +191,7 @@ export function StateView({
         <TryAgain inRegion onRetry={onRetry} />
       ) : null}
       {state === 'not_registered' ? (
-        // the start page opens the step that is left
+        // the start page leads to the terms and the household, whichever is left
         <p>
           <Link href={ROUTES.home} className="button">
             Finish setting up

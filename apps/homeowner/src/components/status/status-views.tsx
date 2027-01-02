@@ -165,7 +165,7 @@ export function StatusView({
           <Link className="in-text" href={ROUTES.services}>
             Open services
           </Link>
-          . What Fixora may tell you, and where, is your choice:{' '}
+          . You can choose which updates you get, and where:{' '}
           <Link className="in-text" href={ROUTES.accountPreferences}>
             Notification preferences
           </Link>

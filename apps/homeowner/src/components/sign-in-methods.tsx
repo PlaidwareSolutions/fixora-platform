@@ -36,7 +36,8 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
   const [token, setToken] = useState('');
-  const [codeSent, setCodeSent] = useState(false);
+  // where the code went: the password form below changes `email`
+  const [sentTo, setSentTo] = useState<string | undefined>(undefined);
   const [resent, setResent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ViewState | undefined>(undefined);
@@ -75,21 +76,21 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
     event.preventDefault();
     if (!fields.check(event.currentTarget)) return;
     void run(request()).then((outcome) => {
-      if (outcome.kind === 'code_sent') setCodeSent(true);
+      if (outcome.kind === 'code_sent') setSentTo(email);
     });
   };
 
   // a new code to the same address, and a way back to a mistyped one (review 17)
-  const resend = () => {
+  const resend = (to: string) => {
     fields.clear();
     setCode('');
-    void run({ method: 'email_code', step: 'send', email }).then((outcome) => {
+    void run({ method: 'email_code', step: 'send', email: to }).then((outcome) => {
       if (outcome.kind === 'code_sent') setResent(true);
     });
   };
   const changeEmail = () => {
     fields.clear();
-    setCodeSent(false);
+    setSentTo(undefined);
     setResent(false);
     setCode('');
     setFailure(undefined);
@@ -128,12 +129,12 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
         </form>
       ) : null}
       {offers.has('email_code') ? (
-        codeSent ? (
+        sentTo !== undefined ? (
           <form
             {...fields.form}
             onSubmit={submit(() => ({ method: 'email_code', step: 'confirm', code }))}
           >
-            {resent ? null : <p>We sent a code to {email}.</p>}
+            {resent ? null : <p>We sent a code to {sentTo}.</p>}
             <label htmlFor={`${idPrefix}-code`}>The code we emailed you</label>
             <input
               id={`${idPrefix}-code`}
@@ -151,9 +152,16 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
             <button type="submit" disabled={busy}>
               Continue
             </button>
-            {resent ? <p role="status">We sent a new code to {email}.</p> : null}
+            {resent ? <p role="status">We sent a new code to {sentTo}.</p> : null}
             <div className="actions">
-              <button type="button" className="secondary" disabled={busy} onClick={resend}>
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy}
+                onClick={() => {
+                  resend(sentTo);
+                }}
+              >
                 Send a new code
               </button>
               <button type="button" className="secondary" disabled={busy} onClick={changeEmail}>
