@@ -329,7 +329,12 @@ describe('a job that ends its process, in the real worker', () => {
   test('jobs in hand at the same time are counted too, and each has its record', async () => {
     const healthy = [await submit(), await submit(), await submit()];
     const crashing = await submit();
-    w().plant({ crash: [crashing], hold: Object.fromEntries(healthy.map((id) => [id, 600])) });
+    w().plant({
+      crash: [crashing],
+      // whichever is taken first, all four are in hand at each end
+      beside: healthy,
+      hold: Object.fromEntries(healthy.map((id) => [id, 60_000])),
+    });
     const before = w().ends;
     await w().start();
     for (const id of [crashing, ...healthy]) {
