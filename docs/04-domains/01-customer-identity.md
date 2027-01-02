@@ -557,14 +557,14 @@ Content decided under G-PROD-005-3 and OD-W2-08 (recommended option, confirmed b
 
 - **Section 7, `GrantPropertyAccess`.** Called by a registered system actor, it grants access to a household only when no decision about that home and household is recorded. Otherwise it changes nothing and reports no change. Grants of one home to one household are judged one after the other. A privileged person can still grant access at any time.
 
-# Amendment 2026-12-30: who administers a company now (FIX-CON-013 Part 3)
-
-**Recorded with the FIX-CON-013 plan (`docs/implementation/FIX-CON-013-plan.md`) under the owner's standing delegation for specification amendments (2026-11-03). The text above is unchanged; no command, route, permission, event or migration is added.**
-
-- **Section 8, Query Contract.** `ListOrganizationAdministrators` (Query, facade only) answers the accounts that administer one company now, from current data: the administrator role in that company and an active account. User ids only, never a role, a name or a way of contact. Engagement asks it when it writes a notice about the company, and keeps no copy. An unknown company has none.
-
 # Amendment 2027-01-02: whether an account exists (FIX-RISK-005)
 
 Recorded under the owner's standing delegation for specification amendments (2026-11-03). The text above is unchanged; no command, route, permission, event or migration is added.
 
 - **Section 8, Query Contract.** `UserExists` (Query, facade only) answers whether an account has an id, in any status, and nothing else of the person. The route that places a retention hold asks it.
+
+# Amendment 2026-12-30: who administers a company now (FIX-CON-013 Part 3)
+
+**Recorded with the FIX-CON-013 plan (`docs/implementation/FIX-CON-013-plan.md`) under the owner's standing delegation for specification amendments (2026-11-03). The text above is unchanged; no command, route, permission, event or migration is added.**
+
+- **Section 8, Query Contract.** `ListOrganizationAdministrators` (Query, facade only) answers the accounts that administer one company now, from current data: the administrator role in that company and an active account. User ids only, never a role, a name or a way of contact. Engagement asks it when it writes a notice about the company, and keeps no copy. An unknown company has none.
