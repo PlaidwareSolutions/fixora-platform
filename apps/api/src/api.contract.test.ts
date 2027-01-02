@@ -278,8 +278,10 @@ describe('the API and its OpenAPI contract', () => {
     // here, so a new anonymous route that answers errors is a decision someone made (FIX-ENG-007
     // D-10: the unsubscribe link, whose signed token is the whole authority).
     // FIX-MGMT-008 Part 2: the support contact, the same public answer for everybody
+    // G-PROD-006-4: the report of a failed browser sign-in, sent while nobody is signed in
     expect(anonymousPublished.sort()).toEqual([
       'getSupportContact',
+      'reportSignInFailure',
       'unsubscribeFromMarketing',
       'unsubscribeFromMarketingOneClick',
     ]);

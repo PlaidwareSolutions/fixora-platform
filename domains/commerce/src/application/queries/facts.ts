@@ -9,7 +9,10 @@ import {
 
 import type { FalseChargeRead } from '../../domain/aggregates/model.js';
 import { checkStands } from '../../domain/state-machines/dispute-result.js';
-import { isWholeRefundOfCaptured } from '../../domain/state-machines/payment-operations.js';
+import {
+  isHoldKnownOver,
+  isWholeRefundOfCaptured,
+} from '../../domain/state-machines/payment-operations.js';
 import { PAYMENT_STATES_CHARGED } from '../../domain/value-objects/vocabulary.js';
 import {
   isCaptureAttempt,
@@ -92,6 +95,8 @@ export async function readPaymentFacts(
   const recordedChargeJob = await runtime.keptHolds.recordedChargeJob(tx, paymentId);
   const recorded = recordedChargeJob !== null;
   const disputesCounted = await areDisputesCounted(runtime, tx, payment);
+  const chargeInDoubt =
+    payment.state === 'AUTHORIZED' && (await isEverSaidCharged(runtime, tx, payment));
   return Object.freeze({
     payment,
     authorizations,
@@ -99,8 +104,11 @@ export async function readPaymentFacts(
     refunds,
     intents,
     keptHoldDecisions,
-    chargeInDoubt:
-      payment.state === 'AUTHORIZED' && (await isEverSaidCharged(runtime, tx, payment)),
+    chargeInDoubt,
+    holdEnded:
+      payment.state === 'AUTHORIZED' &&
+      !chargeInDoubt &&
+      isHoldKnownOver(authorizations, runtime.clock()),
     recordedChargeJob,
     decisionCarriedOut:
       recordedChargeJob === 'ENDED'
@@ -369,9 +377,11 @@ export async function readStaffPaymentFacts(
   tx: Transaction,
   paymentId: string,
 ): Promise<StaffPaymentFacts> {
+  // before everything else: what a report says is saved together with its item, so one that comes from here on is
+  // seen in the items at the end (`one-moment.ts`), and the page never shows its alert beside what was true before it
+  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
   const facts = await readPaymentFacts(runtime, tx, paymentId);
   const splits = await runtime.payments.listFeeSplits(tx, paymentId);
-  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
   const itemSubjects = await runtime.reconciliation.listItemSubjectsForPayment(tx, paymentId);
   const disputes = await runtime.payments.listDisputes(tx, paymentId);
   const reports = await runtime.providerEvents.listDisputeReports(tx, paymentId);

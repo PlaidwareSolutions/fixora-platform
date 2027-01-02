@@ -135,7 +135,7 @@ export function MetricScreen({ metricKey }: { readonly metricKey: string }) {
         }
         code={entry?.metric_key}
         lead="What it counts, its figures by period and by service region."
-        again={{ what: 'the metric', onClick: refresh, disabled: reading }}
+        again={{ what: 'the metric', onClick: refresh, reading }}
         aboutTitle="When a figure is shown"
         about={
           entry === undefined ? undefined : (

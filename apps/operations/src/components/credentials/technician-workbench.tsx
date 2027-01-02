@@ -136,18 +136,10 @@ export function WorkbenchBody({
           ) : null}
         </section>
         {skillsOffered(technician.status) ? (
-          <SkillsPanel
-            context={context}
-            technicianId={technician.id}
-            version={technician.version}
-          />
+          <SkillsPanel context={context} technicianId={technician.id} record={data} />
         ) : null}
         {availabilityOffered(technician.status) ? (
-          <AvailabilityPanel
-            context={context}
-            technicianId={technician.id}
-            version={technician.version}
-          />
+          <AvailabilityPanel context={context} technicianId={technician.id} record={data} />
         ) : null}
         <section className="card deeds" aria-labelledby="blocks-title" data-section="blocks">
           <h2 id="blocks-title">Eligibility blocks</h2>

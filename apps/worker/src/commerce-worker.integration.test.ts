@@ -55,6 +55,8 @@ const composedWith = vi.hoisted(
     asking: boolean;
     /** The comparison of payouts (FIX-COM-005 box 4): never ends instead of running. */
     comparing: boolean;
+    /** What the look at the card holds answers instead of running (G-COM-006-1); an error is thrown. */
+    watched: unknown;
   } => ({
     commerce: [],
     evaluated: undefined,
@@ -64,6 +66,7 @@ const composedWith = vi.hoisted(
     created: undefined,
     asking: true,
     comparing: true,
+    watched: undefined,
   }),
 );
 vi.mock('@fixora/domain-commerce/application', async (original) => {
@@ -77,6 +80,11 @@ vi.mock('@fixora/domain-commerce/application', async (original) => {
         composedWith;
       const answers = <T>(value: unknown, job: T): T =>
         value === undefined ? job : ((() => Promise.resolve(value)) as T);
+      const { watched } = composedWith;
+      const watchCardHolds =
+        watched instanceof Error
+          ? () => Promise.reject(watched)
+          : answers(watched, app.jobs.watchCardHolds);
       const evaluatePayouts = answers(evaluated, app.jobs.evaluatePayouts);
       const tellOfUndecidedPay = answers(undecided, app.jobs.tellOfUndecidedPay);
       const reconcilePayments = answers(reconciled, app.jobs.reconcilePayments);
@@ -91,6 +99,7 @@ vi.mock('@fixora/domain-commerce/application', async (original) => {
           reconcilePayments,
           reconcileProviderFacts,
           createCapturePayouts,
+          watchCardHolds,
           ...(asking
             ? {}
             : { readPayeeStatuses: () => Promise.reject(new Error('the read is broken')) }),
@@ -730,6 +739,27 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
         composedWith.created = undefined;
       }
       expect(await told()).toEqual([[REPORTS, 'open', 5, 'CHECK_STEP_FAILED', []]]);
+    });
+
+    test('G-COM-006-1: a card hold not shown for days, or a look that breaks: one record, closed when all were shown', async () => {
+      const HOLDS = 'commerce-check-card-holds';
+      const runs = (outcomes: Counts) => ({ examined: 1, outcomes, interrupted: false });
+      const silent = runs({ hold_not_shown: 1, holds_not_shown: 1 });
+      try {
+        composedWith.watched = silent;
+        for (const minutes of [0, 30, 60, 90]) await providerRun(minutes, {});
+        expect(await told()).toEqual([]);
+        await providerRun(120, {});
+        expect(await told()).toEqual([[HOLDS, 'open', 5, 'CARD_HOLDS_NOT_SHOWN', []]]);
+        composedWith.watched = runs({ hold_held: 1 });
+        await providerRun(125, {});
+        expect(await told()).toEqual([[HOLDS, 'resolved', 5, 'CARD_HOLDS_NOT_SHOWN', []]]);
+        composedWith.watched = new Error('the look is broken');
+        for (const minutes of [150, 180, 210, 240, 270]) await providerRun(minutes, {});
+        expect(await told()).toContainEqual([HOLDS, 'open', 5, 'INTERNAL', []]);
+      } finally {
+        composedWith.watched = undefined;
+      }
     });
 
     /** One run of the payment check whose payout half answers this. */

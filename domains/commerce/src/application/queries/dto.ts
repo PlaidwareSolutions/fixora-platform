@@ -170,6 +170,11 @@ export interface PaymentDto {
    * asks for none, and two people check it. Only for a hold that stands; every other state says so already.
    */
   readonly charge_in_doubt: boolean;
+  /**
+   * G-COM-006-1: the card provider keeps this hold no longer, and nothing was charged. Present only then, and only
+   * while the state still says that the card is authorized; never beside `charge_in_doubt`.
+   */
+  readonly hold_ended?: true;
   readonly dispute_return: DisputeReturnDto | null;
 }
 
@@ -504,6 +509,8 @@ export interface PaymentFacts {
    */
   readonly decisionCarriedOut: string | null;
   readonly chargeInDoubt: boolean;
+  /** The hold of a payment that is `AUTHORIZED` ended without a charge. */
+  readonly holdEnded: boolean;
   /** Whether what the disputes gave back counts for a refund (G-COM-005-16, G-COM-005-34). */
   readonly disputesCounted: boolean;
   /** What those disputes gave back; `null` while nobody can tell. Zero when they are not counted. */
@@ -897,6 +904,7 @@ export function toPaymentDto(facts: PaymentFacts): PaymentDto {
     unfinished_work_charge: unfinishedWorkCharge(facts),
     charge_difference: chargeDifference(facts),
     charge_in_doubt: facts.chargeInDoubt,
+    ...(facts.holdEnded ? { hold_ended: true as const } : {}),
     dispute_return: facts.recordedChargeJob === null ? null : disputeReturn(facts),
     refunds: refundsForPayer(facts),
     requests: Object.freeze(

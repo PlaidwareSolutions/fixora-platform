@@ -10,6 +10,7 @@ import { COMMERCE_POLICY_DEFINITIONS } from './composition/commerce.js';
 import {
   type CallResult,
   type IdentityApi,
+  sessionAs,
   startIdentityApi,
   testDatabaseUrl,
 } from './test-support/identity-api.js';
@@ -27,6 +28,17 @@ import { type WorkerProcess, createWorkerProcess } from './test-support/worker-p
  * answer a person their own notices only.
  */
 const ADDRESS = 'https://provider.example/setup/SECRET-ADDRESS';
+const NEXT_ADDRESS = 'https://provider.example/setup/SECRET-ADDRESS-NEXT';
+const signedIn = new Date(Date.now() - 16 * 60_000).toISOString();
+/** The same people, signed in 16 minutes ago. */
+const SESSIONS = {
+  'not-recent': {
+    authenticatedAt: signedIn,
+    factors: ['email_code', 'totp'],
+    emailVerified: false,
+    sessionStartedAt: signedIn,
+  },
+} as const;
 const WORDING = 'Somebody asked for the payment setup of your company.';
 const TYPE = 'PAYEE_SETUP_REQUESTED';
 const CONSUMER = NOTICE_CONSUMERS[TYPE];
@@ -148,6 +160,7 @@ describe('FIX-CON-013 Part 3: a company is told that its payment setup was asked
     api = await startIdentityApi({
       declared: createDeclaredPolicies(COMMERCE_POLICY_DEFINITIONS),
       commerce: { providers: fake.providers },
+      sessions: SESSIONS,
     });
     world = new SupplyWorld(api);
     await world.start();
@@ -311,13 +324,39 @@ describe('FIX-CON-013 Part 3: a company is told that its payment setup was asked
     expect(await inbox(second)).toHaveLength(1);
   }, 120_000);
 
-  test('no address, account reference or wording in an event, a notice or the worker log', async () => {
+  test('a new address needs a sign-in of the last 15 minutes, as the start does; it is answered once', async () => {
+    const stale = { ...b.admin, principal: sessionAs(b.admin.principal, 'not-recent') };
+    const path = `/contractors/${b.id}/payment-setup`;
+    for (const [operationId, at] of [
+      ['startOwnPayeeSetup', path],
+      ['renewOwnPayeeSetupAddress', `${path}/address`],
+    ] as const) {
+      const refused = await world.post(stale, operationId, at, {});
+      expect([refused.status, refused.code]).toEqual([401, 'AUTH_RECENT_SIGN_IN_REQUIRED']);
+    }
+    expect(fake.scripts.createOnboardingAddress.callCount).toBe(0);
+    fake.scripts.getPayeeStatus.script(succeed({ status: 'PENDING', occurredAt: new Date() }));
+    fake.scripts.createOnboardingAddress.script(
+      succeed({ url: NEXT_ADDRESS, expiresAt: new Date(Date.now() + 600_000) }),
+    );
+    const renewed = ok(
+      await world.post(b.admin, 'renewOwnPayeeSetupAddress', `${path}/address`, {}),
+      201,
+    );
+    expect(JSON.stringify(renewed.data)).toContain(NEXT_ADDRESS);
+  });
+
+  test('no address, account reference or wording in an event, an audit record, a notice or a log of the API or the worker', async () => {
     const kept = JSON.stringify([
       await world.sql('SELECT payload_json FROM platform.outbox_events'),
       await world.sql('SELECT * FROM engagement.notifications'),
       await world.sql('SELECT after_summary FROM platform.audit_events'),
     ]);
-    for (const text of [kept, w().text()]) {
+    const apiLog = JSON.stringify(api?.sink.records);
+    // the requests themselves are in that log, so an empty one cannot pass
+    expect(apiLog).toContain('startOwnPayeeSetup');
+    expect(apiLog).toContain('renewOwnPayeeSetupAddress');
+    for (const text of [kept, apiLog, w().text()]) {
       expect(text).not.toContain('SECRET-ADDRESS');
       expect(text).not.toContain('acct_notice');
       expect(text).not.toContain(WORDING);

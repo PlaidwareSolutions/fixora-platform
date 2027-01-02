@@ -1,4 +1,5 @@
 export { checkFailureRepository } from './check-failure-repository.js';
+export { holdLookRepository } from './hold-look-repository.js';
 export { intentRepository } from './intent-repository.js';
 export { itemSettlementRepository } from './item-settlement-repository.js';
 export { keptHoldRepository } from './kept-hold-repository.js';

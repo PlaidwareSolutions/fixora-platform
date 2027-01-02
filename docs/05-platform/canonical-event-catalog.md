@@ -636,6 +636,7 @@ Recorded under the owner's standing delegation for specification amendments (202
 Recorded with the Commerce amendment of the same date. The text above is unchanged; this amendment adds to it.
 
 - Version 2 gains the kinds `PAY_WAITS_CHARGE_DIFFERS`, `PAY_WAITS_UNFINISHED_JOB`, `PAY_WAITS_DISPUTE_LOST`, `PAY_WAITS_DISPUTE_UNSETTLED`, `PAY_WAITS_REFUND_PAID` and `PAY_WAITS_REFUND_UNCLEAR`, with the `payment_id`: a company's pay waits for an owner's rule, and nothing failed; the last one: for a refund that may have been paid, and no other item tells of it. `CONFIDENTIAL`, as before. The change only adds values; a worker that validates events must know them before a process that publishes them runs.
+- Version 2 gains the kinds `HOLD_ENDS_SOON` and `HOLD_LAPSED` (G-COM-006-1), with the `payment_id`: a card hold that was not charged ends soon, or ended. `CONFIDENTIAL`, as before. The change only adds values, as above.
 
 # Amendment 2026-12-30: FIX-CON-013 Part 3 (`PAYEE_SETUP_REQUESTED` registered)
 

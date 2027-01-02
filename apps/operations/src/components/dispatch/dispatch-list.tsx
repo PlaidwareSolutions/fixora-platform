@@ -12,6 +12,7 @@ import { OfflineNotice } from '../offline-notice';
 import { DispatchNotice } from './dispatch-notice';
 import { dispatchReason, requestStateLabel } from './labels';
 import { Cell, Empty, Loading, Records, RowHead, When } from '../blocks';
+import { CheckedField, NOT_AN_IDENTIFIER } from '../checked-field';
 import { PageHead, RefreshButton } from '../page-head';
 import { useSecondFactor } from '../use-second-factor';
 
@@ -67,24 +68,15 @@ function OpenById() {
         event.preventDefault();
       }}
     >
-      <div className="field">
-        <label htmlFor="open-request">Request reference</label>
-        <input
-          id="open-request"
-          value={value}
-          autoComplete="off"
-          spellCheck={false}
-          aria-invalid={value !== '' && !valid}
-          aria-describedby="open-request-hint"
-          onChange={(event) => {
-            setValue(event.target.value);
-          }}
-        />
-        <p id="open-request-hint" className="hint">
-          For a request that is not in this list, for example one that already has a technician. Use
-          the full reference, not the short one the list shows.
-        </p>
-      </div>
+      <CheckedField
+        id="open-request"
+        label="Request reference"
+        value={value}
+        invalid={value !== '' && !valid}
+        error={NOT_AN_IDENTIFIER}
+        hint="For a request that is not in this list, for example one that already has a technician. Use the full reference, not the short one the list shows."
+        onChange={setValue}
+      />
       {valid ? (
         <Link
           href={`/ops/dispatch/${trimmed}`}
