@@ -51,6 +51,8 @@ export interface StepFacts {
    */
   readonly work: WorkOutcome | 'none' | undefined;
   readonly stage: WorkStage;
+  /** The server says that no visit can be set any more: no usual step follows. */
+  readonly timesPassed: boolean;
 }
 
 const WORK: Readonly<Partial<Record<WorkOutcome | 'none', StepKey>>> = Object.freeze({
@@ -64,7 +66,7 @@ function presentStep(facts: StepFacts): StepKey | undefined {
   const { request, currentAppointmentId, visit, work, stage } = facts;
   if (request === 'matching') return 'looking';
   if (request !== 'assigned' && request !== 'scheduled') return undefined;
-  if (work === undefined) return undefined;
+  if (work === undefined || facts.timesPassed) return undefined;
   const byWork = WORK[work];
   if (byWork !== undefined) return byWork;
   // a start that is only remembered, a stopped visit, an unknown or ended state: nothing is proven

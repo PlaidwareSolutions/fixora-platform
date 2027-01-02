@@ -382,6 +382,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
         caseId: undefined,
         currentAppointmentId: undefined,
         noAppointment: false,
+        timesPassed: false,
         cancelReasons: [],
         closedByFixora: undefined,
         questionId: undefined,
@@ -511,6 +512,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
           visit: visitCurrent ? visit : undefined,
           work: work.outcome,
           stage: work.stage,
+          timesPassed: state.data.timesPassed,
         },
         signoffWordingShown(settings.appEnv),
       )}
@@ -524,6 +526,9 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
         tradeCode={state.data.tradeCode}
         home={home.state.phase === 'success' ? home.state.data : undefined}
         noVisit={state.data.noAppointment}
+        timesPassed={
+          state.data.timesPassed ? { mayCancel: cancelReasons.length > 0, caseId } : undefined
+        }
         visitStage={visitStage}
         stale={state.stale}
         onRetry={retry}

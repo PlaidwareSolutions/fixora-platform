@@ -34,6 +34,7 @@ import {
   type VisitAction,
   assigneeMayAct,
 } from '../../domain/state-machines/visit-allowance.js';
+import { APPOINTMENT_MACHINE } from '../../domain/state-machines/transitions.js';
 import { isTimeZone } from '../../domain/state-machines/booking-blocks.js';
 import {
   type HomeownerWish,
@@ -79,6 +80,8 @@ import { type LocatedVisit, type RescheduleFacts, visitAllowance } from './visit
  */
 
 const ASSIGNED_STATES: readonly ServiceRequestState[] = ['ASSIGNED', 'SCHEDULED'];
+/** Why staff find such a job: every time the homeowner gave is over and no visit is booked. */
+export const ASSIGNED_TIMES_PASSED = 'ASSIGNED_TIMES_PASSED';
 /**
  * Where a request marked `JOB_FAILED` is listed for the marker: not placed, and in no other source of the
  * list. `MANUAL_DISPATCH` is always listed, and `OFFERING` whenever no offer is live.
@@ -92,6 +95,31 @@ const JOB_FAILED_REASON_CODE = 'JOB_FAILED';
  * app says when its page is full and holds the same number (`dispatch-list.tsx`): change both.
  */
 export const LIST_LIMIT = 50;
+
+/**
+ * The jobs with a technician, no open visit and no homeowner time left, by the server's clock: the
+ * scheduling command refuses every window for them. Read when asked, so nothing is stored or cleared.
+ */
+const timesPassed = (
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  requestId?: string,
+): Promise<readonly { readonly id: string }[]> =>
+  runtime.jobs.listAssignedWithTimesPassed(tx, {
+    states: ASSIGNED_STATES,
+    closedVisitStates: APPOINTMENT_MACHINE.terminal,
+    now: runtime.clock(),
+    limit: LIST_LIMIT,
+    ...(requestId === undefined ? {} : { requestId }),
+  });
+
+const hasTimesPassed = async (
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  request: ServiceRequest,
+): Promise<boolean> =>
+  ASSIGNED_STATES.includes(request.state) &&
+  (await timesPassed(runtime, tx, request.id)).length > 0;
 
 /**
  * `GetServiceRequest` for the household (the route checked the property grant): the request and its
@@ -116,6 +144,7 @@ export async function getServiceRequest(
     viewer !== undefined && mayEnd(found, viewer)
       ? await openQuestion(runtime, tx, found)
       : undefined,
+    await hasTimesPassed(runtime, tx, found),
   );
 }
 
@@ -285,13 +314,21 @@ async function dispatchView(
       (d) =>
         d.decisionCode === 'MANUAL_DISPATCH' || d.decisionCode === ASSIGNED_TECHNICIAN_UNAVAILABLE,
     ) ?? decisions.at(-1);
+  // what the technician may not do comes first: a takeover answers both
+  const passed =
+    latest?.decisionCode !== ASSIGNED_TECHNICIAN_UNAVAILABLE &&
+    (await hasTimesPassed(runtime, tx, request));
   return Object.freeze({
     service_request_id: request.id,
     state: request.state,
     state_changed_at: request.stateChangedAt.toISOString(),
     trade_code: request.tradeCode,
     postal_code: request.postalCode,
-    reason: latest === undefined ? null : (latest.reasonCodes[0] ?? latest.decisionCode),
+    reason: passed
+      ? ASSIGNED_TIMES_PASSED
+      : latest === undefined
+        ? null
+        : (latest.reasonCodes[0] ?? latest.decisionCode),
     version: request.version,
   });
 }
@@ -299,7 +336,8 @@ async function dispatchView(
 /**
  * `ListOpenDispatchExceptions` (the read the audited script of OD-W4-01 uses): requests that
  * automation could not place, oldest first, at most `LIST_LIMIT`. One a job gave up on in `CREATED` has
- * its place before the others: it is in no job, so this page is all that shows it.
+ * its place before the others: it is in no job, so this page is all that shows it. One that is here only
+ * because its times have passed has its place after them, so that many of those hide nobody else.
  * `MANUAL_DISPATCH` requests, and `OFFERING` requests with no live offer, an expired offer counting as none (the next offer is FIX-FUL-004's `DispatchRetry`; until then the script's).
  * No age threshold is invented: the state change time is returned, the reader decides.
  */
@@ -329,17 +367,31 @@ export async function listOpenDispatchExceptions(
       })),
     );
   }
-  for (const stub of [...assigned, ...marked]) {
-    const request = await runtime.requests.loadServiceRequest(tx, stub.id);
-    if (request !== undefined && !requests.some((r) => r.id === request.id)) requests.push(request);
+  // a fourth source: a job whose technician can set no visit any more, because the homeowner's times are
+  // over. No job looks at an assigned request and no event says that time went by
+  const over = await timesPassed(runtime, tx);
+  const onlyOver = new Set<string>();
+  for (const [stubs, byTimes] of [
+    [[...assigned, ...marked], false],
+    [over, true],
+  ] as const) {
+    for (const stub of stubs) {
+      const request = await runtime.requests.loadServiceRequest(tx, stub.id);
+      if (request === undefined || requests.some((r) => r.id === request.id)) continue;
+      requests.push(request);
+      if (byTimes) onlyOver.add(request.id);
+    }
   }
   const inNoJob = new Set(marked.filter((stub) => stub.state === 'CREATED').map((stub) => stub.id));
   const byAge = (a: ServiceRequest, b: ServiceRequest): number =>
     a.stateChangedAt.getTime() - b.stateChangedAt.getTime() ||
     (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-  // the page is cut after those were given their place, then shown oldest first
+  /** Whether only one of the two is in the set, and which: the one in it comes later. */
+  const later = (set: ReadonlySet<string>, a: ServiceRequest, b: ServiceRequest): number =>
+    Number(set.has(a.id)) - Number(set.has(b.id));
+  // the page is cut after each was given its place, then shown oldest first
   const page = requests
-    .sort((a, b) => Number(inNoJob.has(b.id)) - Number(inNoJob.has(a.id)) || byAge(a, b))
+    .sort((a, b) => later(inNoJob, b, a) || later(onlyOver, a, b) || byAge(a, b))
     .slice(0, LIST_LIMIT)
     .sort(byAge);
   const result: DispatchExceptionDto[] = [];

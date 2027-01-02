@@ -124,6 +124,8 @@ export interface HomeownerServiceRequestDto extends ServiceRequestDto {
   readonly closed_by_staff?: { readonly reason_code: string | null };
   /** G-ID-009-4: staff ask if Fixora should go on looking. Only for who may answer, only while open. */
   readonly question?: { readonly question_id: string; readonly asked_at: string };
+  /** A technician has the job, no visit is booked and every time the homeowner gave is over; else absent. */
+  readonly times_passed?: true;
 }
 
 export const toHomeownerServiceRequestDto = (
@@ -132,6 +134,7 @@ export const toHomeownerServiceRequestDto = (
   cancelReasonCodes?: readonly string[],
   closedByStaff?: { readonly reasonCode: string | null },
   question?: { readonly id: string; readonly askedAt: Date },
+  timesPassed = false,
 ): HomeownerServiceRequestDto =>
   Object.freeze({
     ...toServiceRequestDto(value),
@@ -156,6 +159,7 @@ export const toHomeownerServiceRequestDto = (
             asked_at: question.askedAt.toISOString(),
           }),
         }),
+    ...(timesPassed ? { times_passed: true as const } : {}),
   });
 
 /**

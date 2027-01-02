@@ -10,6 +10,7 @@ import type { Refusal } from '../../lib/booking/refusal';
 import { formatInstant } from '../../lib/property-dashboard/time';
 import { ROUTES } from '../../lib/routes';
 import { tradeName } from '../../lib/services/words';
+import { CANCEL_FREE } from '../../lib/tracking/cancel-words';
 import type { VisitStage } from '../../lib/tracking/visit-stage';
 import { TryAgain } from '../try-again';
 import { STATE_WORDS } from './booking-entry';
@@ -466,6 +467,44 @@ const STAGES: Readonly<Record<Exclude<VisitStage, 'planned'>, { title: string; t
   },
 };
 
+/** No visit can be set for the request any more, and what this person can do about it. */
+export interface TimesPassed {
+  /** This person may cancel the request now, as the server says. */
+  readonly mayCancel: boolean;
+  /** The diagnosis the request was made from: a new one starts there. */
+  readonly caseId: string | undefined;
+}
+
+function TimesPassedNote({ mayCancel, caseId }: TimesPassed) {
+  return (
+    <div data-testid="request-times-passed">
+      {mayCancel ? (
+        <>
+          <p>
+            The times you gave us have passed, and no visit is booked. To give new times, cancel
+            this request and send a new one.
+          </p>
+          <p>{CANCEL_FREE}</p>
+          {caseId === undefined ? null : (
+            <p>
+              After you cancel, start the new request from your result.{' '}
+              <Link className="in-text" href={ROUTES.diagnoseResult(caseId)}>
+                Open your result
+              </Link>
+              . If that is not possible, start a new diagnosis.
+            </p>
+          )}
+        </>
+      ) : (
+        <p>
+          The times given for this request have passed, and no visit is booked. The person who made
+          the request can cancel it and send a new one.
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** A request a person at Fixora closed: who did it, and why when the server tells the reason. */
 const CLOSED_BY_FIXORA = {
   title: 'Fixora closed this request',
@@ -483,6 +522,7 @@ export function RequestOutcomeView({
   tradeCode,
   home,
   noVisit = false,
+  timesPassed,
   visitStage = 'planned',
   stale,
   onRetry,
@@ -498,6 +538,8 @@ export function RequestOutcomeView({
   readonly home?: string | undefined;
   /** The server says outright that the request has no current visit; a visit it names is shown by the page. */
   readonly noVisit?: boolean;
+  /** Set when the server says that the times are over and no visit can be set any more. */
+  readonly timesPassed?: TimesPassed | undefined;
   /** What became of the visit, as its own card and the card of the work were last read. */
   readonly visitStage?: VisitStage;
   readonly stale: boolean;
@@ -506,15 +548,27 @@ export function RequestOutcomeView({
   /** A change of this word gives the heading the focus: the person's own action led here and their button is gone. */
   readonly focusStep?: string;
 }) {
+  // the server says it only while no visit stands; words about a visit that began or is over stay
+  const passed =
+    outcome === 'assigned' ||
+    (outcome === 'scheduled' && (visitStage === 'planned' || visitStage === 'cancelled'))
+      ? timesPassed
+      : undefined;
   const copy =
     outcome === 'cancelled' && closedByFixora !== undefined
       ? {
           title: CLOSED_BY_FIXORA.title,
           text: `${closedByFixora === null ? CLOSED_BY_FIXORA.other : CLOSED_BY_FIXORA.reasons[closedByFixora]} ${CLOSED_BY_FIXORA.after}`,
         }
-      : outcome === 'scheduled' && visitStage !== 'planned'
-        ? STAGES[visitStage]
-        : TITLES[outcome];
+      : outcome === 'scheduled' && passed !== undefined
+        ? {
+            title: STAGES.cancelled.title,
+            // said only once the visit itself was read
+            text: visitStage === 'cancelled' ? 'Your appointment was cancelled.' : undefined,
+          }
+        : outcome === 'scheduled' && visitStage !== 'planned'
+          ? STAGES[visitStage]
+          : TITLES[outcome];
   const heading = useStepFocus(focusStep);
   return (
     <section data-testid="request-outcome" data-outcome={outcome} aria-labelledby="request-heading">
@@ -530,7 +584,8 @@ export function RequestOutcomeView({
         )}
         <h2 data-testid="request-title">{copy.title}</h2>
         {copy.text === undefined ? null : <p data-testid="request-text">{copy.text}</p>}
-        {outcome === 'assigned' && noVisit ? (
+        {passed === undefined ? null : <TimesPassedNote {...passed} />}
+        {outcome === 'assigned' && noVisit && passed === undefined ? (
           <div data-testid="request-no-visit">
             <p>No visit time is set for this request yet. Once it is, you will see it here.</p>
             <p>
