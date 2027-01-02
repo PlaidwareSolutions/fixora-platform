@@ -162,6 +162,7 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 - **Blocks.** Real customers (FIX-PROD-005's erasure test must assert completeness); not the build.
 - **Interim checks.** The runbook's list of domains expected to report (`docs/runbooks/account-erasure.md`, "Confirm every participant domain reported"); the contract test `platform/retention/src/erasure-coverage.contract.test.ts`, which names every domain once as a participant, a held reporter, the arbiter, a domain with no table, or an exemption with its reason, checked against its manifest and the retention registry.
 - **Resolved by.** Each exempt domain gains a participant or a held report (the test then moves it out of the exemptions), and FIX-PROD-005 asserts that every domain holding the person's data erased it or reported it held.
+- **Both are true in the tests since 2027-01-01.** No domain is exempt, and the privacy drill fails when a domain does not answer a run, or when a table that still names the person is missing from its domain's report. The drill puts the consumers together itself, so it does not show that the worker of an environment runs them: the runbook's check by hand stays. Closing the gap is the lead's.
 - **Placeholder until resolved (fails closed).** Account erasure stays switched off for real people.
 
 ### G-COM-DEL-1 Commerce has no ADR-0017 deletion participant or held report (counsel through the founder; raised by session A with the G-SVC-DEL-1 review, 2026-11-29)
