@@ -190,7 +190,7 @@ describe('a job that ends its process, in the real worker', () => {
     const crashing = await submit();
     w().plant({ crash: [crashing] });
     await w().start();
-    await until('the first end', () => Promise.resolve(w().ends === 1));
+    await until('the first end', () => Promise.resolve(w().ends > 0));
     const others = [await submit(), await submit()];
     await until('the record', async () => (await failures(crashing)).length > 0);
     others.push(await submit());
@@ -288,7 +288,8 @@ describe('a job that ends its process, in the real worker', () => {
 
   test('a stop that waits for the job is no stall; an end that does not wait is one, and the job is done', async () => {
     const waited = await submit();
-    w().plant({ hold: { [waited]: 700 } });
+    // half of the time a job may take: the other half is for the job itself
+    w().plant({ hold: { [waited]: 500 } });
     await w().start();
     await inHand(waited);
     expect(await w().stop()).toBe(0);
@@ -296,8 +297,8 @@ describe('a job that ends its process, in the real worker', () => {
     expect(await stalls(waited)).toBe(0);
 
     const cut = await submit();
-    w().plant({ hold: { [cut]: 700 } });
-    // three new versions in a row, each while this job is in hand
+    // three new versions in a row, each while this job is in hand, however long it takes to see it
+    w().plant({ beside: [cut] });
     for (const count of [0, 1, 2]) {
       await w().start();
       await until(
@@ -306,6 +307,7 @@ describe('a job that ends its process, in the real worker', () => {
       );
       await w().kill();
     }
+    w().plant({});
     await w().start();
     await finished(cut);
     expect(await stalls(cut)).toBe(3);
@@ -331,9 +333,8 @@ describe('a job that ends its process, in the real worker', () => {
     const crashing = await submit();
     w().plant({
       crash: [crashing],
-      // whichever is taken first, all four are in hand at each end
+      // whichever is taken first, and however long it takes, all four are in hand at each end
       beside: healthy,
-      hold: Object.fromEntries(healthy.map((id) => [id, 60_000])),
     });
     const before = w().ends;
     await w().start();

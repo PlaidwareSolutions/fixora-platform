@@ -33,7 +33,10 @@ export interface TestHostedProcessOptions {
 export interface TestJobPlant {
   /** Event ids whose job ends the process, each time. */
   readonly crash?: readonly string[];
-  /** Event ids a job in `crash` waits for: it ends the process only while they are all in hand. */
+  /**
+   * Event ids whose job stays in hand until the process ends. A job in `crash` ends it only once they
+   * all are, however long that takes: this wait is before the time limit of a job begins.
+   */
   readonly beside?: readonly string[];
   /** Event ids and how long their job waits before it is processed, each time. */
   readonly hold?: Readonly<Record<string, number>>;
@@ -67,23 +70,30 @@ const preload = (
   `data:text/javascript,${encodeURIComponent(`
     import { readFileSync } from 'node:fs';
     import { registerHooks } from 'node:module';
-    const taken = new Map();
-    globalThis.fixoraPlantedJob = async (job) => {
-      const { crash = [], beside = [], hold = {} } = JSON.parse(readFileSync(${JSON.stringify(file)}, 'utf8'));
+    const planted = () => JSON.parse(readFileSync(${JSON.stringify(file)}, 'utf8'));
+    const inHand = new Set();
+    globalThis.fixoraPlantedGathering = async (job) => {
+      const { crash = [], beside = [] } = planted();
       const id = job.data?.event_id;
-      taken.set(id, performance.now());
+      if (beside.includes(id)) {
+        inHand.add(id);
+        await new Promise(() => {});
+      }
       if (crash.includes(id)) {
-        // taken less than half a second ago, so within any time limit: still in hand. Its own id too: a
-        // wait that went on after the time limit must not end the process between two takes
-        const inHand = (other) => performance.now() - (taken.get(other) ?? -Infinity) < 500;
-        while (beside.length > 0 && ![id, ...beside].every(inHand)) await new Promise((done) => setTimeout(done, 5));
+        while (!beside.every((other) => inHand.has(other))) await new Promise((done) => setTimeout(done, 5));
+      }
+    };
+    globalThis.fixoraPlantedJob = async (job) => {
+      const { crash = [], hold = {} } = planted();
+      const id = job.data?.event_id;
+      if (crash.includes(id)) {
         setImmediate(() => { throw new Error('planted'); });
         await new Promise(() => {});
       }
       if (hold[id] !== undefined) await new Promise((done) => setTimeout(done, hold[id]));
     };
     globalThis.fixoraPlantedRecord = async (job) => {
-      const ms = (JSON.parse(readFileSync(${JSON.stringify(file)}, 'utf8')).record ?? {})[job.data?.event_id];
+      const ms = (planted().record ?? {})[job.data?.event_id];
       if (ms === 'end') {
         setImmediate(() => { throw new Error('planted'); });
         await new Promise(() => {});
@@ -104,8 +114,9 @@ const preload = (
         }
         if (!url.endsWith('/platform/queues/dist/event-worker.js')) return loaded;
         let source = String(loaded.source);
-        source = put(source, 'withTimeout(options.process(current)',
-          'withTimeout(globalThis.fixoraPlantedJob(current).then(() => options.process(current))');
+        source = put(source, 'await withTimeout(options.process(current)',
+          'await globalThis.fixoraPlantedGathering(current); ' +
+          'await withTimeout(globalThis.fixoraPlantedJob(current).then(() => options.process(current))');
         source = put(source, 'assertSettings(options.settings);',
           'assertSettings(options.settings); const record = options.onExhausted; ' +
           'options = { ...options, onExhausted: (job, error) => globalThis.fixoraPlantedRecord(job).then(() => record(job, error)) };');
