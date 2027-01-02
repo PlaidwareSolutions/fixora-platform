@@ -2040,7 +2040,9 @@ test('G-HO-013-H5-1: a new hold: that two may show is read before the press, and
   await expect(page.getByTestId('payment-raise-ask')).toHaveText('Hold the new total');
   await checkAccessibility();
   await page.getByTestId('payment-raise-ask').click();
-  await expect(page.getByTestId('payment-raise-text')).toContainText('The earlier hold stays');
+  await expect(page.getByTestId('payment-raise-text')).toContainText(
+    'The earlier hold was not changed',
+  );
 
   // the stub has no provider configured, so the development card entry opens
   stub.afterRaise = { requests: ['RESOLVED', 'WAITING'], raise: 'WAITING' };

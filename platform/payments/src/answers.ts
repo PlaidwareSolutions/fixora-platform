@@ -236,6 +236,9 @@ export function readStatusAnswer(
       OPERATION_ID.test(answer.raisedBy)
         ? { raisedBy: answer.raisedBy }
         : {}),
+      ...(answer.holdStands === true && answer.holdEndsAt !== undefined
+        ? { holdEndsAt: instant(answer.holdEndsAt) }
+        : {}),
       ...(answer.nothingTaken === true ? { nothingTaken: true as const } : {}),
       ...(isProviderReference(answer.holdGone) ? { holdGone: answer.holdGone } : {}),
     });

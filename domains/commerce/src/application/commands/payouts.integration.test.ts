@@ -8900,13 +8900,18 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         test('the answer and two sweeps at the same moment: one item, one mark, every time', async () => {
           const replica = composeFor(db(), world, fake.providers);
           for (let round = 0; round < 4; round += 1) {
-            const call = await inFlight();
+            // both start when the answer has just been saved and its own step has not run yet
+            const sweeps: Promise<unknown>[] = [];
+            const call = await inFlight({
+              database: pausedAfterAnswer(db(), () => {
+                sweeps.push(sweepAnswers(app, 0), sweepAnswers(replica, 0));
+                return Promise.resolve();
+              }),
+            });
             await failedReport(call, round % 2 === 0 ? undefined : true);
-            await Promise.all([
-              call.answer(finalAnswer('SUCCEEDED', call.reference)),
-              sweepAnswers(app, 0),
-              sweepAnswers(replica, 0),
-            ]);
+            await call.answer(finalAnswer('SUCCEEDED', call.reference));
+            expect(sweeps).toHaveLength(2);
+            await Promise.all(sweeps);
             await sweepAnswers(app, 0);
             expect(await itemsOf(call.s.payout.id)).toEqual([conflictItem]);
             expect(await compared(call.operationId)).toEqual([true]);

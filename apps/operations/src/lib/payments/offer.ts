@@ -100,6 +100,8 @@ export function moneyOffer(payment: StaffPaymentResponse): PaymentAction | undef
   // the rest is in no dispute: it can go although nobody knows what the bank gave back (G-COM-005-34)
   const aside = payment.dispute_left_aside;
   const offer = paymentOffer(stateOf(payment));
+  // G-COM-006-1: the card provider keeps nothing on the card any more, so there is nothing to charge
+  if (offer === 'capture' && payment.hold_ended === true) return undefined;
   if (byBank === null || capture === null) return offer;
   if (offer !== 'refund' && payment.state !== 'DISPUTED') return offer;
   if (byBank.undecided && aside === null) return undefined;
