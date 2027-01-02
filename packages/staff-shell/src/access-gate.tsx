@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 
 import { TestVersionNote } from './about-app.js';
 import { useArriveOnPage } from './arrival.js';
-import { useNotice, useServices, useSessionState } from './services.js';
+import { useServices, useSessionState } from './services.js';
 import { type GateOutcome, gate } from './gate.js';
 import { useAccess } from './use-access.js';
 import { SecondFactor } from './second-factor.js';
@@ -22,9 +22,7 @@ export function AccessGate({ children }: { readonly children: ReactNode }) {
   const { settings, session } = useServices();
   const state = useSessionState();
   const { access, retry } = useAccess();
-  // a change asked for a recent sign-in: the person is still signed in, and the notice says the rest
-  const confirmOnly = useNotice('recent_sign_in_required');
-  const outcome = gate({ configured: settings.configured, session: state, access, confirmOnly });
+  const outcome = gate({ configured: settings.configured, session: state, access });
   return (
     <GateView
       outcome={outcome}
@@ -41,6 +39,7 @@ export function AccessGate({ children }: { readonly children: ReactNode }) {
   );
 }
 
+/** A change asked for a recent sign-in: the person is still signed in; the app's notice says the rest. */
 const CONFIRM_ONLY = Object.freeze({
   title: 'Confirm it is you',
   body: 'You are still signed in.',

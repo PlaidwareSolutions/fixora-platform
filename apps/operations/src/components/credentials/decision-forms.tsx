@@ -84,7 +84,7 @@ export function useRefusalHandler(context: DecisionContext): (refusal: Credentia
     else if (refusal.effect === 'step_up') {
       // FIX-MGMT-001 D10: the gate shows the sign-in form in place; what was typed stays above it
       notices.raise('recent_sign_in_required');
-      session.markExpired();
+      session.markExpired('recent_sign_in');
     }
   };
 }

@@ -106,18 +106,22 @@ describe('GateView: signed out and session ended (AC-01, AC-04)', () => {
     expect(markup).not.toContain(SECRET);
   });
 
-  it('a change that needs a recent sign-in does not say that the session has ended', () => {
-    const outcome = gate({
-      configured: true,
-      session: { status: 'session_expired' },
-      access: { phase: 'checking' },
-      confirmOnly: true,
-    });
-    const markup = view(outcome);
-    expect(markup).toContain('<h1>Confirm it is you</h1>');
-    expect(markup).toContain('You are still signed in.');
-    expect(markup).not.toContain('Your session has ended');
-    expect(markup).not.toContain(SECRET);
+  it('a change that needs a recent sign-in does not say that the session has ended, until it has', async () => {
+    const { services } = testServices(scriptedProvider());
+    const { session, notices } = services;
+    await session.restore();
+    const shown = () =>
+      view(gate({ configured: true, session: session.getState(), access: { phase: 'checking' } }));
+    notices.raise('recent_sign_in_required');
+    session.markExpired('recent_sign_in');
+    expect(shown()).toContain('<h1>Confirm it is you</h1>');
+    expect(shown()).toContain('You are still signed in.');
+    expect(shown()).not.toContain('Your session has ended');
+    expect(shown()).not.toContain(SECRET);
+    // the person signed out in another tab meanwhile: the notice is still raised
+    session.endedElsewhere();
+    expect(shown()).toContain('<h1>Your session has ended</h1>');
+    expect(shown()).not.toContain('still signed in');
   });
 
   it('after the person signs out it says so', () => {

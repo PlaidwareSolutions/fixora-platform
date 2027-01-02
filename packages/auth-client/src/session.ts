@@ -103,7 +103,7 @@ export interface SessionController {
    * Called by the app when the API answers `session_expired`; the screen keeps its input.
    * `'recent_sign_in'`: only a step needs a newer sign-in (`SessionState.confirmOnly`).
    */
-  markExpired(reason?: 'recent_sign_in'): void;
+  markExpired(reason?: 'recent_sign_in' | undefined): void;
   /**
    * The session was ended somewhere else, for example by a sign-out in another tab. As `markExpired`,
    * and nothing sent before is sent again: the person who signs in next may be another one.
@@ -225,6 +225,11 @@ export function createSessionController(options: SessionControllerOptions): Sess
     return 'changed';
   }
 
+  /**
+   * The first reason stays: once the person is asked, `credential()` gives nothing, so every later
+   * call is refused for that alone and says nothing of the session. A call that was already out and
+   * found the session really ended is not told apart; signing in, which is asked anyway, cures both.
+   */
   function markExpired(reason?: 'recent_sign_in'): void {
     if (state.status === 'signed_in') {
       set('session_expired', false, false, reason === 'recent_sign_in');

@@ -52,8 +52,6 @@ export function gate(input: {
   readonly configured: boolean;
   readonly session: SessionState;
   readonly access: AccessState;
-  /** The server asked for a recent sign-in for a change (`recent_sign_in_required`). */
-  readonly confirmOnly?: boolean;
 }): GateOutcome {
   if (!input.configured) return { kind: 'screen', state: 'not_available', signIn: false };
   switch (input.session.status) {
@@ -85,7 +83,7 @@ export function gate(input: {
         state: 'session_expired',
         signIn: true,
         signOut: true,
-        ...(input.confirmOnly === true ? { confirmOnly: true as const } : {}),
+        ...(input.session.confirmOnly === true ? { confirmOnly: true as const } : {}),
       };
     case 'signed_in':
       break;
