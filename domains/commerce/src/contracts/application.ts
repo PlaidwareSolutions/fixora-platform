@@ -54,6 +54,10 @@ import {
   withdrawKeptHoldChargeCommand,
 } from '../application/commands/kept-holds.js';
 import {
+  type RefusedStaffRequest,
+  recordRefusedSecondPerson,
+} from '../application/commands/refused-second-person.js';
+import {
   type RetryDeclinedRefundInput,
   retryDeclinedRefundCommand,
 } from '../application/commands/refund-retry.js';
@@ -511,6 +515,8 @@ export type {
 // FIX-TECH-013: the technician's earnings read
 export { EARNINGS_JOB_LIMIT };
 export type { EarningsJobDto, EarningsPayoutDto, TechnicianEarningsDto };
+// G-COM-005-10: what the API hands over when it refused a staff request
+export type { RefusedStaffRequest };
 // FIX-CON-010: the company's payout report
 export { PAYOUT_REPORT_LIMIT };
 export type { ContractorPayoutDto, ContractorPayoutsDto };
@@ -640,6 +646,8 @@ export interface CommerceApplication {
     /** After the provider reported a change of an account: the report itself is never believed. */
     readonly askAfterReport: (input: ReportedPayee) => Promise<void>;
   };
+  /** G-COM-005-10: after a staff request was refused, outside its transaction; only a two-person rule is recorded. */
+  readonly staffRefusals: { readonly record: (input: RefusedStaffRequest) => Promise<void> };
   readonly commands: {
     readonly createPayment: Command<CreatePaymentInput>;
     readonly authorizePayment: Command<AuthorizePaymentInput>;
@@ -1061,6 +1069,9 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       askAfterReport: async (input: ReportedPayee) => {
         await askAfterReport(runtime, input);
       },
+    }),
+    staffRefusals: Object.freeze({
+      record: (input: RefusedStaffRequest) => recordRefusedSecondPerson(runtime, input),
     }),
     commands: Object.freeze({
       createPayment: (tx, input) => createPaymentCommand(runtime, tx, input),

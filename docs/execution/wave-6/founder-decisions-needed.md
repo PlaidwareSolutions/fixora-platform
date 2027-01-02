@@ -1474,6 +1474,8 @@ Raising a hold uses Stripe's incremental authorization. Its availability on stan
 
 Someone who closed a dispute item and then tries to release or retry that payout is refused with `SECOND_PERSON_NEEDED`. The attempt leaves no audit row. **Now:** the refusal is safe; only the trace is missing. **Remedy:** an audit row for the refused attempt, written outside the refused transaction. **Deadline:** before real money. Owner: the lead.
 
+**Built 2027-01-01, in force once its pull request is merged** (`docs/implementation/G-COM-005-10-refused-second-person-plan.md`). When `SECOND_PERSON_NEEDED`, `PAYEE_SET_UP_BY_YOU` or `PAYOUT_SENT_BY_YOU` refuses somebody, an audit row says who, when, on what and which rule. The refusals are unchanged.
+
 ### G-COM-005-11 What a declined capture does at the provider is not proven (lead item; raised by the declined-charge plan of 2026-12-24; links ADR-0021 SC-8). **Blocks live keys.**
 
 The provider's public documentation does not say what a refused capture answers, what happens to the hold, or whether it can be charged again. The mapping is tested only with examples written by hand from the provider's error format; none was seen from the provider. **Run in the provider's sandbox, on a connected test account, before live keys:**
@@ -1732,6 +1734,8 @@ Area: the daily comparison of payouts with the provider's list. **Now:** that a 
 ### G-COM-005-55 One record stands for all companies whose payouts are not compared (lead item; raised by the review of #1338, 2026-12-30). **Before live keys.**
 
 Area: the daily comparison of payouts with the provider's list. **Now:** staff see one record for all companies, and it names none, which is right for privacy. A company that can never be read keeps it open, and a second one that starts to fail does not show. Until then the engineering lead looks with the query in `docs/runbooks/payment-provider-outage.md`. **Remedy:** a second company that fails is told of, still without a name on that page. Owner: the lead.
+
+**Built 2027-01-01, in force once its pull request is merged.** Each company whose payouts were not compared for three days has its own record under Job failures, up to 20. The id of the record says nothing about the company; the engineering lead finds it with the query in the runbook. A record closes when a whole list of its company was read, whatever the others do. With more than 20, one more record says so, and the query shows them all. **Not covered:** a company that is no longer with Fixora and whose list can never be read keeps its record open, and nobody can end it by hand.
 
 ### G-COM-005-56 Whose a payout is, when that is not clear (lead item; found while the closing of FIX-COM-005 was prepared, 2026-12-30). **Before live keys.**
 

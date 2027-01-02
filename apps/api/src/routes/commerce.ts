@@ -18,6 +18,7 @@ import {
   PAYEE_ONBOARD_OWN,
   PAYOUT_RELEASE,
   type PayoutFollowUp,
+  type RefusedStaffRequest,
   CONTRACTOR_PAYOUT_REPORT_READ,
   TECHNICIAN_EARNINGS_READ,
 } from '@fixora/domain-commerce/application';
@@ -136,6 +137,28 @@ function readBody(body: unknown, allowed: readonly string[]): Readonly<Record<st
   return record;
 }
 
+/** What the path of a staff request is about, and the other ids in it (G-COM-005-10). */
+function namedBy({ params }: ApiRequest): Pick<RefusedStaffRequest, 'on' | 'names'> {
+  const { paymentId, payoutId, organizationId, reconciliationItemId, refundId, recordId } = params;
+  const on = (
+    [
+      ['payment', paymentId],
+      ['payout', payoutId],
+      ['payee', organizationId],
+      ['reconciliation-item', reconciliationItemId],
+    ] as const
+  ).find(([, id]) => id !== undefined);
+  if (on?.[1] === undefined) throw new Error('a staff route of commerce names nothing it is about');
+  const names = {
+    ...(refundId === undefined ? {} : { refund_id: refundId }),
+    ...(recordId === undefined ? {} : { record_id: recordId }),
+    ...(reconciliationItemId === undefined || on[0] === 'reconciliation-item'
+      ? {}
+      : { reconciliation_item_id: reconciliationItemId }),
+  };
+  return { on: { type: on[0], id: on[1] }, names };
+}
+
 const ok = (data: unknown): ApiResponse => ({ status: 200, data: data as JsonValue });
 const created = (data: unknown): ApiResponse => ({ status: 201, data: data as JsonValue });
 const accepted = (data: unknown): ApiResponse => ({ status: 202, data: data as JsonValue });
@@ -156,6 +179,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
     customerRecords,
     payeeAccounts,
     payeeStatus,
+    staffRefusals,
   } = application;
 
   function route(input: {
@@ -230,6 +254,18 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       ...(input.asks === undefined
         ? {}
         : { beforeTransaction: input.asks === 'payout' ? askBeforePayout : askBeforeFirstHold }),
+      // G-COM-005-10: every staff route that changes something, so that no two-person rule is forgotten
+      ...(input.audience === 'staff' && input.method === 'POST'
+        ? {
+            afterRefusal: (request: ApiRequest, failure: unknown) =>
+              staffRefusals.record({
+                actor: actingUser(request),
+                request: input.operationId,
+                ...namedBy(request),
+                failure,
+              }),
+          }
+        : {}),
       handle: async (request) => {
         try {
           return await input.handle(request);
