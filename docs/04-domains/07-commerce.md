@@ -1466,3 +1466,7 @@ A report can link a payout at the provider to one payout of Fixora while that pa
 - **Section 8.** `GetPayment`, for the homeowner and for staff, has the optional `hold_ended`, only when the provider's record or the end that it named says that a hold that was not charged is over. Operations offers no charge then. The homeowner's page then no longer says that money is reserved.
 - **What stays open.** What follows a hold that ended (G-COM-006-1). Fixora holds nothing again by itself.
 - **Section 16.** New: `commerce.hold_looks`, what the provider showed of a hold, and what staff were told. CONFIDENTIAL, never changed or deleted.
+
+# Amendment 2027-01-01: a refused second person leaves an audit row (G-COM-005-10)
+
+- **Section 15.** When a step needs another person than the one who asks (`SECOND_PERSON_NEEDED`, `PAYEE_SET_UP_BY_YOU`, `PAYOUT_SENT_BY_YOU`), the attempt is audited as `<payment | payout | payee | reconciliation-item>.second-person.refused`, with the person, the request's name, the rule and the ids in the request; no amount, reason or provider reference. The refused command leaves nothing behind, so the row is written after it, in its own transaction. The refusal and its answer are unchanged, also when the row cannot be written in time; that is logged.

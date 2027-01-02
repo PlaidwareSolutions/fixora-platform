@@ -40,6 +40,8 @@ export const COMPARE_PAYOUTS_SETTINGS = Object.freeze({
   clockToleranceMs: 5 * 60 * 1000,
   /** Staff are told when no list of a company was read to its end for this long. */
   tellAfterMs: 3 * DAY_MS,
+  /** Each such company has a record of its own, up to this many; one more record says that there are more. */
+  tellApart: 20,
   /** Companies in one run. */
   batch: 20,
 });
@@ -50,11 +52,15 @@ export interface PayoutComparisonRun {
   readonly shouldStop?: () => boolean;
 }
 
-/** Counts only, never an id. */
+/** Counts, and the records of the companies that staff are told of: never an id of a company. */
 export interface PayoutComparisonSummary {
   readonly examined: number;
   readonly outcomes: Readonly<Record<string, number>>;
   readonly interrupted: boolean;
+  /** `listNotCompared`; empty while the provider is not composed. */
+  readonly recordIds: readonly string[];
+  /** More companies are not compared than `recordIds` has; `outcomes.payouts_not_compared` counts them all. */
+  readonly more: boolean;
 }
 
 export interface PayoutComparisonRuntime extends PayoutRuntime {
@@ -93,8 +99,13 @@ export function createComparePayoutsJob(
     const count = (key: string, by = 1): void => {
       if (by > 0) outcomes[key] = (outcomes[key] ?? 0) + by;
     };
-    const summary = (examined: number, interrupted: boolean): PayoutComparisonSummary =>
-      Object.freeze({ examined, outcomes: Object.freeze(outcomes), interrupted });
+    const summary = (
+      examined: number,
+      interrupted: boolean,
+      recordIds: readonly string[] = [],
+      more = false,
+    ): PayoutComparisonSummary =>
+      Object.freeze({ examined, outcomes: Object.freeze(outcomes), interrupted, recordIds, more });
     const { providers } = runtime;
     if (providers === undefined) return summary(0, false);
     const database = requireDatabase(runtime);
@@ -130,17 +141,17 @@ export function createComparePayoutsJob(
         log(runtime, isAppError(error) ? error.code : 'INTERNAL');
       }
     }
-    count(
-      'payouts_not_compared',
-      await database.transaction((tx) =>
-        runtime.payoutComparisons.countNotCompared(tx, {
-          provider,
-          coverMs,
-          wholeBefore: before(settings.tellAfterMs),
-        }),
-      ),
+    const notCompared = await database.transaction((tx) =>
+      runtime.payoutComparisons.listNotCompared(tx, {
+        provider,
+        coverMs,
+        wholeBefore: before(settings.tellAfterMs),
+        limit: settings.tellApart,
+      }),
     );
-    return summary(examined, interrupted);
+    const { recordIds, total } = notCompared;
+    count('payouts_not_compared', total);
+    return summary(examined, interrupted, recordIds, total > recordIds.length);
   }
 
   return (run: PayoutComparisonRun = {}) =>
