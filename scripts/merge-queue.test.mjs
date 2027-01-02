@@ -696,7 +696,7 @@ describe('batches', () => {
     assert.equal(decide(state(fixed, { failedBatch })).type, 'batch');
   });
 
-  test('after a failed batch of six each member goes alone, and no later entry joins one of them', () => {
+  test('after a failed batch of six each member is brought up to date alone, then later entries may batch', () => {
     const six = [1, 2, 3, 4, 5, 6].map((n) => green(n, `${n}`.repeat(40)));
     const failedBatch = { members: six.map(({ number, headSha }) => ({ number, headSha })) };
     const queue = [...six, green(7, A), green(8, B)];
@@ -708,6 +708,14 @@ describe('batches', () => {
       decide(state(queue.slice(6), { failedBatch })).members.map((m) => m.number),
       [7, 8],
     );
+  });
+
+  test('a member brought up to date after a failed batch merges alone, not with the rest of that batch', () => {
+    const six = [1, 2, 3, 4, 5, 6].map((n) => green(n, `${n}`.repeat(40)));
+    const failedBatch = { members: six.map(({ number, headSha }) => ({ number, headSha })) };
+    const updated = green(1, A, { behindBy: 0, mergeableState: 'clean' });
+    const action = decide(state([updated, ...six.slice(1)], { failedBatch }));
+    assert.deepEqual([action.type, action.number], ['merge', 1]);
   });
 
   test('an open batch of six merges only as a whole: one member that moved drops it', () => {
